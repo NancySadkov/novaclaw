@@ -1,0 +1,77 @@
+import { describe, expect, test } from "bun:test"
+import fs from "node:fs"
+
+import { STORAGE_ENTRIES } from "./storage-entries"
+import { dict as en } from "@/i18n/en"
+
+const storageSource = fs.readFileSync(new URL("./storage.tsx", import.meta.url), "utf8")
+const serversSource = fs.readFileSync(new URL("./servers.tsx", import.meta.url), "utf8")
+const screenSource = fs.readFileSync(new URL("./settings-screen.tsx", import.meta.url), "utf8")
+
+
+describe("Storage tab entries", () => {
+  test("the locations a user needs to back up or move an instance are visible at Normal", () => {
+    const normal = STORAGE_ENTRIES.filter((e) => e.level === undefined).map((e) => e.key)
+    expect(normal).toContain("db")
+    expect(normal).toContain("config")
+    expect(normal).toContain("data")
+    expect(normal).toContain("scratchDir")
+    expect(normal).toContain("log")
+  })
+
+  test("internal plumbing is Developer-only", () => {
+    const developer = STORAGE_ENTRIES.filter((e) => e.level === "developer").map((e) => e.key)
+    expect(developer.sort()).toEqual(["cache", "state", "tmp"])
+  })
+
+  test("every entry has both i18n keys, so no row can render a raw key as its label", () => {
+    const missing: string[] = []
+    for (const entry of STORAGE_ENTRIES) {
+      for (const suffix of ["", ".description"]) {
+        const key = `settings.storage.${entry.i18n}${suffix}`
+        if (!(key in (en as Record<string, string>))) missing.push(key)
+      }
+    }
+    expect(missing).toEqual([])
+  })
+
+  test("the tab's own chrome and both actions are translated", () => {
+    const dict = en as Record<string, string>
+    const missing = [
+      "settings.tab.storage",
+      "settings.storage.title",
+      "settings.storage.description",
+      "settings.storage.locations.title",
+      "settings.storage.locations.description",
+      "settings.storage.copy",
+      "settings.storage.open",
+      "settings.storage.copied",
+      "settings.storage.copyFailed",
+      "settings.storage.openFailed",
+      "settings.storage.instanceHome",
+      "settings.storage.instanceHome.description",
+    ].filter((key) => !(key in dict))
+    expect(missing).toEqual([])
+  })
+
+  test("keys are unique and none is listed twice", () => {
+    const keys = STORAGE_ENTRIES.map((e) => e.key)
+    expect(new Set(keys).size).toBe(keys.length)
+  })
+
+  test("Storage is a normal Safety tab and owns the live resource panel", () => {
+    expect(screenSource).not.toContain('storage: "advanced"')
+    expect(storageSource).toContain("<InstanceResources />")
+    expect(serversSource).not.toContain("<InstanceResources />")
+  })
+
+  test("activity-log controls are instance-owned, live, and expertise-gated", () => {
+    expect(storageSource).toContain("sync().updateConfig({ log: next }")
+    expect(storageSource).not.toMatch(/\buseSettings\b/)
+    expect(storageSource).toContain('minLevel="advanced"')
+    expect(storageSource).toContain('expertise.atLeast("developer")')
+    expect(storageSource).toContain("LogSettings.subsystems")
+    expect(storageSource).toContain('action="settings-log-level"')
+    expect(storageSource).toContain('data-action="settings-log-retention"')
+  })
+})

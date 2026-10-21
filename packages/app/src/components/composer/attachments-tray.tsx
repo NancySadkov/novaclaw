@@ -1,0 +1,42 @@
+import { useDialog } from "@novaclaw/ui/context/dialog"
+import { ImagePreview } from "@novaclaw/ui/image-preview"
+import { useLanguage } from "@/context/language"
+import type { ContextItem, ImageAttachmentPart } from "@/context/prompt"
+import { PromptDragOverlay } from "@/components/prompt-input/drag-overlay"
+import { PromptContextItems } from "@/components/prompt-input/context-items"
+import { PromptImageAttachments } from "@/components/prompt-input/image-attachments"
+
+type PromptContextItem = ContextItem & { key: string }
+
+export type ComposerAttachmentsTrayState = {
+  dragging: "image" | null
+  contextItems: PromptContextItem[]
+  isContextItemActive: (item: PromptContextItem) => boolean
+  openComment: (item: PromptContextItem) => void
+  removeContextItem: (item: PromptContextItem) => void
+  images: ImageAttachmentPart[]
+  removeImage: (id: string) => void
+}
+
+export function ComposerAttachmentsTray(props: { state: ComposerAttachmentsTrayState }) {
+  const language = useLanguage()
+  const dialog = useDialog()
+  return (
+    <>
+      <PromptDragOverlay type={props.state.dragging} label={language.t("prompt.dropzone.label")} />
+      <PromptContextItems
+        items={props.state.contextItems}
+        active={props.state.isContextItemActive}
+        openComment={props.state.openComment}
+        remove={props.state.removeContextItem}
+        t={language.t}
+      />
+      <PromptImageAttachments
+        attachments={props.state.images}
+        onOpen={(attachment) => dialog.show(() => <ImagePreview src={attachment.dataUrl} alt={attachment.filename} />)}
+        onRemove={props.state.removeImage}
+        removeLabel={language.t("prompt.attachment.remove")}
+      />
+    </>
+  )
+}

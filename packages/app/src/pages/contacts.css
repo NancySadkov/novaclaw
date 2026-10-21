@@ -1,0 +1,384 @@
+.officer-roster-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, 150px);
+  align-content: start;
+  align-items: start;
+  gap: 12px;
+  padding: 12px;
+}
+
+.officer-group {
+  width: 150px;
+  min-width: 0;
+}
+.officer-team-stack {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  width: calc(100% - 8px);
+  min-height: 44px;
+  margin: 7px 4px 5px;
+  padding: 7px;
+  border: 1px solid #b9955c44;
+  border-radius: 10px;
+  background: var(--v2-background-bg-layer-02);
+  color: var(--v2-text-text-muted);
+  box-shadow:
+    0 3px 0 -1px var(--v2-background-bg-layer-02),
+    0 4px 0 -1px #b9955c44,
+    0 7px 0 -3px var(--v2-background-bg-layer-02),
+    0 8px 0 -3px #b9955c33;
+  cursor: pointer;
+}
+.officer-team-stack:hover,
+.officer-team-stack:focus-visible,
+.officer-team-stack[data-open="true"] {
+  outline: 2px solid #bd945b80;
+  outline-offset: 2px;
+  color: var(--v2-text-text-base);
+}
+.officer-team-faces {
+  display: flex;
+  flex-shrink: 0;
+  padding-right: 5px;
+}
+.officer-team-faces > * {
+  width: 22px;
+  height: 22px;
+  margin-right: -6px;
+  border: 1px solid #b9955c80;
+  font-size: 8px;
+}
+.officer-team-count {
+  flex: 1;
+  font-size: 11px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.officer-team-stack [data-component="icon"] {
+  flex-shrink: 0;
+}
+.officer-team-stack[data-open="true"] [data-component="icon"] {
+  transform: rotate(180deg);
+}
+.officer-team-attention {
+  position: absolute;
+  top: -6px;
+  right: -4px;
+  min-width: 18px;
+  padding-inline: 4px;
+  border-radius: 6px;
+  background: var(--v2-state-bg-info);
+  color: var(--v2-state-fg-info);
+  font-size: 10px;
+}
+.officer-team-panel {
+  grid-column: 1 / -1;
+  min-width: 0;
+  border: 1px solid #b9955c40;
+  border-radius: 16px;
+  background: linear-gradient(135deg, #825bc412, #c2a16c08);
+  box-shadow: inset 0 1px 0 #fff1;
+}
+.officer-team-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 44px;
+  padding-left: 14px;
+  color: var(--v2-text-text-base);
+  font-size: 12px;
+}
+.officer-team-heading > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.officer-team-heading button {
+  display: grid;
+  flex-shrink: 0;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+}
+.officer-team-heading button:hover,
+.officer-team-heading button:focus-visible {
+  background: var(--v2-background-bg-layer-03);
+}
+.officer-team-panel > .officer-roster-grid {
+  padding-top: 0;
+}
+
+.officer-sortable {
+  position: relative;
+  width: 150px;
+  height: 185px;
+}
+.officer-sortable[data-dragging] {
+  z-index: 20;
+}
+.officer-sortable[data-dragging] .officer-card {
+  border-color: #e4bf75;
+  box-shadow:
+    0 20px 40px #08051099,
+    0 0 0 1px #e4bf7570;
+  cursor: grabbing;
+}
+
+.officer-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 150px;
+  height: 185px;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--v2-text-text-base) 15%, transparent);
+  border-radius: 14px;
+  background: linear-gradient(
+    145deg,
+    color-mix(in srgb, var(--v2-background-bg-layer-02) 92%, #8b65c4),
+    var(--v2-background-bg-base)
+  );
+  box-shadow:
+    inset 0 1px 0 #fff1,
+    0 5px 16px #09041425;
+  color: var(--v2-text-text-base);
+  cursor: grab;
+  touch-action: pan-y pinch-zoom;
+  user-select: none;
+  transition:
+    border-color 160ms ease,
+    box-shadow 160ms ease;
+}
+
+.officer-card:hover,
+.officer-card:focus-visible {
+  outline: none;
+  border-color: #bd945b;
+  box-shadow:
+    inset 0 1px 0 #fff2,
+    0 8px 24px #09041440,
+    0 0 0 2px #c3a16c20;
+}
+
+.officer-card[data-governing="true"],
+.officer-card[data-contact-id="owner"] {
+  cursor: pointer;
+}
+
+.officer-card-art {
+  position: relative;
+  display: flex;
+  flex: 0 0 96px;
+  align-items: center;
+  justify-content: center;
+  background:
+    radial-gradient(ellipse at 50% 45%, color-mix(in srgb, var(--officer-accent) 30%, transparent), transparent 72%),
+    linear-gradient(120deg, #b78a4c10, #6e42a510);
+}
+.officer-card-art::before {
+  content: "";
+  position: absolute;
+  width: 104px;
+  height: 92px;
+  border: 1px solid #cba76525;
+  border-radius: 50%;
+  box-shadow: 0 0 0 4px #b9955c08;
+}
+.officer-card-art [data-slot="officer-response-badge"] {
+  position: absolute;
+  left: 5px;
+  top: 4px;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  min-width: 20px;
+  height: 20px;
+  padding-inline: 4px;
+  border-radius: 6px;
+  background: var(--v2-state-bg-info);
+  color: var(--v2-state-fg-info);
+  font-size: 10px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  box-shadow: 0 0 0 2px var(--v2-background-bg-base);
+  pointer-events: none;
+}
+.officer-card .officer-card-portrait {
+  width: 90px;
+  height: 90px;
+  border: 2px solid #c2a575;
+  box-shadow:
+    0 4px 20px #08031170,
+    inset 0 1px 1px #fff3;
+  font-size: 28px;
+  font-weight: 600;
+  pointer-events: none;
+}
+.officer-card-status {
+  position: absolute;
+  right: 5px;
+  top: 4px;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 6px;
+  border-radius: 6px;
+  background: var(--v2-background-bg-base);
+  color: var(--v2-text-text-muted);
+  font-size: 9px;
+  line-height: 12px;
+}
+.officer-card-status i {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.officer-card-status[data-working="true"] {
+  color: var(--v2-state-fg-success);
+}
+.officer-card-status[data-paused="true"] {
+  color: var(--v2-state-fg-warning);
+}
+.officer-card-identity {
+  padding: 0 8px;
+  flex-shrink: 0;
+  text-align: center;
+}
+.officer-card-identity strong {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 14px;
+  line-height: 18px;
+  letter-spacing: 0.015em;
+}
+.officer-card-identity > span {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--v2-text-text-muted);
+  font-size: 10px;
+  line-height: 14px;
+}
+.officer-card-task {
+  flex: 0 0 18px;
+  line-height: 14px;
+  padding: 2px 8px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: center;
+  font-size: 11px;
+  color: var(--v2-text-text-muted);
+}
+.officer-card-stats {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: auto;
+  flex: 0 0 37px;
+  padding: 3px 8px;
+  border-top: 1px solid #cba76520;
+  background: #8874af08;
+}
+.officer-card-stats > span {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.officer-card-stats b {
+  font-size: 12px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.officer-card-stats small {
+  font-size: 9px;
+  letter-spacing: 0.06em;
+  color: var(--v2-text-text-faint);
+}
+.officer-card-stats button {
+  margin-left: auto;
+  max-width: 82px;
+  font-size: 10px;
+  color: var(--v2-text-text-muted);
+  border-radius: 4px;
+  padding: 4px;
+}
+.officer-card-stats button:hover {
+  background: var(--v2-background-bg-layer-03);
+}
+.officer-context-menu {
+  min-width: 180px;
+  padding: 5px;
+  border: 1px solid #b9955c66;
+  border-radius: 10px;
+  background: var(--v2-background-bg-layer-01);
+  color: var(--v2-text-text-base);
+  box-shadow: 0 12px 36px #08041170;
+  z-index: 100;
+}
+.officer-context-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 7px 10px;
+  border-radius: 5px;
+  outline: none;
+  font-size: 12px;
+  cursor: pointer;
+}
+.officer-context-item[data-highlighted] {
+  background: var(--v2-background-bg-layer-03);
+}
+.officer-context-item[data-danger] {
+  color: var(--v2-state-fg-danger);
+}
+.officer-context-item[data-disabled] {
+  opacity: 0.35;
+  cursor: default;
+}
+.officer-context-separator {
+  height: 1px;
+  margin: 4px 5px;
+  background: var(--v2-border-border-base);
+}
+@media (prefers-reduced-motion: reduce) {
+  .officer-card {
+    transition: none;
+  }
+}
+
+@media (max-width: 639px) {
+  .officer-roster-grid {
+    grid-template-columns: repeat(auto-fill, minmax(136px, 1fr));
+    gap: 8px;
+    padding: 8px 4px;
+    justify-content: center;
+  }
+  .officer-group,
+  .officer-sortable,
+  .officer-card {
+    width: 100%;
+  }
+  .officer-roster-toolbar {
+    padding: 6px 8px;
+  }
+  .officer-roster-toolbar > button {
+    min-height: 44px;
+  }
+  .officer-roster-toolbar > :last-child {
+    min-width: 0;
+    flex: 1;
+  }
+  .officer-roster-toolbar [data-component="text-input-v2"] {
+    height: 44px;
+  }
+}

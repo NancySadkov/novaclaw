@@ -1,0 +1,203 @@
+.settings-v2-about {
+  flex: 1;
+  height: 100%;
+  min-height: 100%;
+  overflow: hidden;
+  color: #f4d995;
+  background: #080514;
+  border: 1px solid #4e315d;
+  border-radius: 12px;
+  box-shadow: inset 0 0 45px #612c922c, 0 20px 60px #07020a66;
+}
+
+.settings-v2-about-stage {
+  position: relative;
+  height: 100%;
+  min-height: max(490px, 100%);
+  isolation: isolate;
+  overflow: hidden;
+  background: radial-gradient(ellipse at 50% 48%, #28153c, #080514 72%);
+}
+
+.settings-v2-about-stage:focus-visible {
+  outline: 2px solid #f3c77a;
+  outline-offset: -4px;
+}
+
+.settings-v2-about-canvas,
+.settings-v2-about-vignette {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.settings-v2-about-eye-art {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: min(76%, 440px);
+  aspect-ratio: 1;
+  object-fit: contain;
+  opacity: var(--about-eye-opacity, .68);
+  transform: translate(-49.8047%, -31.4453%);
+  mix-blend-mode: screen;
+  mask-image: radial-gradient(ellipse 70% 35% at 49.8047% 31.4453%, #000 33%, transparent 100%);
+  filter: sepia(1) saturate(2.5) hue-rotate(340deg) drop-shadow(0 0 24px #f1bd6555);
+  pointer-events: none;
+}
+
+.settings-v2-about-vignette {
+  pointer-events: none;
+  background: linear-gradient(180deg, #090410a8, transparent 25%, transparent 67%, #080514d8 100%);
+  box-shadow: inset 0 0 65px 23px #05020bb3;
+}
+
+.settings-v2-about-credits-kicker {
+  font-family: "JetBrains Mono", monospace;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: .27em;
+  color: #e8a7ba;
+}
+
+.settings-v2-about-crawl-window {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  overflow: hidden;
+  perspective: 700px;
+  pointer-events: none;
+  mask-image: linear-gradient(transparent 6%, #000 32%, #000 78%, transparent 99%);
+}
+
+.settings-v2-about-crawl {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  width: min(480px, calc(100% - 42px));
+  transform-origin: 50% 100%;
+  text-align: center;
+  text-shadow: 0 1px 12px #090410, 0 0 16px #b7804566;
+  will-change: transform;
+}
+
+.settings-v2-about-verse {
+  margin: 0 0 75px;
+  color: #f8e2ac;
+  font-family: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+  font-size: clamp(19px, 3vw, 29px);
+  font-weight: 600;
+  line-height: 1.35;
+  letter-spacing: .025em;
+}
+
+.settings-v2-about-verse-final {
+  margin-bottom: 100px;
+  font-size: clamp(37px, 6vw, 65px);
+  letter-spacing: .18em;
+}
+
+.settings-v2-about-verse-final small {
+  display: block;
+  font-family: "JetBrains Mono", monospace;
+  font-size: 10px;
+  letter-spacing: .3em;
+  text-transform: uppercase;
+}
+
+.settings-v2-about-verse-final span {
+  display: block;
+  margin-top: 12px;
+  font-family: "JetBrains Mono", monospace;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: .16em;
+  color: #eed3ac;
+}
+
+.settings-v2-about .settings-v2-about-credits {
+  margin: 26px 0 0;
+  padding: 0;
+  list-style: none;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+}
+
+.settings-v2-about .settings-v2-about-credit {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 7px 0;
+  border-bottom: 1px solid #9b6b554d;
+  color: #f5d7a4;
+  font-size: 12px;
+  font-weight: 550;
+}
+
+.settings-v2-about .settings-v2-about-credit-meta {
+  flex: none;
+  color: #e6b8d5;
+  font-family: "JetBrains Mono", monospace;
+  font-size: 10px;
+}
+
+.settings-v2-about .settings-v2-about-note {
+  margin: 20px 0 0;
+  color: #e6b8d5;
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.settings-v2-about-audio-hint {
+  position: absolute;
+  z-index: 2;
+  right: 18px;
+  bottom: 16px;
+  left: 18px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.35;
+  color: #f2d6b0;
+  text-shadow: 0 2px 9px #06020d;
+  text-align: center;
+  pointer-events: none;
+}
+
+@media (max-width: 600px) {
+  .settings-v2-about-stage {
+    min-height: max(470px, 100%);
+  }
+
+  .settings-v2-about .settings-v2-about-credit {
+    font-size: 11px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .settings-v2-about-stage {
+    min-height: 610px;
+  }
+
+  .settings-v2-about-crawl-window {
+    top: 20px;
+    bottom: 50px;
+    overflow: auto;
+    pointer-events: auto;
+    mask-image: none;
+  }
+
+  .settings-v2-about-crawl {
+    position: static;
+    width: min(480px, calc(100% - 42px));
+    margin: 0 auto;
+    transform: none !important;
+    will-change: auto;
+  }
+
+  .settings-v2-about-verse {
+    margin-bottom: 30px;
+  }
+}

@@ -1,0 +1,33 @@
+import { expect, test } from "bun:test"
+import { Effect } from "effect"
+import { isMetadataRequest, TestLLMServer } from "./lib/llm-server"
+
+test("metadata requests leave the interactive response queue intact", async () => {
+  await Effect.runPromise(
+    Effect.gen(function* () {
+      const llm = yield* TestLLMServer
+      yield* llm.text("the interactive reply")
+      const post = (messages: Array<{ role: string; content: string }>, tools?: unknown) =>
+        Effect.promise(async () => {
+          const response = await fetch(`${llm.url}/chat/completions`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ model: "test-model", messages, stream: true, ...(tools ? { tools } : {}) }),
+          })
+          expect(response.ok).toBe(true)
+          return response.text()
+        })
+      const metadata = yield* post([
+        { role: "system", content: "Return one short line.\nReasoning budget: 128 tokens." },
+        { role: "user", content: "Name this command" },
+      ])
+      expect(metadata).not.toContain("the interactive reply")
+      expect(yield* llm.pending).toBe(1)
+
+      const user = [{ role: "user", content: "Generate a title for this conversation" }]
+      expect(isMetadataRequest({ messages: user, tools: [{ type: "function" }] })).toBe(false)
+      expect(yield* post(user, [{ type: "function", function: { name: "bash" } }])).toContain("the interactive reply")
+      expect(yield* llm.pending).toBe(0)
+    }).pipe(Effect.provide(TestLLMServer.layer), Effect.scoped),
+  )
+})

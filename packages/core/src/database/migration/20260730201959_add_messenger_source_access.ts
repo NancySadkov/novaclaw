@@ -1,0 +1,12 @@
+import { Effect } from "effect"
+import type { DatabaseMigration } from "../migration"
+
+export default {
+  id: "20260730201959_add_messenger_source_access",
+  up(tx) {
+    return Effect.gen(function* () {
+      yield* tx.run(`ALTER TABLE \`messenger_chat\` ADD \`proposed_access\` text;`)
+      yield* tx.run(`ALTER TABLE \`messenger_chat\` ADD \`declared_access\` text;`)
+    })
+  },
+} satisfies DatabaseMigration.Migration

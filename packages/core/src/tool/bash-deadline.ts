@@ -1,0 +1,4 @@
+export const DEFAULT_TIMEOUT_MS = 2 * 60 * 1_000
+export const MAX_TIMEOUT_MS = 10 * 60 * 1_000
+export const JOB_WAIT_DEFAULT_TIMEOUT_MS = 30_000
+export const COMMAND_LAUNCH_TIMEOUT_MS = 10_000

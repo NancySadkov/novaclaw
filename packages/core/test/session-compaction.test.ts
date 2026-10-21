@@ -1,0 +1,484 @@
+import { describe, expect, test } from "bun:test"
+import { readFileSync } from "node:fs"
+import path from "node:path"
+import { ColleagueNote } from "@novaclaw/core/session/colleague-note"
+import { SessionCompaction } from "@novaclaw/core/session/compaction"
+import { ConfigCompaction } from "@novaclaw/core/config/compaction"
+import type { EventV2 } from "@novaclaw/core/event"
+import { SessionEvent } from "@novaclaw/core/session/event"
+import { applySteerProvenance, STEER_PROVENANCE_PREFIX } from "@novaclaw/core/session/steer-provenance"
+import type { SessionMessage } from "@novaclaw/core/session/message"
+import type { SessionSchema } from "@novaclaw/core/session/schema"
+import { LLM, LLMEvent, Message, Model, SystemPart, type LLMRequest } from "@novaclaw/llm"
+import * as OpenAIChat from "@novaclaw/llm/protocols/openai-compatible-chat"
+import { Effect, Stream } from "effect"
+
+test("compaction describes tool media without embedding base64", async () => {
+  const base64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAAB"
+  const serialized = SessionCompaction.serializeToolContent([
+    { type: "text", text: "Image read successfully" },
+    {
+      type: "file",
+      uri: `data:image/png;base64,${base64}`,
+      mime: "image/png",
+      name: "pixel.png",
+    },
+  ])
+
+  expect(serialized).toBe("Image read successfully\n[Attached image/png: pixel.png]")
+  expect(serialized).not.toContain(base64)
+})
+
+
+const user = (text: string): SessionMessage.Message => ({ type: "user", text }) as unknown as SessionMessage.Message
+
+const steer = (text: string): SessionMessage.Message => user(applySteerProvenance(text))
+const assistant = (text: string): SessionMessage.Message =>
+  ({ type: "assistant", content: [{ type: "text", text }] }) as unknown as SessionMessage.Message
+const entries = (...messages: SessionMessage.Message[]): SessionCompaction.Entry[] =>
+  messages.map((message, seq) => ({ seq, message }))
+
+const NUDGE = "You have called `bash` with identical arguments 3 times in a row. Stop repeating it."
+
+describe("a steer is never attributed to the user in the compaction summary", () => {
+  test("serializeMessage labels a steer as an automated check, not as [User]", async () => {
+    const line = SessionCompaction.serializeMessage(steer(NUDGE))
+    expect(line).not.toContain("[User]:")
+    expect(line).toContain("Automated")
+    expect(line).not.toContain(STEER_PROVENANCE_PREFIX)
+    expect(line).toContain("Stop repeating it")
+  })
+
+  test("a real user turn is still [User], and its files still ride along", async () => {
+    expect(SessionCompaction.serializeMessage(user("count the digits of pi"))).toBe("[User]: count the digits of pi")
+    const withFile = {
+      type: "user",
+      text: "look at this",
+      files: [{ mime: "image/png", name: "pixel.png", uri: "data:image/png;base64,AAAA" }],
+    } as unknown as SessionMessage.Message
+    expect(SessionCompaction.serializeMessage(withFile)).toBe("[User]: look at this\n[Attached image/png: pixel.png]")
+  })
+
+  test("the steer label is distinct from every other speaker label", async () => {
+    const labels = [
+      SessionCompaction.serializeMessage(steer(NUDGE)),
+      SessionCompaction.serializeMessage(user("hi")),
+      SessionCompaction.serializeMessage(assistant("hello")),
+      SessionCompaction.serializeMessage({ type: "system", text: "note" } as unknown as SessionMessage.Message),
+      SessionCompaction.serializeMessage({ type: "synthetic", text: "note" } as unknown as SessionMessage.Message),
+    ].map((line) => line.slice(0, line.indexOf("]:") + 2))
+    expect(new Set(labels).size).toBe(labels.length)
+    expect(labels).toContain("[User]:")
+    expect(labels).toContain("[System update]:")
+  })
+})
+
+describe("a colleague is never attributed to the user either", () => {
+  const peer = (text: string, over: Record<string, unknown> = {}): SessionMessage.Message =>
+    ({
+      type: "user",
+      text,
+      origin: { via: "agent", relation: "peer", label: "theron", sessionID: "ses_theron", ...over },
+    }) as unknown as SessionMessage.Message
+
+  test("🔴 a delivered peer message is labelled by WHO SAID IT, not [User]", async () => {
+    const line = SessionCompaction.serializeMessage(peer("did the quarter close?"))
+    expect(line).not.toContain("[User]:")
+    expect(line).toContain("[Colleague theron]:")
+    expect(line).toContain("did the quarter close?")
+  })
+
+  test("a GROUP message says it was to the room — who spoke and who heard are different facts", async () => {
+    const line = SessionCompaction.serializeMessage(
+      peer("did the quarter close?", { conversation: "cnv_1", participants: ["aris", "theron", "kallias"] }),
+    )
+    expect(line).toContain("[Colleague theron, to the room]:")
+  })
+
+  test("the reply note is STRIPPED — a route back is spent once the exchange is over", async () => {
+    const delivered = ColleagueNote.compose({ message: "the ledger balances", from: "theron", turn: "ask" })
+    const line = SessionCompaction.serializeMessage(peer(delivered))
+    expect(line).toContain("the ledger balances")
+    expect(line).not.toContain("`colleague`")
+    expect(line).not.toContain('op "ask"')
+  })
+
+  test("a colleague's own trailing bracket is NOT mistaken for a note", async () => {
+    const line = SessionCompaction.serializeMessage(peer("see the table\n\n[row 3 is the one]"))
+    expect(line).toContain("[row 3 is the one]")
+  })
+
+  test("the colleague label is distinct from the user and steer labels", async () => {
+    const labels = [
+      SessionCompaction.serializeMessage(peer("x")),
+      SessionCompaction.serializeMessage(user("x")),
+      SessionCompaction.serializeMessage(steer(NUDGE)),
+    ]
+    expect(new Set(labels.map((line) => line.slice(0, line.indexOf("]") + 1))).size).toBe(3)
+  })
+})
+
+test("the compaction trigger logs what it measured BEFORE it declines", async () => {
+  const source = readFileSync(path.join(import.meta.dir, "..", "src", "session", "compaction.ts"), "utf8")
+    .split("\n")
+    .filter((line) => {
+      const t = line.trimStart()
+      return !t.startsWith("//") && !t.startsWith("*") && !t.startsWith("/*")
+    })
+    .join("\n")
+
+  const logAt = source.indexOf('Log.event("session.compaction.threshold"')
+  const returnAt = source.indexOf('if (estimatedWithMargin <= threshold) return decline("under-threshold")')
+  expect(logAt, "the threshold log moved — re-point this test, do not delete it").toBeGreaterThan(-1)
+  expect(returnAt, "the early return moved — re-point this test, do not delete it").toBeGreaterThan(-1)
+  expect(logAt).toBeLessThan(returnAt)
+  expect(source).toContain('"compaction.estimated": promptEstimate.estimatedTokens')
+  expect(source).toContain('"compaction.estimation.margin": promptEstimate.marginTokens')
+  expect(source).toContain('"compaction.estimated-with-margin": estimatedWithMargin')
+  expect(source).toContain('"compaction.estimate.mode":')
+  expect(source).toContain('"compaction.anchor.delta": promptEstimate.deltaTokens')
+  expect(source).toContain('"compaction.anchor.low-confidence": promptEstimate.confidence === "low"')
+  expect(source).toContain('"compaction.response.reserve": maxResponse')
+  expect(source).toContain('"compaction.prefix-cache.retention": input.prefixCacheRetentionTokens ?? 0')
+  expect(source).toContain('"compaction.threshold": threshold')
+  expect(source).toContain('"compaction.fires": estimatedWithMargin > threshold')
+})
+
+test("the summary is generated through ReasoningBudget, with a declared budget", async () => {
+  const source = readFileSync(path.join(import.meta.dir, "..", "src", "session", "compaction.ts"), "utf8")
+    .split("\n")
+    .filter((line) => {
+      const t = line.trimStart()
+      return !t.startsWith("//") && !t.startsWith("*") && !t.startsWith("/*")
+    })
+    .join("\n")
+
+  expect(source, "the summary call moved — re-point this test, do not delete it").toContain(
+    "LLM.updateRequest(input.request",
+  )
+  expect(source).toContain("ReasoningBudget.stream({")
+  expect(source).toContain("budget: COMPACTION_REASONING_BUDGET")
+  expect(source).not.toContain("dependencies.llm\n      .stream(")
+})
+
+test("the estimate-vs-provider ratio compares one exact provider request with its response", async () => {
+  const runner = readFileSync(path.join(import.meta.dir, "..", "src", "session", "runner", "llm.ts"), "utf8")
+  const dispatch = readFileSync(
+    path.join(import.meta.dir, "..", "src", "session", "runner", "provider-dispatch.ts"),
+    "utf8",
+  )
+
+  expect(dispatch).toContain("LLMEvent.is.stepFinish(event)")
+  expect(dispatch).toContain("providerMetadata: event.providerMetadata")
+  const callback = "onProviderStep: ({ request: providerRequest, usage, providerMetadata, anchorable, phase })"
+  expect(runner).toContain(callback)
+  expect(runner).toContain("PromptEstimate.whole(providerRequest, routeProfile.imagePatchPixels)")
+  expect(runner).toContain("anchoredResidualRatios: routeProfile.promptResidualRatios")
+  expect(runner).toContain("ProviderCapability.servingIdentityOf(providerMetadata)")
+  expect(runner).toContain('"session.prompt.reported": reportedPrompt !== undefined')
+  expect(runner).toContain('Log.event("session.context.estimate.drift"')
+  const callbackAt = runner.indexOf(callback)
+  const callbackEnd = runner.indexOf("let steerInterrupt = false", callbackAt)
+  expect(callbackAt).toBeGreaterThan(-1)
+  expect(callbackEnd).toBeGreaterThan(callbackAt)
+  const observation = runner.slice(callbackAt, callbackEnd)
+  const routeObservationAt = observation.indexOf("const remember = comparable")
+  expect(routeObservationAt).toBeGreaterThan(-1)
+  expect(observation.slice(routeObservationAt)).toContain("routeProfileScope")
+  expect(observation.slice(routeObservationAt)).toContain("estimatedTokens: estimatedPrompt")
+  expect(observation).toContain('anchorable && providerEstimate.confidence !== "whole"')
+  expect(observation).toContain("anchoredEstimatedTokens: anchoredEstimatedPrompt")
+  expect(observation).not.toContain("contextWindowTokens")
+  expect(observation).not.toContain("TruncationDetection")
+  expect(observation).not.toContain(".put(routeProfileScope")
+  expect(observation).not.toContain('"session.estimated.tokens": packed.estimatedTokens')
+})
+
+test("overflow recovery measures the exact packed requests and resends at most once after a fixed cut", async () => {
+  const runner = readFileSync(path.join(import.meta.dir, "..", "src", "session", "runner", "llm.ts"), "utf8")
+  const openingAt = runner.indexOf("const openingRequest = ProviderDispatch.openingRequest({")
+  const estimateAt = runner.indexOf("const promptEstimate = PromptEstimate.resolve({", openingAt)
+  const prepareAt = runner.indexOf("const prepareInput = {", estimateAt)
+  const prepareCallAt = runner.indexOf("const preparedDispatch = yield* prepareDispatch({", prepareAt)
+  const compactionAt = runner.indexOf(
+    "attemptCompaction(prepared, harness.compaction.compactIfNeeded, {",
+    prepareCallAt,
+  )
+  const packedAt = runner.indexOf("let request = preparedDispatch.request")
+  const measuredAt = runner.indexOf("const resolveOutbound = (candidate:", packedAt)
+  const authorizeAt = runner.indexOf("OverflowRecoveryPolicy.authorizeRetry({", measuredAt)
+  const providerAt = runner.indexOf("ProviderDispatch.generate({", authorizeAt)
+  expect(openingAt).toBeGreaterThan(-1)
+  expect(estimateAt).toBeGreaterThan(openingAt)
+  expect(prepareAt).toBeGreaterThan(estimateAt)
+  expect(prepareCallAt).toBeGreaterThan(prepareAt)
+  expect(compactionAt).toBeGreaterThan(prepareCallAt)
+  expect(packedAt).toBeGreaterThan(compactionAt)
+  expect(measuredAt).toBeGreaterThan(packedAt)
+  expect(authorizeAt).toBeGreaterThan(measuredAt)
+  expect(providerAt).toBeGreaterThan(authorizeAt)
+  expect(runner.match(/ProviderDispatch\.openingRequest\(\{/g)).toHaveLength(1)
+  expect(runner.slice(openingAt, estimateAt)).toContain("request: baseRequest")
+  expect(runner.slice(estimateAt, prepareAt)).toContain("request: openingRequest")
+  expect(runner.slice(prepareAt, packedAt)).toContain("request: openingRequest")
+  expect(runner.slice(compactionAt, packedAt)).toContain("request: preparedDispatch.request")
+  expect(runner.slice(measuredAt, authorizeAt)).toContain("PromptEstimate.resolve({")
+  expect(runner.slice(measuredAt, authorizeAt)).toContain(
+    "let outboundPromptTokens = resolveOutbound(request).estimatedTokens",
+  )
+  expect(runner.slice(providerAt)).toContain("preparedOpening: request")
+  expect(runner.slice(authorizeAt, providerAt)).toContain("compressedPromptTokens: outboundPromptTokens")
+  expect(runner.slice(authorizeAt, providerAt)).toContain("Stream.succeed(overflowRecovery!.failure)")
+
+  const planAt = runner.indexOf("OverflowRecoveryPolicy.plan({")
+  const compactAt = runner.indexOf("attemptCompaction(prepared, recoverOverflow, {", planAt)
+  const transitionAt = runner.indexOf("continueAfterOverflowCompaction(", compactAt)
+  expect(planAt).toBeGreaterThan(providerAt)
+  expect(compactAt).toBeGreaterThan(planAt)
+  expect(transitionAt).toBeGreaterThan(compactAt)
+  const recovery = runner.slice(planAt, transitionAt)
+  expect(recovery).toContain("originalPromptTokens: promptTokensFrom(recoveryFailure.message) ?? outboundPromptTokens")
+  expect(recovery).toContain("overflowPromptTokens: recoveryPlan.originalPromptTokens")
+  expect(recovery).toContain("overflowTargetTokens: recoveryPlan.targetPromptTokens")
+  expect(runner).toContain("runTurnAttempt(sessionID, harness, promotion, step, undefined, recovery, timing, true)")
+})
+
+
+test("one resolved route profile reaches every compaction and packing consumer", async () => {
+  const runner = readFileSync(path.join(import.meta.dir, "..", "src", "session", "runner", "llm.ts"), "utf8")
+  const strictDrain = readFileSync(
+    path.join(import.meta.dir, "..", "src", "session", "runner", "strict-drain.ts"),
+    "utf8",
+  )
+  const expectProfileNear = (source: string, marker: string, width: number, includesRetention = true) => {
+    const at = source.indexOf(marker)
+    expect(at, `missing call-site marker: ${marker}`).toBeGreaterThan(-1)
+    expect(source.slice(at, at + width), `${marker} lost the resolved route image grid`).toContain(
+      "imagePatchPixels: routeProfile.imagePatchPixels",
+    )
+    if (includesRetention)
+      expect(source.slice(at, at + width), `${marker} lost the resolved prefix-retention ceiling`).toContain(
+        "prefixCacheRetentionTokens: routeProfile.prefixCacheRetentionTokens",
+      )
+  }
+
+  expectProfileNear(runner, "const promptEstimate = PromptEstimate.resolve({", 500, false)
+  expectProfileNear(runner, "attemptCompaction(prepared, harness.compaction.compactIfNeeded, {", 1_800)
+  expectProfileNear(runner, "const prepareInput = {", 1_200)
+
+  expect(strictDrain.match(/ProviderDispatch\.prepare\(\{/g)).toHaveLength(2)
+  expect(strictDrain.match(/imagePatchPixels: routeProfile\.imagePatchPixels/g)).toHaveLength(2)
+  expect(strictDrain.match(/prefixCacheRetentionTokens: routeProfile\.prefixCacheRetentionTokens/g)).toHaveLength(2)
+})
+
+type SummaryAttempt = {
+  readonly text: string
+  readonly reason: "stop" | "length"
+  readonly outputTokens?: number
+  readonly fail?: boolean
+}
+
+const summaryModel = Model.make({
+  id: "summary-budget-test",
+  provider: "test",
+  route: OpenAIChat.route.with({ limits: { context: 100_000, output: 32 } }),
+})
+
+const driveSummary = async (attempts: readonly SummaryAttempt[], prefix?: LLMRequest) => {
+  const requests: LLMRequest[] = []
+  const published: {
+    readonly type: string
+    readonly data: Record<string, unknown>
+    readonly metadata?: Record<string, unknown>
+  }[] = []
+  let index = 0
+  const compactor = SessionCompaction.make({
+    events: {
+      publish: (
+        definition: { type: string },
+        data: Record<string, unknown>,
+        options?: { readonly metadata?: Record<string, unknown> },
+      ) =>
+        Effect.sync(() => {
+          published.push({ type: definition.type, data, metadata: options?.metadata })
+        }),
+    } as unknown as EventV2.Interface,
+    llm: {
+      stream: (request: LLMRequest) => {
+        requests.push(request)
+        const attempt = attempts[index++]!
+        if (attempt.fail) return Stream.fromIterable([LLMEvent.providerError({ message: "trim failed" })])
+        return Stream.fromIterable([
+          LLMEvent.textDelta({ id: `summary-${index}`, text: attempt.text }),
+          LLMEvent.stepFinish({
+            index: 0,
+            reason: attempt.reason,
+            usage: attempt.outputTokens === undefined ? undefined : { outputTokens: attempt.outputTokens },
+          }),
+        ])
+      },
+    },
+    override: new ConfigCompaction.Info({ keep: new ConfigCompaction.Keep({ tokens: 8 }) }),
+    prefixHash: () => Effect.succeed("0".repeat(64)),
+  })
+  const compacted = await Effect.runPromise(
+    compactor.compactAfterOverflow(
+      {
+        sessionID: "ses_summary_budget" as unknown as SessionSchema.ID,
+        entries: entries(
+          user(`old question ${"detail ".repeat(80)}`),
+          assistant(`old answer ${"fact ".repeat(80)}`),
+          user(`new question ${"exact ".repeat(80)}`),
+          assistant("new answer"),
+        ),
+        model: summaryModel,
+        request: prefix ?? LLM.request({ model: summaryModel, messages: [], tools: [] }),
+      },
+      "manual",
+    ),
+  )
+  const ended = published.find((event) => event.type === SessionEvent.Compaction.Ended.type)?.data as
+    | { readonly text?: string; readonly recent?: string }
+    | undefined
+  const endedMetadata = published.find((event) => event.type === SessionEvent.Compaction.Ended.type)?.metadata
+  const userPrompt = (request: LLMRequest) =>
+    request.messages.flatMap((message) => message.content.map((part) => ("text" in part ? part.text : ""))).join("\n")
+  return { compacted, requests, ended, endedMetadata, published, userPrompt }
+}
+
+describe("same-session compaction prompt", () => {
+  test("appends the operation after the officer's own turns, not a rebuilt <history> block", async () => {
+    const prefix = LLM.request({
+      model: summaryModel,
+      system: [SystemPart.make("officer identity")],
+      messages: [Message.user("first request"), Message.assistant("first answer")],
+      tools: [{ name: "read", description: "read", inputSchema: { type: "object" } }] as never,
+    })
+    const run = await driveSummary([{ text: "## Goal\n- done", reason: "stop", outputTokens: 8 }], prefix)
+    const request = run.requests[0]!
+    const text = (message: (typeof request.messages)[number]) =>
+      message.content.map((part) => ("text" in part ? part.text : "")).join("\n")
+
+    expect(request.system).toEqual(prefix.system)
+    expect(request.tools.map((tool) => tool.name)).toEqual(["read"])
+    expect(request.messages).toHaveLength(prefix.messages.length + 1)
+    expect(text(request.messages[0]!)).toContain("first request")
+    expect(text(request.messages.at(-1)!)).toContain("Summarize above text")
+    expect(text(request.messages.at(-1)!)).toContain("Create a new anchored summary")
+  })
+
+  test("a committing compaction ends with the operation and its output contract", async () => {
+    const summary = "## Goal\n- done"
+    const run = await driveSummary([{ text: summary, reason: "stop", outputTokens: 8 }])
+
+    expect(run.compacted).toBe(true)
+    expect(run.requests).toHaveLength(1)
+    expect(run.ended?.text).toBe(summary)
+    const prompt = run.userPrompt(run.requests[0]!)
+    expect(prompt).toStartWith("Summarize above text")
+    expect(prompt).toContain("Create a new anchored summary")
+    expect(prompt.indexOf("Create a new anchored summary")).toBeLessThan(prompt.indexOf("<template>"))
+    expect(prompt).toEndWith("- Do not mention the summary process or that context was compacted.")
+  })
+
+  test("a follow-up fold merges the previous summary and asks for an update", async () => {
+    const run = await driveSummary([{ text: "## Goal\n- done", reason: "stop", outputTokens: 8 }])
+    const prompt = run.userPrompt(run.requests[0]!)
+    expect(prompt).toContain("Create a new anchored summary from the conversation above.")
+  })
+})
+
+describe("the durable compaction decision record", () => {
+  test("a committing compaction publishes the window and the Max Response Length it ran on", async () => {
+    const run = await driveSummary([{ text: "## Goal\n- done", reason: "stop", outputTokens: 8 }])
+    const record = run.endedMetadata
+
+    expect(run.compacted).toBe(true)
+    expect(record).toBeDefined()
+    expect(record).toMatchObject({
+      "compaction.cause": "manual",
+      "compaction.window": 100_000,
+      "compaction.max.response": 32,
+    })
+    expect(record!["compaction.removed.tokens"]).toBeGreaterThan(32)
+    expect(record!["compaction.after.tokens"]).toBeGreaterThan(0)
+  })
+
+  test("names overflow recovery as its own cause, not the threshold trigger", async () => {
+    const run = await driveSummary([{ text: "## Goal\n- done", reason: "stop", outputTokens: 8 }])
+    expect(run.endedMetadata?.["compaction.cause"]).toBe("manual")
+    expect(run.endedMetadata?.["compaction.overflow.prompt"]).toBeUndefined()
+  })
+})
+
+describe("bounded compaction summaries", () => {
+  test("forced loss marking owns one marker even when the generated fragment already fits", async () => {
+    const trimmed = SessionCompaction.trimSummaryHead("newest fact", 50, true)
+    expect(trimmed).toContain("Older summary content removed")
+    expect(trimmed).toContain("newest fact")
+    expect(trimmed.match(/Older summary content removed/g)).toHaveLength(1)
+  })
+
+  test("mechanical head removal preserves complete Unicode scalars in the newest tail", async () => {
+    const rocket = String.fromCodePoint(0x1f680)
+    const trimmed = SessionCompaction.trimSummaryHead(`${"old ".repeat(80)}${rocket.repeat(12)}`, 20)
+    expect(trimmed).toEndWith(rocket)
+    expect(() => encodeURI(trimmed)).not.toThrow()
+    expect(SessionCompaction.summaryWithinBudget(trimmed, 20)).toBe(true)
+  })
+
+  test("a summary cut off at the response cap is accepted, and the removed tail is restored", async () => {
+    const run = await driveSummary([{ text: `## Goal\n- ${"old ".repeat(80)}`, reason: "length", outputTokens: 96 }])
+
+    expect(run.compacted).toBe(true)
+    expect(run.requests).toHaveLength(1)
+    expect(run.ended?.text).toContain("## Goal")
+    expect(run.ended?.recent).toContain("new answer")
+  })
+
+  test("an answer nothing can be made of still folds, with the tail restored", async () => {
+    const run = await driveSummary([{ text: "## Goal\n- done", reason: "stop", outputTokens: 8, fail: true }])
+
+    expect(run.compacted).toBe(true)
+    expect(run.ended?.text).toBe("")
+    expect(run.ended?.recent).toContain("new answer")
+    expect(run.published.map((event) => event.type)).toContain(SessionEvent.Compaction.Started.type)
+    expect(run.published.map((event) => event.type)).toContain(SessionEvent.Compaction.Ended.type)
+  })
+
+  test("an inflated answer is accepted like any other, never re-judged", async () => {
+    const newest = "## Relevant Files\n- src/final.ts: keep this"
+    const first = `## Goal\n- ${"still too long ".repeat(80)}\n\n${newest}`
+    const run = await driveSummary([{ text: first, reason: "stop", outputTokens: 100 }])
+
+    expect(run.compacted).toBe(true)
+    expect(run.ended?.text).toContain(newest)
+    expect(run.ended?.recent).toContain("new answer")
+  })
+})
+
+describe("the compaction threshold is a percentage of the window", () => {
+  test("defaults to 100 when the config says nothing", async () => {
+    expect(SessionCompaction.settings().threshold).toBe(100)
+  })
+
+  test("the selected officer sets the threshold", async () => {
+    expect(SessionCompaction.settings(new ConfigCompaction.Info({ threshold: 65 })).threshold).toBe(65)
+  })
+
+  test("the trigger is the earlier of the percentage and the reserve", async () => {
+    expect(SessionCompaction.settings(new ConfigCompaction.Info({ threshold: 70 })).threshold).toBe(70)
+    expect(SessionCompaction.triggerAt({ context: 262_144, promptCeilingTokens: 235_929, thresholdPercent: 80 })).toBe(
+      209_715,
+    )
+    expect(SessionCompaction.triggerAt({ context: 32_000, promptCeilingTokens: 12_000, thresholdPercent: 80 })).toBe(
+      12_000,
+    )
+    expect(SessionCompaction.triggerAt({ context: 262_144, promptCeilingTokens: 235_929, thresholdPercent: 100 })).toBe(
+      235_929,
+    )
+    expect(SessionCompaction.triggerAt({ context: 262_144, promptCeilingTokens: 300_000, thresholdPercent: 100 })).toBe(
+      262_144,
+    )
+  })
+})

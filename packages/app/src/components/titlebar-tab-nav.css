@@ -1,0 +1,88 @@
+/* One stable strip: six named officers on desktop, six portrait tabs on a phone. */
+[data-titlebar-tab-list] {
+  gap: 4px;
+}
+[data-titlebar-tab-slot] {
+  app-region: no-drag;
+  position: relative;
+  height: 28px;
+  max-width: 172px;
+  min-width: 36px;
+}
+[data-titlebar-tab] {
+  padding-inline: 8px;
+  border-radius: 5px;
+}
+[data-titlebar-tab][data-active="true"] {
+  box-shadow:
+    inset 0 -2px var(--nc-accent-solid),
+    inset 0 1px rgb(255 255 255 / 0.035);
+}
+[data-titlebar-tab] [data-slot="tab-title"] {
+  min-width: 0;
+  text-overflow: ellipsis;
+}
+[data-titlebar-tab][data-editing="true"] [data-slot="tab-title"] {
+  max-width: 100%;
+  flex: 1 1 auto;
+  overflow-x: auto;
+  overflow-y: hidden;
+  white-space: nowrap;
+  scrollbar-width: none;
+}
+[data-slot="agent-tab-portrait"] {
+  position: relative;
+  display: flex;
+  flex-shrink: 0;
+}
+[data-slot="agent-tab-portrait"] > span:first-child {
+  width: 22px;
+  height: 22px;
+  box-shadow: inset 0 0 0 1px var(--v2-border-border-base);
+  color: var(--v2-text-text-muted);
+}
+[data-titlebar-tab][data-active="true"] [data-slot="agent-tab-portrait"] > span:first-child {
+  box-shadow: inset 0 0 0 1px var(--nc-panel-line);
+  color: var(--v2-text-text-accent);
+}
+[data-slot="agent-tab-status"] {
+  position: absolute;
+  right: -4px;
+  bottom: -2px;
+  transform: scale(0.65);
+  transform-origin: bottom right;
+}
+[data-slot="agent-tab-status"]:not(:empty) {
+  border-radius: 50%;
+  background: var(--tab-bg);
+}
+@media (max-width: 767px) {
+  [data-titlebar-tab-slot] {
+    height: 40px;
+    max-width: 60px;
+    min-width: 32px;
+  }
+  [data-titlebar-tab] {
+    padding-inline: 0;
+  }
+  [data-titlebar-tab-link] {
+    justify-content: center;
+    gap: 0;
+  }
+  [data-titlebar-tab-title] {
+    display: none;
+  }
+  [data-slot="agent-tab-portrait"] > span:first-child {
+    width: 28px;
+    height: 28px;
+  }
+}
+@container (max-width: 70px) {
+  [data-titlebar-tab-link] {
+    justify-content: center;
+    gap: 0;
+  }
+  [data-titlebar-tab-title] {
+    display: none;
+  }
+}

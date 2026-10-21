@@ -1,0 +1,19 @@
+[data-component="session-character-sheet"] [data-slot="context-portrait-row"] > span {
+  border-radius: 12px 12px 4px 4px;
+  box-shadow: 0 0 0 3px var(--v2-background-bg-layer-02);
+}
+
+[data-component="session-character-sheet"] summary {
+  list-style-position: inside;
+}
+
+[data-component="session-character-sheet"] summary::marker {
+  color: var(--v2-text-text-faint);
+  font-size: 10px;
+}
+
+@media (max-width: 767px) {
+  [data-component="session-character-sheet"] [data-component="button-v2"] {
+    min-height: 36px;
+  }
+}

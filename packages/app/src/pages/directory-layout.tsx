@@ -1,0 +1,82 @@
+import { DataProvider } from "@novaclaw/session-ui/context"
+import { base64Encode } from "@novaclaw/core/util/encode"
+import { useLocation, useNavigate } from "@solidjs/router"
+import { type Accessor, createEffect, createMemo, createResource, onCleanup, type ParentProps, Show } from "solid-js"
+import { LocalProvider } from "@/context/local"
+import { useSync } from "@/context/sync"
+import { decode64 } from "@/utils/base64"
+import { Schema } from "effect"
+import type { ServerConnection } from "@/context/server"
+import { sessionHref } from "@/utils/session-route"
+import { useResolvedSessionID } from "@/context/session-scope"
+import { useServerSync } from "@/context/server-sync"
+
+export function DirectoryDataProvider(
+  props: ParentProps<{
+    directory: string | Accessor<string>
+    draftID?: string
+    server?: Accessor<ServerConnection.Key | undefined>
+  }>,
+) {
+  const location = useLocation()
+  const navigate = useNavigate()
+  const resolvedSessionID = useResolvedSessionID()
+  const sync = useSync()
+  const serverSync = useServerSync()
+  const directory = () => (typeof props.directory === "function" ? props.directory() : props.directory)
+  const slug = createMemo(() => base64Encode(directory()))
+  const href = (sessionID: string) => {
+    const server = props.server?.()
+    if (server) return sessionHref(server, sessionID)
+    return `/${slug()}/session/${sessionID}`
+  }
+
+  createEffect(() => {
+    if (props.draftID || props.server?.()) return
+    const next = sync().data.path.directory
+    if (!next || next === directory()) return
+    const path = location.pathname.slice(slug().length + 1)
+    navigate(`/${base64Encode(next)}${path}${location.search}${location.hash}`, { replace: true })
+  })
+
+  createResource(
+    () => resolvedSessionID(),
+    (id) =>
+      sync()
+        .session.sync(id)
+        .catch(() => {}),
+  )
+
+  createEffect(() => {
+    const sessionID = resolvedSessionID()
+    if (!sessionID) return
+    const current = serverSync()
+    current.session.pin(sessionID)
+    onCleanup(() => current.session.unpin(sessionID))
+  })
+
+  return (
+    <Show when={directory()} keyed>
+      {(directory) => (
+        <DataProvider
+          data={sync().data}
+          directory={directory}
+          onNavigateToSession={(sessionID: string) => navigate(href(sessionID))}
+          onSessionHref={href}
+        >
+          <LocalProvider>{props.children}</LocalProvider>
+        </DataProvider>
+      )}
+    </Show>
+  )
+}
+
+export const ProjectDirString = Schema.String.pipe(Schema.brand("ProjectDirString"))
+export type ProjectDirString = Schema.Schema.Type<typeof ProjectDirString>
+
+export function decodeDirectory(dir: string): ProjectDirString | undefined {
+  const decoded = decode64(dir)
+  if (!decoded) return
+  if (!/^(?:[A-Za-z]:[\\/]|\/)/.test(decoded)) return
+  return ProjectDirString.make(decoded)
+}

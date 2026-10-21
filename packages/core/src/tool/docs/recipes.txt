@@ -1,0 +1,73 @@
+# Recipes
+Instructions for making something, which an assistant cooks fresh whenever you need it.
+
+A **recipe** is a folder holding a versioned `recipe.json` document with plain-language
+instructions in its `prompt` field, plus any assets. You keep the
+instructions, and an assistant builds it on demand.
+
+## Why keep instructions instead of the result
+
+Programs rot. A working program from years ago fails today because a library moved or a
+compiler changed — the code is intact and the build is dead. The *intent* does not rot.
+"A hundred digits of pi, computed, not hardcoded" is as true now as it ever was, so an
+assistant can rebuild a working version against today's tools.
+
+The trade is honest: you get durability and you give up exact reproducibility. Two
+cookings of one recipe are not byte-identical. When you need a signed or audited artifact,
+keep the real source. When you want *a working thing that does X* — which is most of the
+time — the recipe is the better unit.
+
+## Why this matters if you do not program
+
+A recipe is something you can read, change and send to a friend. A build script is not.
+This is how someone who has never written code can author real software, and hand it on.
+
+## The Recipes app
+
+The home screen has a Recipes tile. The bundled set is chosen to exercise real capability
+— compiling code, driving a browser, long-horizon arithmetic — so running them tells you
+in one click whether *your* NovaClaw is genuinely working. It reads as a feature and
+doubles as a health check.
+
+## Writing one
+
+Ask an assistant. Describe the outcome you want, insist on the parts that matter (no
+hardcoded answers, use this file format, keep it offline) and leave the rest open. The
+tighter the intent and the looser the implementation, the longer the recipe stays good.
+
+The document requires `version`, `name` and `prompt`. Version 1 also supports `description`,
+`needs` and `produces` arrays, and officer prototypes. Unknown extension fields are retained
+when editing. Unsupported versions and invalid field types are rejected before import or deployment.
+
+```json
+{
+  "version": 1,
+  "name": "Observatory",
+  "description": "A small offline dashboard",
+  "prompt": "Create index.html, verify it works offline, and report the result.",
+  "needs": [],
+  "produces": ["index.html"],
+  "officers": [
+    {
+      "title": "Builder",
+      "description": "Build the dashboard and report to your Manager.",
+      "nudges": [
+        {
+          "name": "Review the objective",
+          "text": "Recheck the acceptance criteria before continuing.",
+          "hook": { "type": "after-compaction" }
+        }
+      ]
+    }
+  ]
+}
+```
+
+Export the complete folder as a `.nova` ZIP archive with `recipe.json` at its root.
+Deploy creates a project under the instance home's `projects/` directory, or an explicit
+absolute destination. Each deployment hires a Manager reporting to Nova; recipe officers
+report to that Manager. Officers are entities and the project folder is their shared terrain.
+The Manager coordinates the team, verifies the result and sends Nova a consolidated report.
+
+Headless deployment: `nova-cli deploy example.nova --attach http://localhost:4096 --directory /absolute/project`.
+Omit `--directory` for the managed default. A destination that already exists is refused.

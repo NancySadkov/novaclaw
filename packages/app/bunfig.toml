@@ -1,0 +1,3 @@
+[test]
+root = "./src"
+preload = ["../../script/test-preload.ts", "./happydom.ts"]

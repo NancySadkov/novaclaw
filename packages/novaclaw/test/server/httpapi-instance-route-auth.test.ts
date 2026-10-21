@@ -1,0 +1,131 @@
+import { afterEach, describe, expect, test } from "bun:test"
+import { HttpRouter } from "effect/unstable/http"
+import { ServerLaunchCredential } from "@novaclaw/core/server-launch-credential"
+import { CommunityConsent } from "@novaclaw/core/community/consent"
+import { CommunityPeerPaths } from "../../src/server/routes/instance/httpapi/groups/community"
+import { PtyPaths } from "@novaclaw/protocol/groups/pty"
+import { HttpApiApp } from "../../src/server/routes/instance/httpapi/server"
+import { ServerAuth } from "../../src/server/auth"
+import { PtyID } from "@novaclaw/core/pty/schema"
+import { resetDatabase } from "../fixture/db"
+import { disposeAllInstances, tmpdir } from "../fixture/fixture"
+
+function app(input: { password?: string; username?: string }) {
+  ServerLaunchCredential.set({ password: input.password, username: input.username })
+  const handler = HttpRouter.toWebHandler(HttpApiApp.routes, {
+    disableLogger: true,
+  }).handler
+
+  return {
+    fetch: (request: Request) => handler(request, HttpApiApp.context),
+    request(input: string | URL | Request, init?: RequestInit) {
+      return this.fetch(input instanceof Request ? input : new Request(new URL(input, "http://localhost"), init))
+    },
+  }
+}
+
+function basic(username: string, password: string) {
+  return ServerAuth.header({ username, password }) ?? ""
+}
+
+async function cancelBody(response: Response) {
+  await response.body?.cancel().catch(() => {})
+}
+
+afterEach(async () => {
+  ServerLaunchCredential.clear()
+  CommunityConsent.resetGate()
+  await disposeAllInstances()
+  await resetDatabase()
+})
+
+describe("HttpApi instance route authorization", () => {
+  test("requires configured auth before opening the instance event stream", async () => {
+    await using tmp = await tmpdir({ git: true, config: { formatter: false } })
+    const server = app({ password: "secret" })
+    const headers = { "x-novaclaw-directory": tmp.path }
+
+    const missing = await server.request("/api/event", { headers })
+    await cancelBody(missing)
+    expect(missing.status).toBe(401)
+
+    const authed = await server.request("/api/event", {
+      headers: { ...headers, authorization: basic("novaclaw", "secret") },
+    })
+    await cancelBody(authed)
+    expect(authed.status).toBe(200)
+  })
+
+  test("🔴 community PEER paths stay reachable without credentials, and the rest do not", async () => {
+    await using tmp = await tmpdir({ git: true, config: { formatter: false } })
+    const server = app({ password: "secret" })
+    const headers = { "x-novaclaw-directory": tmp.path }
+
+    const METHOD: Record<keyof typeof CommunityPeerPaths, "GET" | "POST"> = {
+      inbound: "POST",
+      syncSummary: "POST",
+      syncIds: "POST",
+      syncMessages: "POST",
+      search: "POST",
+      dm: "POST",
+      peers: "GET",
+      listedChannels: "GET",
+      succession: "GET",
+      offer: "GET",
+      identity: "GET",
+      ask: "POST",
+    }
+    expect(Object.keys(METHOD).sort()).toEqual(Object.keys(CommunityPeerPaths).sort())
+
+    CommunityConsent.applied({ consented: true, enabled: true }, { enabled: false })
+
+    for (const [key, route] of Object.entries(CommunityPeerPaths)) {
+      const method = METHOD[key as keyof typeof CommunityPeerPaths]
+      const anonymous = await server.request(route, {
+        method,
+        headers:
+          method === "POST" ? { ...headers, "content-type": "application/json", "content-length": "2" } : headers,
+        ...(method === "POST" ? { body: "{}" } : {}),
+      })
+      await cancelBody(anonymous)
+      expect(anonymous.status, `${method} ${route} must not demand credentials — peers cannot supply them`).not.toBe(
+        401,
+      )
+      expect(anonymous.status, `${method} ${route} must reach its handler, not a gate`).toBeLessThan(500)
+      expect(
+        [400, 200, 404].includes(anonymous.status),
+        `${method} ${route} answered ${anonymous.status}; a peer door answers its own schema, not a guard`,
+      ).toBe(true)
+    }
+
+    for (const route of ["/api/community/offers", "/api/community/offer/mine", "/api/community/contact"]) {
+      const anonymous = await server.request(route, { method: "GET", headers })
+      await cancelBody(anonymous)
+      expect(anonymous.status, `${route} carries the owner's data and must demand credentials`).toBe(401)
+
+      const authed = await server.request(route, {
+        method: "GET",
+        headers: { ...headers, authorization: basic("novaclaw", "secret") },
+      })
+      await cancelBody(authed)
+      expect(authed.status, `${route} must answer its own owner`).not.toBe(401)
+    }
+  })
+
+  test("requires configured auth before resolving the PTY websocket route", async () => {
+    await using tmp = await tmpdir({ git: true, config: { formatter: false } })
+    const server = app({ password: "secret" })
+    const route = PtyPaths.connect.replace(":ptyID", PtyID.ascending())
+    const headers = { "x-novaclaw-directory": tmp.path }
+
+    const missing = await server.request(route, { headers })
+    await cancelBody(missing)
+    expect(missing.status).toBe(401)
+
+    const authed = await server.request(route, {
+      headers: { ...headers, authorization: basic("novaclaw", "secret") },
+    })
+    await cancelBody(authed)
+    expect(authed.status).toBe(404)
+  })
+})

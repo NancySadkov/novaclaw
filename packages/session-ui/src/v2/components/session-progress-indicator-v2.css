@@ -1,0 +1,30 @@
+[data-component="session-progress-indicator-v2"] {
+  display: block;
+  flex-shrink: 0;
+  color: var(--v2-icon-icon-muted, #808080);
+}
+
+[data-component="session-progress-indicator-v2"] [data-dot] {
+  fill: currentColor;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: session-progress-indicator-v2-pulse 1200ms ease-in-out infinite;
+}
+
+@keyframes session-progress-indicator-v2-pulse {
+  0%,
+  100% {
+    opacity: 0.25;
+    transform: scale(0.28);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-component="session-progress-indicator-v2"] [data-dot] {
+    animation: none;
+  }
+}
