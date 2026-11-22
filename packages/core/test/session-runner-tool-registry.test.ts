@@ -66,7 +66,7 @@ const call = (name: string, id = `call-${name}`): ToolRegistry.ExecuteInput => (
   call: { type: "tool-call", id, name, input: { text: name } },
 })
 
-const make = (permission?: string, outputPreview?: ToolTruncation.PreviewPolicy) => {
+const make = (outputPreview?: ToolTruncation.PreviewPolicy) => {
   const tool = Tool.make({
     description: "Echo text",
     outputPreview,
@@ -75,61 +75,10 @@ const make = (permission?: string, outputPreview?: ToolTruncation.PreviewPolicy)
     execute: ({ text }) => Effect.succeed({ text }),
     toModelOutput: ({ output }) => [{ type: "text", text: output.text }],
   })
-  return permission ? Tool.withPermission(tool, permission) : tool
+  return tool
 }
 
 describe("ToolRegistry", () => {
-  it.effect("filters disabled tools with edit aliases and ordered wildcard precedence", () =>
-    Effect.gen(function* () {
-      const service = yield* ToolRegistry.Service
-      yield* service.register({
-        question: make(),
-        bash: make(),
-        edit: make(),
-        write: make("edit"),
-        apply_patch: make("edit"),
-      })
-      const names = (rules: Parameters<ToolRegistry.Interface["materialize"]>[0]) =>
-        toolDefinitions(service, rules).pipe(Effect.map((definitions) => definitions.map((tool) => tool.name)))
-
-      expect(yield* names([{ action: "question", resource: "*", effect: "deny" }])).toEqual([
-        "bash",
-        "edit",
-        "write",
-        "apply_patch",
-      ])
-      expect(
-        yield* names([
-          { action: "*", resource: "*", effect: "deny" },
-          { action: "question", resource: "private", effect: "allow" },
-        ]),
-      ).toEqual(["question"])
-      expect(
-        yield* names([
-          { action: "question", resource: "private", effect: "allow" },
-          { action: "*", resource: "*", effect: "deny" },
-        ]),
-      ).toEqual([])
-      expect(yield* names([{ action: "edit", resource: "*", effect: "deny" }])).toEqual(["question", "bash"])
-    }),
-  )
-
-  it.effect("keeps permission decoration isolated between registrations", () =>
-    Effect.gen(function* () {
-      const service = yield* ToolRegistry.Service
-      const shared = make()
-      yield* service.register({ first: shared })
-      yield* service.register({ second: Tool.withPermission(shared, "edit") })
-      Tool.withPermission(shared, "question")
-
-      expect(
-        (yield* toolDefinitions(service, [{ action: "edit", resource: "*", effect: "deny" }])).map(
-          (definition) => definition.name,
-        ),
-      ).toEqual(["first"])
-    }),
-  )
-
   it.effect("reuses model definitions across provider turns", () =>
     Effect.gen(function* () {
       const service = yield* ToolRegistry.Service
@@ -322,7 +271,7 @@ describe("ToolRegistry", () => {
     Effect.gen(function* () {
       bounds.length = 0
       const service = yield* ToolRegistry.Service
-      yield* service.register({ search: make(undefined, "earliest") })
+      yield* service.register({ search: make("earliest") })
       yield* settleTool(service, {
         sessionID,
         ...identity,

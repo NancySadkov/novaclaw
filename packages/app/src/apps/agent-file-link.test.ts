@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test"
-import { agentFileResolver, downloadHostFile, downloadHostPath, fileUrl, hostFile } from "./agent-file-link"
+import { agentFileResolver, downloadHostFile, downloadHostPath, fileUrl, hostFile, setAgentFileDirectory } from "./agent-file-link"
 import { setInstanceBase, setInstanceTicketMinter } from "./instance-origin"
 
 
@@ -239,5 +239,34 @@ describe("the download click", () => {
 
     expect(clicked).toHaveLength(2)
     expect(clicked[0]).toEqual(clicked[1]!)
+  })
+})
+
+describe("a relative path a colleague writes inside its own folder", () => {
+  afterEach(() => setAgentFileDirectory(undefined))
+
+  test("is read under the session's working folder, which is where media/ lives", () => {
+    setAgentFileDirectory(String.raw`C:\Users\nangl\d\elara`)
+    expect(hostFile("media/image-516.png")).toEqual({
+      directory: "C:/Users/nangl/d/elara/media",
+      name: "image-516.png",
+      image: true,
+    })
+    expect(agentFileResolver.target("media/image-516.png")).toEqual({ name: "image-516.png", image: true })
+    expect(hostFile("./media/clip.mp4")?.directory).toBe("C:/Users/nangl/d/elara/media")
+    expect(hostFile("media/clip.mp4")?.media).toEqual({ kind: "video", mime: "video/mp4" })
+  })
+
+  test("cannot climb out of the folder, and an absolute path ignores the folder", () => {
+    setAgentFileDirectory("/home/nancy/elara")
+    expect(hostFile("../secrets.png")).toBeUndefined()
+    expect(hostFile("media/../../secrets.png")).toBeUndefined()
+    expect(hostFile("/tmp/x.png")).toEqual({ directory: "/tmp", name: "x.png", image: true })
+  })
+
+  test("without a folder a relative path stays a document-relative link", () => {
+    setAgentFileDirectory(undefined)
+    expect(hostFile("media/x.png")).toBeUndefined()
+    expect(hostFile("docs/guide.md")).toBeUndefined()
   })
 })

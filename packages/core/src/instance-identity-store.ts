@@ -76,19 +76,39 @@ export const successionBytes = (input: {
   return Buffer.concat(parts)
 }
 
-const IDENTITY_PROOF_DOMAIN = "novaclaw/community/identity-proof/1"
+const IDENTITY_PROOF_DOMAIN = "novaclaw/community/identity-proof/2"
 
 export const CHALLENGE_BYTES = 32
 
-export const identityProofBytes = (challenge: string): Uint8Array | undefined => {
-  const raw = Buffer.from(challenge, "base64url")
-  if (raw.length !== CHALLENGE_BYTES) return undefined
-  return Buffer.concat([Buffer.from(IDENTITY_PROOF_DOMAIN), raw])
+export const MAX_NAME_LENGTH = 64
+
+export const cleanName = (value: unknown): string => {
+  if (typeof value !== "string") return ""
+  return value
+    .replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, MAX_NAME_LENGTH)
 }
 
-export const verifyIdentityProof = (networkID: string, challenge: string, proof: string | undefined): boolean => {
+export const identityProofBytes = (challenge: string, name: string = ""): Uint8Array | undefined => {
+  const raw = Buffer.from(challenge, "base64url")
+  if (raw.length !== CHALLENGE_BYTES) return undefined
+  const label = Buffer.from(name, "utf8")
+  const length = Buffer.alloc(4)
+  length.writeUInt32BE(label.length, 0)
+  return Buffer.concat([Buffer.from(IDENTITY_PROOF_DOMAIN), raw, length, label])
+}
+
+export const verifyIdentityProof = (
+  networkID: string,
+  challenge: string,
+  proof: string | undefined,
+  name: string = "",
+): boolean => {
   if (typeof proof !== "string" || proof.length === 0) return false
-  const bytes = identityProofBytes(challenge)
+  if (cleanName(name) !== name) return false
+  const bytes = identityProofBytes(challenge, name)
   if (bytes === undefined) return false
   const signature = Buffer.from(proof, "base64url")
   if (signature.length !== 64) return false

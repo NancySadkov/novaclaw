@@ -6,7 +6,6 @@ import { AgentJail } from "@novaclaw/core/agent-jail"
 import { HostExec } from "@novaclaw/core/host-exec"
 import {
   EFFECTIVE_CONFIG_DEFAULTS,
-  MODE_RULES,
   SESSION_CONFIG_FIELDS,
   resolveConfig,
 } from "@novaclaw/core/session/config-resolve"
@@ -40,11 +39,6 @@ const planFor = (input: {
   })
 
 describe("① unattended bash is ALLOWED by default (owner 2026-07-30)", () => {
-  test("the DEFAULT config is the one this claim is about — `bypass`, whose overlay allows bash", () => {
-    expect(EFFECTIVE_CONFIG_DEFAULTS.permissionMode).toBe("bypass")
-    expect(MODE_RULES.bypass).toContainEqual({ action: "bash", resource: "*", effect: "allow" })
-  })
-
   test("an unattended chain on a host with NO sandbox backend now RUNS its command", () => {
     for (const rootType of UNATTENDED) {
       const decision = HostExec.decide({ rootType, backend: NONE })

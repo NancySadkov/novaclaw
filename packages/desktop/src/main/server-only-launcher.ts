@@ -1,10 +1,9 @@
 import { app } from "electron"
 import { createDesktopService, readService } from "./desktop-service"
-import { prepareInstanceHome } from "./instance-home"
 import type { DesktopLaunchOptions } from "./desktop-cli"
+import type { InstanceHome } from "./instance-home"
 
-export async function runServerOnlyLauncher(options: DesktopLaunchOptions) {
-  const home = prepareInstanceHome("launcher", true)
+export async function runServerOnlyLauncher(options: DesktopLaunchOptions, home: InstanceHome) {
   if (!app.requestSingleInstanceLock()) {
     process.stderr.write("NovaClaw server: a launcher is already running for this home.\n")
     app.exit(1)

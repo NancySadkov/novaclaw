@@ -7,7 +7,7 @@ import { makeLocationNode } from "../effect/app-node"
 import { FileMutation } from "../file-mutation"
 import { FileObservation } from "../file-observation"
 import { LocationMutation } from "../location-mutation"
-import { PermissionV2 } from "../permission"
+import { Access } from "../access"
 import { displayPath } from "../util/path"
 import { ToolRegistry } from "./registry"
 import { Tool } from "./tool"
@@ -43,7 +43,7 @@ export const layer = Layer.effectDiscard(
     const tools = yield* Tools.Service
     const mutation = yield* LocationMutation.Service
     const files = yield* FileMutation.Service
-    const permission = yield* PermissionV2.Service
+    const access = yield* Access.Service
     const observations = yield* FileObservation.Service
 
     yield* tools
@@ -51,26 +51,19 @@ export const layer = Layer.effectDiscard(
         [name]: Tool.make({
           sideEffect: "idempotent-write",
           description:
-            "Create or wholly replace one file. Replacing an existing file requires the observation token from a complete, current `read` of that exact file in this execution attempt; creation does not. Prefer `edit` for smaller changes. Model servers can truncate large calls: build a large NEW file in chunks from the first call and never retry a truncated whole-file write. Relative paths use the active location; internal absolute paths work; external absolute paths require external-directory approval.",
+            "Create or wholly replace one file. Replacing an existing file requires the observation token from a complete, current `read` of that exact file in this execution attempt; creation does not. Prefer `edit` for smaller changes. Model servers can truncate large calls: build a large NEW file in chunks from the first call and never retry a truncated whole-file write. Relative paths use the active location. You may write in your project folder and your scratch folder; anywhere else needs full access.",
           input: Input,
           output: Output,
           toModelOutput: ({ output }) => [{ type: "text", text: toModelOutput(output) }],
           execute: (input, context) =>
             Effect.gen(function* () {
-              const source = {
-                type: "tool" as const,
-                messageID: context.assistantMessageID,
-                callID: context.toolCallID,
-              }
               const target = yield* mutation.resolve({ path: input.path, kind: "file", readsContent: false })
-              const external = target.externalDirectory
-              if (external)
-                yield* permission.assert({
-                  ...LocationMutation.externalDirectoryPermission(external, "write"),
-                  sessionID: context.sessionID,
-                  agent: context.agent,
-                  source,
-                })
+              yield* access.check({
+                sessionID: context.sessionID,
+                agent: context.agent,
+                need: "write",
+                subjects: [target.canonical],
+              })
               const current = yield* Effect.promise(() =>
                 fs.readFile(target.canonical).then(
                   (content) => content,
@@ -88,23 +81,13 @@ export const layer = Layer.effectDiscard(
                     target,
                   })
                 : undefined
-              yield* permission.assert({
-                action: existed ? "write" : "create",
-                resources: [target.resource],
-                targets: [{ resource: target.resource, canonical: target.canonical }],
-                attachmentPaths: [...(context.attachmentPaths ?? [])],
-                save: ["*"],
-                sessionID: context.sessionID,
-                agent: context.agent,
-                source,
-              })
               const content = preserveBom(input.content, current)
               return yield* current
                 ? files.writeIfObserved({ target, expectedDigest: observedDigest!, content })
                 : files.create({ target, content })
             }).pipe(
               Effect.mapError((error) => {
-                const denial = PermissionV2.denialMessage(error)
+                const denial = Access.denialMessage(error)
                 if (denial) return new ToolFailure({ message: denial })
                 if (error instanceof FileObservation.InvalidError) {
                   return new ToolFailure({
@@ -119,7 +102,7 @@ export const layer = Layer.effectDiscard(
                   })
                 if (error instanceof FileMutation.TargetExistsError)
                   return new ToolFailure({
-                    message: "File appeared after permission approval. Read it before replacing it.",
+                    message: "File appeared while this write was being prepared. Read it before replacing it.",
                   })
                 return new ToolFailure({ message: `Unable to write ${displayPath(input.path)}` })
               }),
@@ -133,7 +116,7 @@ export const layer = Layer.effectDiscard(
 export const node = makeLocationNode({
   name: "tool/write",
   layer,
-  deps: [ToolRegistry.node, LocationMutation.node, FileMutation.node, FileObservation.node, PermissionV2.node],
+  deps: [ToolRegistry.node, LocationMutation.node, FileMutation.node, FileObservation.node, Access.node],
 })
 
 function preserveBom(content: string, current: Uint8Array | undefined) {

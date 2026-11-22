@@ -140,7 +140,6 @@ describe("every config field is carried or deliberately excluded", () => {
 })
 
 describe("a clone carries no identity artifacts forward", () => {
-  const other = "D:/remote-novaclaw/data/scratch/daedalus/*"
   const resolved = (id: string): AgentLike =>
     ({
       id,
@@ -150,11 +149,6 @@ describe("a clone carries no identity artifacts forward", () => {
       avatar: "/api/agent/daedalus/avatar?v=65337e00",
       description: "Daedalus, Engineer.",
       directory: "C:\\Users\\nangl\\d\\code\\llm",
-      permissions: [
-        { action: "external_directory_read", resource: other, effect: "allow" },
-        { action: "external_directory_write", resource: other, effect: "allow" },
-        { action: "external_directory_write", resource: "*", effect: "ask" },
-      ],
     }) as unknown as AgentLike
 
   test("a derived avatar route does not cross the identity boundary", () => {
@@ -168,12 +162,10 @@ describe("a clone carries no identity artifacts forward", () => {
     expect(planClone({ source: authored, taken: [], random: () => 0 }).fragment["avatar"]).toBe("📒")
   })
 
-  test("stripping the source's scratch grant is PAIRED with granting the clone's own", () => {
-    const clone = planClone({ source: resolved("daedalus"), taken: [], random: () => 0 })
-    const text = JSON.stringify(clone.fragment["permissions"])
-    expect(text).not.toContain("scratch/daedalus")
-    expect(text).toContain(`scratch/${clone.id}`)
-    expect(text).toContain("D:/remote-novaclaw/data")
+  test("full access never crosses to a clone", () => {
+    const privileged = { ...resolved("daedalus"), fullAccess: true } as unknown as AgentLike
+    expect(planClone({ source: privileged, taken: [], random: () => 0 }).fragment["fullAccess"]).toBeUndefined()
+    expect(NOT_CLONED.fullAccess).toMatch(/\S/)
   })
 
   test("the source's CHECKOUT does not cross — a clone starts in its own scratch", () => {
@@ -190,9 +182,4 @@ describe("a clone carries no identity artifacts forward", () => {
     expect(NOT_CLONED.directory).toMatch(/\S/)
   })
 
-  test("NEGATIVE CONTROL: the source really carried a scratch grant, so the strip is not vacuous", () => {
-    const carried = (resolved("daedalus") as unknown as { permissions: { resource: string }[] }).permissions
-    expect(carried.some((rule) => rule.resource.endsWith("scratch/daedalus/*"))).toBe(true)
-    expect(planClone({ source: resolved("daedalus"), taken: [], random: () => 0 }).id.length).toBeGreaterThan(2)
-  })
 })

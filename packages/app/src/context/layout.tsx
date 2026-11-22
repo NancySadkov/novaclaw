@@ -315,7 +315,7 @@ export const { use: useLayout, provider: LayoutProvider } = createSimpleContext(
     )
 
     const [reviewPanelOpened, setReviewPanelOpened] = createSignal(false)
-    const [statsSection, setStatsSection] = createSignal<"context" | "changes" | "all">("context")
+    const [statsSection, setStatsSection] = createSignal<"changes" | "all">("changes")
     const [statsFile, setStatsFile] = createSignal<string>()
 
     const MAX_SESSION_KEYS = 50
@@ -800,11 +800,6 @@ export const { use: useLayout, provider: LayoutProvider } = createSimpleContext(
             section: statsSection,
             setSection: setStatsSection,
             selectedFile: statsFile,
-            open() {
-              setStatsSection("context")
-              setStatsFile(undefined)
-              setReviewPanelOpened(true)
-            },
             openChanges() {
               setStatsSection("changes")
               setReviewPanelOpened(true)
@@ -820,8 +815,7 @@ export const { use: useLayout, provider: LayoutProvider } = createSimpleContext(
             toggle() {
               if (reviewPanelOpened()) setReviewPanelOpened(false)
               else {
-                setStatsSection("context")
-                setStatsFile(undefined)
+                setStatsSection("changes")
                 setReviewPanelOpened(true)
               }
             },

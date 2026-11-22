@@ -14,16 +14,17 @@ export type Route =
   | { readonly kind: "unavailable"; readonly reason: string }
 
 export const route = (sender: Sender | undefined, requested: string, roster: ReadonlyArray<AgentV2.Info>): Route => {
+  const nameOf = (id: string) => AgentV2.nameOf(id, roster)
   const target = roster.find((agent) => String(agent.id) === requested && AgentV2.isColleague(agent))
   if (!target) return { kind: "unavailable", reason: `No colleague called "${requested}" works here.` }
   if (AgentV2.kindOf(target) === "chat")
-    return { kind: "unavailable", reason: `"${requested}" is a plain chat, not an officer — agents cannot message it.` }
+    return { kind: "unavailable", reason: `${nameOf(requested)} is a plain chat, not an officer — agents cannot message it.` }
   if (sender?.parentID !== undefined) return { kind: "worker-parent", sessionID: sender.parentID, redirected: true }
   const self = sender?.agent
   if (!self || !roster.some((agent) => String(agent.id) === self && AgentV2.isColleague(agent)))
     return { kind: "unavailable", reason: "This session has no officer or parent to receive a colleague message." }
   if (self === requested)
-    return { kind: "unavailable", reason: `A message to ${requested} would land in your own chat.` }
+    return { kind: "unavailable", reason: `A message to ${nameOf(requested)} would land in your own chat.` }
   const selfInfo = roster.find((agent) => String(agent.id) === self)!
   const superior = AgentV2.resolveSuperior(self, selfInfo.superior, roster, { includePaused: true })
   const superiorID = superior === undefined ? undefined : String(superior.id)
@@ -45,6 +46,6 @@ export const route = (sender: Sender | undefined, requested: string, roster: Rea
     branch = parent
   }
   return superiorID === undefined
-    ? { kind: "unavailable", reason: `No direct report can receive a message to ${requested} from ${self}.` }
+    ? { kind: "unavailable", reason: `No direct report can receive a message to ${nameOf(requested)} from ${nameOf(self)}.` }
     : { kind: "officer", recipient: superiorID, redirected: true }
 }

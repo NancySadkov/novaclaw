@@ -359,16 +359,6 @@ describe("SessionProjector", () => {
         timestamp: created,
         text: "synthetic context",
       })
-      yield* events.publish(SessionEvent.PermissionChanged, {
-        sessionID,
-        messageID: SessionMessage.ID.create(),
-        timestamp: created,
-        op: "lower",
-        previous: "bypass",
-        mode: "plan",
-        ceiling: "bypass",
-        justification: "reading the codebase first; changing nothing yet",
-      })
       yield* events.publish(SessionEvent.Shell.Started, {
         sessionID,
         messageID: SessionMessage.ID.create(),
@@ -465,16 +455,9 @@ describe("SessionProjector", () => {
         "agent-switched",
         "model-switched",
         "synthetic",
-        "permission-changed",
         "shell",
         "compaction",
       ])
-      expect(messages.find((message) => message.type === "permission-changed")).toMatchObject({
-        previous: "bypass",
-        mode: "plan",
-        ceiling: "bypass",
-        justification: "reading the codebase first; changing nothing yet",
-      })
       expect(messages.find((message) => message.type === "shell")).toMatchObject({
         output: "/project",
         time: { completed: DateTime.makeUnsafe(1) },
@@ -758,8 +741,6 @@ describe("SessionProjector", () => {
         context: {
           window: 32_000,
           estimatedTokens: 12_000,
-          droppedMessages: 2,
-          elidedOutputs: 1,
           promptAnchor: {
             sessionID,
             contextEpoch: 7,
@@ -780,7 +761,6 @@ describe("SessionProjector", () => {
               target: "src/a.ts",
               occurrences: 2,
               repeatedTokens: 1_200,
-              elided: true,
             },
           ],
         },
@@ -852,7 +832,7 @@ describe("SessionProjector", () => {
           finish: "stop",
           cost: 0,
           tokens: { input: 500, output, reasoning, cache: { read: 0, write: 0 } },
-          context: { window: 32_000, estimatedTokens: 1, droppedMessages: 0, elidedOutputs: 0, findings: [] },
+          context: { window: 32_000, estimatedTokens: 1, findings: [] },
           timing: { startedAt: 10, completedAt: 40, phases: [], providerAttempts: [] },
         })
 

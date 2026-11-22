@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test"
 import { Schema } from "effect"
 import { ConfigToolRouting } from "./tool-routing"
 
-const target = { mode: "bypass", providerID: "dgx-spark", modelID: "Qwen3.6-35B" } as const
+const target = { providerID: "dgx-spark", modelID: "Qwen3.6-35B" } as const
 
 const decode = (input: unknown) => Schema.decodeUnknownSync(ConfigToolRouting.Info)(input)
 
@@ -18,7 +18,6 @@ describe("per-model tool routing", () => {
         rules: [
           { provider: "DGX", tools: { read: false } },
           { provider: "spark", model: "qwen3.6", tools: { write: false } },
-          { mode: "plan", tools: { apply_patch: false } },
           { model: "other", tools: { bash: false } },
         ],
       }),
@@ -61,7 +60,7 @@ describe("per-model tool routing", () => {
           rules: [
             { tools: { configure: true, read: true } },
             { provider: "dgx", tools: { configure: false } },
-            { mode: "bypass", tools: { configure: false, read: false } },
+            { model: "qwen", tools: { configure: false, read: false } },
           ],
         }),
         target,
@@ -78,8 +77,7 @@ describe("per-model tool routing", () => {
     })
   })
 
-  test("the schema refuses invented modes and non-boolean tool decisions", () => {
-    expect(() => decode({ rules: [{ mode: "root", tools: { bash: false } }] })).toThrow()
+  test("the schema refuses non-boolean tool decisions", () => {
     expect(() => decode({ rules: [{ tools: { bash: "off" } }] })).toThrow()
   })
 })

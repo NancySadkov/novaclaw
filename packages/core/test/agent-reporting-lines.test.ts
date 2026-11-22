@@ -40,7 +40,7 @@ test("obsolete roles cannot become officers through a visibility or mode overrid
 test("a chat companion is not a report, however its line is written", () => {
   const rows = [
     officer("nova"),
-    officer("xenia", { shortChat: true, superior: AgentV2.ID.make("nova") }),
+    officer("xenia", { kind: "chat", superior: AgentV2.ID.make("nova") }),
     officer("mirror", { kind: "chat", superior: AgentV2.ID.make("nova") }),
   ]
   expect(reports("nova", rows)).toEqual([])
@@ -51,7 +51,7 @@ test("a chat companion is not a report, however its line is written", () => {
 test("a chat cannot be a superior — the line falls back to Nova, so no officer has a dead-end manager", () => {
   const rows = [
     officer("nova"),
-    officer("xenia", { shortChat: true }),
+    officer("xenia", { kind: "chat" }),
     officer("builder", { superior: AgentV2.ID.make("xenia") }),
   ]
   expect(String(AgentV2.resolveSuperior("builder", "xenia", rows)?.id)).toBe("nova")

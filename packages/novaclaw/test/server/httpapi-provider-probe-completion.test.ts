@@ -6,7 +6,7 @@ import {
   probeCompletion,
   probeCompletionLearningWire,
   probeCompletionWithAffinity,
-  probeReasoningEffortFloor,
+  probeAcceptedReasoningEfforts,
 } from "../../src/server/routes/instance/httpapi/handlers/provider"
 
 const run = async (wire: "openai-chat" | "openai-responses" | "anthropic-messages", response: Response) => {
@@ -310,7 +310,7 @@ describe("provider reasoning-effort probe", () => {
       return Effect.succeed(HttpClientResponse.fromWeb(request, response))
     })
     const floor = await Effect.runPromise(
-      probeReasoningEffortFloor(client, {
+      probeAcceptedReasoningEfforts(client, {
         baseURL: "http://gateway.test/v1",
         modelID: "muse",
         wire,
@@ -321,10 +321,11 @@ describe("provider reasoning-effort probe", () => {
     return { floor, seen }
   }
 
-  test("learns the floor from the refusal on the wire the model is served on", async () => {
+  test("learns the accepted set from the refusal on the wire the model is served on", async () => {
     const { floor, seen } = await run("openai-responses", new Response(REFUSED, { status: 400 }))
     expect(seen).toEqual(["http://gateway.test/v1/responses"])
-    expect(floor).toBe("minimal")
+    expect(floor?.[0]).toBe("minimal")
+    expect(floor).not.toContain("none")
   })
 
   test("an endpoint that accepts 'none' teaches nothing", async () => {
@@ -335,7 +336,7 @@ describe("provider reasoning-effort probe", () => {
     expect(floor).toBeUndefined()
   })
 
-  test("a refusal about something else is not a floor", async () => {
+  test("a refusal about something else teaches no accepted set", async () => {
     const { floor } = await run("openai-chat", new Response('unknown field "repetition_penalty"', { status: 400 }))
     expect(floor).toBeUndefined()
   })
@@ -347,7 +348,7 @@ describe("provider reasoning-effort probe", () => {
       return Effect.succeed(HttpClientResponse.fromWeb(request, new Response("", { status: 400 })))
     })
     const floor = await Effect.runPromise(
-      probeReasoningEffortFloor(client, {
+      probeAcceptedReasoningEfforts(client, {
         baseURL: "http://gateway.test/v1",
         modelID: "muse",
         wire: "anthropic-messages",

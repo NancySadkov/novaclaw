@@ -6,7 +6,7 @@ import { DbRegistryView } from "../db-registry-view"
 import { Database } from "../database/database"
 import { DbRegistry } from "../db-registry"
 import { makeLocationNode } from "../effect/app-node"
-import { PermissionV2 } from "../permission"
+import { Access } from "../access"
 import { SessionOrigin } from "../session/origin"
 import { ToolRegistry } from "./registry"
 import { Tool } from "./tool"
@@ -62,14 +62,11 @@ export const description = [
   "Ops: {op:'tables'} — every table with its row count (start here);",
   "{op:'rows',table,limit?,offset?} — a page of rows, each with the `rowid` the write ops take;",
   "{op:'insert',table,values} · {op:'update',table,rowid,values} · {op:'delete',table,rowid}.",
-  "Configuration tables are read-only here — change settings with `configure`, which applies their",
-  "permission rules. The permission kernel's own tables (`permission`, `session_auto_grant`) are",
-  "read-only too: if you need an action you do not have, ask for it in your reply. The",
+  "Configuration tables are read-only here — change settings with `configure`. The",
   "schema-migration journal is read-only to everyone.",
   "Stored credentials come back redacted — passwords, API tokens, peer tokens and signing keys are",
   "replaced with a placeholder, so a value you read here is never one you can use.",
-  "Browsing is free; each insert/update/delete spends the `registry_write` permission for the one",
-  "table it names, so read first and write once.",
+  "Browsing is free. Inserting, updating or deleting needs full access, so read first and write once.",
 ].join("\n")
 
 const cell = (value: unknown): string => {
@@ -147,11 +144,8 @@ export const run = Effect.fn("DbRegistryTool.run")(function* (input: typeof Inpu
 })
 
 
-export const WRITE_ACTION = "registry_write"
-
 export const writeGate = (input: typeof Input.Type): string | undefined => {
   if (input.op === "tables" || input.op === "rows") return undefined
-  if (DbRegistry.permissionKernelTables().has(input.table)) return undefined
   if (DbRegistry.configBackedTables().has(input.table)) return undefined
   return input.table
 }
@@ -161,7 +155,7 @@ export const metadata = { description, input: Input, output: Output } as const
 export const layer = Layer.effectDiscard(
   Effect.gen(function* () {
     const tools = yield* Tools.Service
-    const permission = yield* PermissionV2.Service
+    const access = yield* Access.Service
     const database = yield* Database.Service
     yield* tools
       .register({
@@ -173,18 +167,11 @@ export const layer = Layer.effectDiscard(
               Effect.gen(function* () {
                 const table = writeGate(input)
                 if (table !== undefined)
-                  yield* permission.assert({
-                    action: WRITE_ACTION,
-                    resources: [table],
-                    save: [table],
-                    metadata: { op: input.op, table },
+                  yield* access.check({
                     sessionID: context.sessionID,
                     agent: context.agent,
-                    source: {
-                      type: "tool" as const,
-                      messageID: context.assistantMessageID,
-                      callID: context.toolCallID,
-                    },
+                    need: "privileged",
+                    subjects: [`a ${input.op} on the ${table} table`],
                   })
                 return yield* run(input)
               }).pipe(
@@ -202,5 +189,5 @@ export const layer = Layer.effectDiscard(
 export const node = makeLocationNode({
   name: "tool/db-registry",
   layer,
-  deps: [ToolRegistry.node, Database.node, PermissionV2.node],
+  deps: [ToolRegistry.node, Database.node, Access.node],
 })

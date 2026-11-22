@@ -15,6 +15,7 @@ export interface Reading {
   readonly hardFaults?: number
   readonly workingSetBytes?: number
   readonly threads: number
+  readonly children?: readonly string[]
   readonly main: {
     readonly state: string
     readonly wait?: string
@@ -36,7 +37,8 @@ const windowsScript = (pid: number) =>
   `pageFaults=[int64]$p.PageFaults;privateBytes=[int64]$p.PrivatePageCount;workingSetBytes=[int64]$p.WorkingSetSize;` +
   `threads=$g.Threads.Count;state=[string]$t.ThreadState;` +
   `wait=$(if($t.ThreadState -eq 'Wait'){[string]$t.WaitReason}else{''});` +
-  `mainCpuMs=[int64]$t.TotalProcessorTime.TotalMilliseconds}|ConvertTo-Json -Compress`
+  `mainCpuMs=[int64]$t.TotalProcessorTime.TotalMilliseconds;` +
+  `children=@(Get-CimInstance Win32_Process -Filter 'ParentProcessId=${pid}'|ForEach-Object{[string]$_.Name+': '+[string]$_.CommandLine})}|ConvertTo-Json -Compress`
 
 const WINDOWS_WAITS: Readonly<Record<string, string>> = {
   EventPairLow: "WrQueue (I/O completion wait)",
@@ -64,6 +66,9 @@ export const parseWindows = (text: string, at: number): Reading | undefined => {
     privateBytes: number("privateBytes"),
     workingSetBytes: number("workingSetBytes"),
     threads: number("threads"),
+    ...(Array.isArray(found.children) && found.children.length > 0
+      ? { children: found.children.map((child) => String(child).slice(0, 300)) }
+      : {}),
     main: {
       state: state === "Wait" ? "waiting" : state.toLowerCase(),
       ...(wait === "" ? {} : { wait: WINDOWS_WAITS[wait] ?? wait }),
@@ -159,6 +164,7 @@ export const describe = (before: Reading | undefined, after: Reading | undefined
   return (
     `over the last ${seconds} s: ${after.cpuMs - before.cpuMs} ms CPU${switches}${faults}, ` +
     `${after.readOps - before.readOps} reads (${after.readBytes - before.readBytes} bytes), ` +
-    `${after.writeOps - before.writeOps} writes (${after.writeBytes - before.writeBytes} bytes); ${main}`
+    `${after.writeOps - before.writeOps} writes (${after.writeBytes - before.writeBytes} bytes); ${main}` +
+    (after.children === undefined ? "; no child processes" : `; child processes: ${after.children.join(" | ")}`)
   )
 }

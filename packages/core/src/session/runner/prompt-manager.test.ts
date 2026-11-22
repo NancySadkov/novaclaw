@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import { PromptManager } from "./prompt-manager"
+import { OfficerPrompt } from "../../officer-prompt"
 
 const base: PromptManager.Input = {
   kind: "agent",
@@ -30,7 +31,7 @@ describe("PromptManager — the one system prompt", () => {
     expect(text).toContain("Maintain todo files 50kb capped.")
     expect(text).toContain("This instance runs on Windows_NT 10.0.22631 / x64.")
     expect(text).toContain("Shell: C:/Git/bin/bash.exe")
-    expect(text).toContain("Instance owner is nangl.")
+    expect(text).toContain("Instance operator is nangl.")
     expect(text).toContain("Your name is Iris. Your job title is Reviewer.")
     expect(text).toContain("Your superior is Nova")
     expect(text).toContain("Your subordinates are Theron (task: none set yet).")
@@ -70,6 +71,34 @@ describe("PromptManager — the one system prompt", () => {
 
   test("the owning human never receives a harness prompt", () => {
     expect(PromptManager.generate({ ...base, kind: "human" })).toBe("")
+    expect(PromptManager.generate({ ...base, kind: "human", personality: "Curious and warm." })).toBe("")
+  })
+
+  test("a personality replaces the default opening paragraph and keeps the rest of the prompt", () => {
+    const standard = PromptManager.generate(base)
+    expect(standard.startsWith(`${OfficerPrompt.DEFAULT_PERSONALITY}\n\n${PromptManager.AGENT_PREAMBLE}`)).toBeTrue()
+    expect(standard.startsWith("You're officer agent of a NovaClaw instance - multi-agent AI workgroup")).toBeTrue()
+
+    const grounded = PromptManager.generate({ ...base, personality: "  Curious, patient, and exact.  " })
+    expect(grounded.startsWith(`Curious, patient, and exact.\n\n${PromptManager.AGENT_PREAMBLE}`)).toBeTrue()
+    expect(grounded).not.toContain(OfficerPrompt.DEFAULT_PERSONALITY)
+    expect(grounded).not.toContain("You're officer agent of a NovaClaw instance")
+    expect(grounded.slice("Curious, patient, and exact.".length)).toBe(
+      standard.slice(OfficerPrompt.DEFAULT_PERSONALITY.length),
+    )
+
+    expect(PromptManager.generate({ ...base, personality: " \n " })).toBe(standard)
+    expect(PromptManager.generate({ ...base, personality: undefined })).toBe(standard)
+
+    expect(PromptManager.generate({ ...base, kind: "chat", jobInstructions: "Talk with care." })).toBe(
+      "Talk with care.",
+    )
+    expect(
+      PromptManager.generate({ ...base, kind: "chat", personality: "Curious.", jobInstructions: "Talk with care." }),
+    ).toBe("Curious.\n\nTalk with care.")
+    expect(PromptManager.generate({ ...base, kind: "chat", personality: "Curious.", jobInstructions: " " })).toBe(
+      "Curious.",
+    )
   })
 
   test("the goal appears only while unattended, and memos render as `Name: value` lines", () => {

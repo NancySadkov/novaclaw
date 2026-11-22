@@ -151,8 +151,75 @@ describe("flat input becomes an action, or an honest refusal", () => {
     expect(ComputerTool.toAction(input({ action: "copy_text" }))).toEqual({ kind: "copy_text" })
   })
 
+  test("read_text is the name for reading a window, and the old copy_text spelling still reaches it", () => {
+    expect(ComputerTool.toAction(input({ action: "read_text" }))).toEqual({ kind: "copy_text" })
+    expect(ComputerTool.toAction(input({ action: "copy_text" }))).toEqual({ kind: "copy_text" })
+  })
+
+  test("elements carries its filter only when one was given", () => {
+    expect(ComputerTool.toAction(input({ action: "elements" }))).toEqual({ kind: "elements" })
+    expect(ComputerTool.toAction(input({ action: "elements", match: "  " }))).toEqual({ kind: "elements" })
+    expect(ComputerTool.toAction(input({ action: "elements", match: " Inbox " }))).toEqual({
+      kind: "elements",
+      match: "Inbox",
+    })
+  })
+
+  test("assist and unassist map to their actions, and the description states the human gate", () => {
+    expect(ComputerTool.toAction(input({ action: "assist" }))).toEqual({ kind: "assist" })
+    expect(ComputerTool.toAction(input({ action: "unassist" }))).toEqual({ kind: "unassist" })
+    expect(ComputerTool.description).toContain("computer.assist")
+    expect(ComputerTool.description).toContain("human")
+  })
+
+  test("a click by target names one control and refuses coordinates with it", () => {
+    expect(ComputerTool.toAction(input({ action: "click", target: " Anthropic " }))).toEqual({
+      kind: "click",
+      button: "left",
+      target: "Anthropic",
+    })
+    const both = ComputerTool.toAction(input({ action: "click", target: "Anthropic", x: 10, y: 20 }))
+    expect("error" in both).toBe(true)
+    const right = ComputerTool.toAction(input({ action: "click", target: "Anthropic", button: "right" }))
+    expect("error" in right).toBe(true)
+    const twice = ComputerTool.toAction(input({ action: "click", target: "Anthropic", double: true }))
+    expect("error" in twice).toBe(true)
+    expect(ComputerTool.description).toContain("cannot land on another tab")
+  })
+
+  test("a click asks for accessibility only when it is named, and mouse is the default", () => {
+    const accessible = ComputerTool.toAction(input({ action: "click", x: 10, y: 20, method: "accessibility" }))
+    expect("error" in accessible).toBe(false)
+    expect(accessible).toMatchObject({ kind: "click", method: "accessibility" })
+
+    const mouse = ComputerTool.toAction(input({ action: "click", x: 10, y: 20 }))
+    expect("error" in mouse).toBe(false)
+    expect(mouse).not.toHaveProperty("method")
+  })
+
+  test("🔴 a failed helper reports what it said, never an empty success", () => {
+    expect(
+      ComputerTool.failedCommandReason("helper.ps1", {
+        exitCode: 1,
+        stderr: Buffer.from("3 firefox.exe windows match; bind again with `title`\r\n"),
+      }),
+    ).toBe("3 firefox.exe windows match; bind again with `title`")
+    expect(ComputerTool.failedCommandReason("helper.ps1", { exitCode: 7, stderr: Buffer.alloc(0) })).toContain(
+      "exited with code 7 and reported nothing",
+    )
+  })
+
+  test("the description tells the model the window is driven in the background and how to read it", () => {
+    expect(ComputerTool.description).toContain("IN THE BACKGROUND")
+    expect(ComputerTool.description).toContain("`read_text`")
+    expect(ComputerTool.description).toContain("`elements`")
+    expect(ComputerTool.description).toContain("never takes the human's pointer, keyboard focus or clipboard")
+    expect(ComputerTool.description).toContain('method:"accessibility"')
+    expect(ComputerTool.description).toContain("hands the foreground straight back")
+  })
+
   test("every declared action maps to something — no silent hole in the switch", () => {
-    for (const action of ["screenshot", "move", "mouse_move", "click", "left_click", "right_click", "double_click", "doubleClick", "type", "key", "keypress", "keyDown", "press_key", "press", "key_sequence", "scroll", "cursor"] as const) {
+    for (const action of ["screenshot", "move", "mouse_move", "click", "left_click", "right_click", "double_click", "doubleClick", "type", "key", "keypress", "keyDown", "press_key", "press", "key_sequence", "scroll", "cursor", "read_text", "copy_text", "elements"] as const) {
       const result = ComputerTool.toAction(input({ action, x: 1, y: 2, text: "t", keys: "Return", direction: "up" }))
       expect("error" in result).toBe(false)
     }

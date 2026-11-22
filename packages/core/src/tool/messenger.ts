@@ -16,8 +16,7 @@ import { MessengerDrivers } from "../messenger/drivers"
 import { MessengerGatewayHandle } from "../messenger/gateway-handle"
 import { MessengerPipeline } from "../messenger/pipeline"
 import { MessengerStore } from "../messenger/store"
-import { PermissionV2 } from "../permission"
-import { EFFECTIVE_CONFIG_DEFAULTS, resolveSessionConfig } from "../session/config-resolve"
+import { Access } from "../access"
 import { SessionOrigin } from "../session/origin"
 import { SessionStore } from "../session/store"
 import { displayPath } from "../util/path"
@@ -352,10 +351,10 @@ export const layer = Layer.effectDiscard(
     const tools = yield* Tools.Service
     const store = yield* MessengerStore.Service
     const drivers = yield* MessengerDrivers.Service
-    const permission = yield* PermissionV2.Service
     const location = yield* Location.Service
     const mutation = yield* LocationMutation.Service
     const sessions = yield* SessionStore.Service
+    const access = yield* Access.Service
 
     const OFFLINE_GATEWAY =
       "The messenger service isn't running on this instance (offline/airgapped, or still starting). Check Officer Settings → Messengers."
@@ -465,7 +464,7 @@ export const layer = Layer.effectDiscard(
               : { ok: true, path: target.canonical },
         ),
         Effect.catch((error) =>
-          Effect.succeed<Contained>({ ok: false, message: PermissionV2.denialMessage(error) ?? options.outside }),
+          Effect.succeed<Contained>({ ok: false, message: options.outside }),
         ),
       )
 
@@ -571,24 +570,13 @@ export const layer = Layer.effectDiscard(
                     if (initiating) {
                       const refusal = initiationRefusal(yield* chainHasHostileBinding(context.sessionID))
                       if (refusal !== undefined) return refusal
-                    }
-                    yield* permission.assert({
-                      action: "messenger.send",
-                      resources: [resource],
-                      save: ["*"],
-                      sessionID: context.sessionID,
-                      agent: context.agent,
-                      source: { type: "tool", messageID: context.assistantMessageID, callID: context.toolCallID },
-                    })
-                    if (initiating)
-                      yield* permission.assert({
-                        action: "messenger.initiate",
-                        resources: [resource],
-                        save: [resource],
+                      yield* access.check({
                         sessionID: context.sessionID,
                         agent: context.agent,
-                        source: { type: "tool", messageID: context.assistantMessageID, callID: context.toolCallID },
+                        need: "privileged",
+                        subjects: [`starting a new conversation in ${resource}`],
                       })
+                    }
                     const outcome = yield* gateway.send({
                       accountID: resolved.account.id,
                       chatID,
@@ -608,28 +596,16 @@ export const layer = Layer.effectDiscard(
                     const resolved = yield* resolveAccount(input.account, context.agent)
                     if (resolved.account === undefined) return resolved.miss
                     const chatID = input.chat.trim()
-                    const resource = `${resolved.account.id}:${chatID}`
                     if (input.trust !== "operator" && input.force !== true) {
-                      const effective = yield* resolveSessionConfig(
-                        EFFECTIVE_CONFIG_DEFAULTS,
-                        context.sessionID,
-                        (id) => sessions.get(id as never),
-                      ).pipe(Effect.orElseSucceed(() => EFFECTIVE_CONFIG_DEFAULTS))
-                      const refusal = MessengerPipeline.bypassBindRefusal({
+                      const refusal = MessengerPipeline.fullAccessBindRefusal({
                         trust: input.trust,
-                        permissionMode: effective.permissionMode,
-                        force: false, // the outer guard already handled force:true
+                        fullAccess: yield* access
+                          .fullAccess(context.sessionID, context.agent)
+                          .pipe(Effect.orElseSucceed(() => true)),
+                        force: false,
                       })
                       if (refusal !== undefined) return { outcome: "failed", message: refusal } satisfies Output
                     }
-                    yield* permission.assert({
-                      action: "messenger.connect",
-                      resources: [resource],
-                      save: [resource],
-                      sessionID: context.sessionID,
-                      agent: context.agent,
-                      source: { type: "tool", messageID: context.assistantMessageID, callID: context.toolCallID },
-                    })
                     const binding = yield* store
                       .createBinding({
                         accountID: resolved.account.id,
@@ -679,14 +655,6 @@ export const layer = Layer.effectDiscard(
                         outcome: "failed",
                         message: `That file is ${Math.round(stat.size / 1_000_000)} MB — this messenger caps uploads at ${Math.round(maxBytes / 1_000_000)} MB.`,
                       } satisfies Output
-                    yield* permission.assert({
-                      action: "messenger.send",
-                      resources: [`${resolved.account.id}:${input.chat.trim()}`],
-                      save: ["*"],
-                      sessionID: context.sessionID,
-                      agent: context.agent,
-                      source: { type: "tool", messageID: context.assistantMessageID, callID: context.toolCallID },
-                    })
                     const data = yield* Effect.tryPromise(() => fs.readFile(filePath)).pipe(
                       Effect.mapError(
                         () => new ToolFailure({ message: `Could not read ${displayPath(input.path.trim())}.` }),
@@ -719,14 +687,6 @@ export const layer = Layer.effectDiscard(
                     if (resolved.account === undefined) return resolved.miss
                     const refusal = scopedReadRefusal(scope, `${resolved.account.id}:${input.chat.trim()}`)
                     if (refusal !== undefined) return refusal
-                    yield* permission.assert({
-                      action: "messenger.send",
-                      resources: [`${resolved.account.id}:${input.chat.trim()}`],
-                      save: ["*"],
-                      sessionID: context.sessionID,
-                      agent: context.agent,
-                      source: { type: "tool", messageID: context.assistantMessageID, callID: context.toolCallID },
-                    })
                     const outcome = yield* gateway.attachment({
                       accountID: resolved.account.id,
                       chatID: input.chat.trim(),
@@ -789,13 +749,11 @@ export const layer = Layer.effectDiscard(
                     if (resolved.account === undefined) return resolved.miss
                     const built = buildModerationAct(input)
                     if ("error" in built) return { outcome: "failed", message: built.error } satisfies Output
-                    yield* permission.assert({
-                      action: "messenger.moderate",
-                      resources: [`${resolved.account.id}:${input.chat.trim()}`],
-                      save: ["*"],
+                    yield* access.check({
                       sessionID: context.sessionID,
                       agent: context.agent,
-                      source: { type: "tool", messageID: context.assistantMessageID, callID: context.toolCallID },
+                      need: "privileged",
+                      subjects: [`moderating ${resolved.account.id}:${input.chat.trim()}`],
                     })
                     const outcome = yield* gateway.moderate({
                       accountID: resolved.account.id,
@@ -807,14 +765,9 @@ export const layer = Layer.effectDiscard(
                   }
                 }
               }).pipe(
-                Effect.mapError((error) => {
-                  if (error instanceof ToolFailure) return error
-                  const denial = PermissionV2.denialMessage(error)
-                  if (denial) return new ToolFailure({ message: denial })
-                  return new ToolFailure({
-                    message: `messenger failed: ${error instanceof Error ? error.message : String(error)}`,
-                  })
-                }),
+                Effect.mapError(
+                  Tool.absorb((error) => `messenger failed: ${error instanceof Error ? error.message : String(error)}`),
+                ),
               ),
           }),
         ),
@@ -830,9 +783,9 @@ export const node = makeLocationNode({
     ToolRegistry.node,
     MessengerStore.node,
     MessengerDrivers.node,
-    PermissionV2.node,
     Location.node,
     LocationMutation.node,
     SessionStore.node,
+    Access.node,
   ],
 })

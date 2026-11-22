@@ -1,3 +1,4 @@
+import { testPlatform } from "./lib/test-platform"
 import { afterEach, expect, test } from "bun:test"
 import { render } from "solid-js/web"
 import { MemoryRouter, Route } from "@solidjs/router"
@@ -76,7 +77,7 @@ function mount(models: readonly unknown[]) {
     () => (
       <MemoryRouter
         root={(props) => (
-          <PlatformProvider value={{ platform: "web" } as never}>
+          <PlatformProvider value={testPlatform()}>
             <SettingsProvider>
               <LanguageContext.Provider value={languageStub as never}>
                 <GlobalContext.Provider value={globalStub as never}>
@@ -106,8 +107,8 @@ const settle = async (times = 24) => {
 
 test("only models the server marks ASSIGNED get a row", async () => {
   mount([
-    { key: "local/alpha", label: "Alpha", assigned: true },
-    { key: "local/beta", label: "Beta", assigned: false },
+    { key: "local/alpha", label: "Alpha", assigned: true, officers: [] },
+    { key: "local/beta", label: "Beta", assigned: false, officers: [] },
   ])
   await settle()
 
@@ -123,6 +124,7 @@ test("the retry chip reflects the server's ledger, with its attempt count and re
       key: "local/alpha",
       label: "Alpha",
       assigned: true,
+      officers: [],
       recovery: { failures: 8, next: Date.now() + 8_000, reason: "ProviderInternal HTTP 500: Endpoint is unavailable" },
     },
   ])
@@ -137,7 +139,7 @@ test("the retry chip reflects the server's ledger, with its attempt count and re
 })
 
 test("a model the server does not mark sick gets no retry chip", async () => {
-  mount([{ key: "local/alpha", label: "Alpha", assigned: true }])
+  mount([{ key: "local/alpha", label: "Alpha", assigned: true, officers: [] }])
   await settle()
 
   expect(document.querySelector('[data-tone="retry"]')).toBeNull()

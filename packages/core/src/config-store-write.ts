@@ -2,7 +2,9 @@ export * as ConfigStoreWrite from "./config-store-write"
 
 import { Cause, Effect, Exit, Option, Schema } from "effect"
 import { Log } from "@novaclaw/schema/log"
+import { Scratch } from "./scratch"
 import { AgentV2 } from "./agent"
+import { NamelessIds } from "./agent/nameless-ids"
 import { AgentConfigStore } from "./agent-config-store"
 import { AgentRemoval } from "./agent/removal"
 import { AgentReassignment } from "./agent/reassignment"
@@ -283,10 +285,43 @@ const applyToStores = (patch: Config.Info, writer: AgentV2.ConfigWriter) =>
                 `any other officer, but it cannot be given a project folder, retired or cloned.`
               : `config: NOTHING was written - ${named} is this instance's governing agent, and a ` +
                 `write from inside the instance may only set ${tunable}. Its name, brief, model and ` +
-                `permissions are the operator's to change, from their own surface. Every other agent ` +
+                `access are the operator's to change, from their own surface. Every other agent ` +
                 `on the roster can be edited from here, and you can create your own.`,
         }),
       )
+    }
+    if (patch.agents !== undefined) {
+      const stored = yield* (yield* AgentConfigStore.Service).agents()
+      const roster = Object.entries(stored).map(([id, layers]) => ({ id, name: AgentConfigStore.fold(layers)?.name }))
+      const clash = Object.entries(patch.agents).flatMap(([id, fragment]) => {
+        const name = (fragment as { readonly name?: unknown } | undefined)?.name
+        if (typeof name !== "string") return []
+        const holder = AgentV2.nameTakenBy(roster, name, id)
+        return holder === undefined ? [] : [{ id, name: name.trim(), holder }]
+      })[0]
+      const named = Object.entries(patch.agents)
+        .filter(([id, fragment]) => fragment !== null && fragment !== undefined && !(id in stored))
+        .map(([id]) => id)
+        .filter((id) => !NamelessIds.keepsItsID(id))
+      if (named.length > 0)
+        return yield* Effect.fail(
+          new ConfigWriteRefused({
+            keys: named,
+            message:
+              `config: NOTHING was written - a new agent's id must be nameless (agt_ and 16 hex digits, ` +
+              `e.g. ${AgentV2.mintID()}), never a name like ${named.map((id) => `"${id}"`).join(", ")}. ` +
+              `Put the name in "name", so the agent can change it later without its id going stale.`,
+          }),
+        )
+      if (clash !== undefined)
+        return yield* Effect.fail(
+          new ConfigWriteRefused({
+            keys: [clash.id],
+            message:
+              `config: NOTHING was written - another agent is already called "${clash.name}". ` +
+              `Colleagues and the operator address agents by name, so each needs its own.`,
+          }),
+        )
     }
     if (writer !== "operator" && patch.agents !== undefined) {
       const stored = yield* (yield* AgentConfigStore.Service).agents()
@@ -304,8 +339,8 @@ const applyToStores = (patch: Config.Info, writer: AgentV2.ConfigWriter) =>
             keys: held.map(([name]) => name),
             message:
               `config: NOTHING was written - ${named} report${held.length === 1 ? "s" : ""} to the instance ` +
-              `owner. Only the owner may change an owner's officer's reporting line, and only the owner ` +
-              `may hand an officer to themselves. Ask the owner to make that change from their own surface.`,
+              `operator. Only the operator may change an operator's officer's reporting line, and only the operator ` +
+              `may hand an officer to themselves. Ask the operator to make that change from their own surface.`,
           }),
         )
       }
@@ -467,7 +502,7 @@ const RELOAD_TRIGGERS: Record<ReloadDomain, readonly (keyof Config.Info)[]> = {
   offline: ["offline", "models"],
   watcher: ["watcher"],
   instance_config: ["formatter", "snapshots", "mcp"],
-  agents: ["agents", "default_agent", "permissions"],
+  agents: ["agents", "default_agent"],
   commands: ["commands"],
   references: ["references"],
   catalog: ["models", "model", "endpoint_credentials"],
@@ -626,7 +661,7 @@ const agentFolders = (names: readonly string[]): Effect.Effect<Map<string, strin
       const declared = AgentConfigStore.fold(layers)
       folders.set(
         name,
-        AgentWorkspace.folderFor({ agentID: name, directory: declared?.directory, shortChat: declared?.shortChat }),
+        AgentWorkspace.folderFor({ agentID: name, directory: declared?.directory, kind: AgentV2.kindOf(declared) }),
       )
     }
     return folders
@@ -693,7 +728,7 @@ export const apply = (patch: Config.Info, options: { readonly writer?: AgentV2.C
       const foldersAfter = yield* agentFolders([...foldersBefore.keys()])
       for (const [agentID, from] of foldersBefore) {
         const to = foldersAfter.get(agentID)
-        if (to === undefined || to === from) continue
+        if (to === undefined || to === from || Scratch.sameFolder(from, to)) continue
         yield* AgentReassignment.announce({
           agentID,
           from,

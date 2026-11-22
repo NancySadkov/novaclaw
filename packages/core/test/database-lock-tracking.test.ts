@@ -123,17 +123,34 @@ describe("the write lock, and who it is refused to", () => {
   test("🔴 the connection permit is acquired with ONE acquire/release idiom — never take-then-register", async () => {
     for (const driver of ["../src/database/sqlite.bun.ts", "../src/database/sqlite.node.ts"]) {
       const source = await Bun.file(new URL(driver, import.meta.url)).text()
-      const start = source.indexOf("const transactionAcquirer")
-      expect(start, `${driver}: no transactionAcquirer found — repoint this ratchet`).toBeGreaterThan(-1)
-      const acquirer = source.slice(start, start + 500)
-      expect(acquirer, `${driver}: the permit's release must be owned by acquireRelease`).toContain(
-        "Effect.acquireRelease(semaphore.take(1)",
+      expect(source, `${driver}: the permit lives in ConnectionPermit, one idiom for every driver`).toContain(
+        "ConnectionPermit.make(connection)",
       )
-      expect(
-        acquirer,
-        `${driver}: a take whose release is registered separately can be interrupted between the two`,
-      ).not.toContain("Effect.tap(")
+      expect(source, `${driver}: a driver that takes the permit itself can skip the release`).not.toContain(
+        "semaphore.take(",
+      )
     }
+    const permit = await Bun.file(new URL("../src/database/connection-permit.ts", import.meta.url)).text()
+    const start = permit.indexOf("const transactionAcquirer")
+    expect(start, "no transactionAcquirer found — repoint this ratchet").toBeGreaterThan(-1)
+    const acquirer = permit.slice(start, start + 600)
+    expect(acquirer, "the permit's release must be owned by acquireRelease").toContain(
+      "Effect.acquireRelease(\n      claimed(",
+    )
+    expect(acquirer.indexOf("abandon(claim)"), "the release is the acquireRelease finalizer").toBeGreaterThan(
+      acquirer.indexOf("Effect.acquireRelease("),
+    )
+    expect(
+      permit.split("semaphore.take(").length - 1,
+      "the permit is taken in ONE place, which records its claim before it can be interrupted",
+    ).toBe(1)
+    expect(permit, "the one take marks its claim inside the same uninterruptible step").toContain(
+      "Effect.uninterruptibleMask((restore) =>\n        restore(semaphore.take(1)).pipe(",
+    )
+    expect(
+      permit.split("semaphore.release(").length - 1,
+      "the permit is given back only by the claim's own two exits",
+    ).toBe(2)
   })
 
   test("🔴 a transaction holds the write lock BEFORE its first write — the default is IMMEDIATE", async () => {

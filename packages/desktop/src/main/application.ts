@@ -3,23 +3,22 @@ import contextMenu from "electron-context-menu"
 import { checkAppExists, resolveAppPath } from "./apps"
 import { createDesktopDiagnostics } from "./diagnostics"
 import { readRecipePackage, recipePackagePaths } from "./recipe-package-open"
-import { prepareInstanceHome } from "./instance-home"
 import { registerIpcHandlers } from "./ipc"
 import { createDesktopLifecycle } from "./lifecycle"
 import { isTitlebarContextMenu } from "./titlebar-context-menu"
 import { createDeferredInstance } from "./deferred-instance"
 import { exportDebugLogs, startNetLog, write as writeLog } from "./logging"
 import { prepareProcessEnvironment } from "./process-environment"
-import { getDefaultServerUrl, setDefaultServerUrl } from "./server"
 import { createWindowHost } from "./window-host"
 import { registerRendererProtocol, setBackgroundColor, setDockIcon, setRelaunchHandler } from "./windows"
 import type { DesktopLaunchOptions } from "./desktop-cli"
+import type { InstanceHome } from "./instance-home"
 import type { LocalInstanceOwner } from "./lifecycle"
 import type { ServerReadyData } from "../preload/types"
+import { registerDeviceIpc } from "./device-ipc"
 import type { SuperviseStatus } from "@novaclaw/script/supervise"
 
-export async function runDesktop(options: DesktopLaunchOptions) {
-  const home = prepareInstanceHome("client", options.mode === "both")
+export async function runDesktop(options: DesktopLaunchOptions, home: InstanceHome) {
   const diagnostics = createDesktopDiagnostics()
   const { logger, mark } = diagnostics
   contextMenu({
@@ -78,6 +77,7 @@ export async function runDesktop(options: DesktopLaunchOptions) {
       app.setAsDefaultProtocolClient("novaclaw")
       registerRendererProtocol()
       setDockIcon()
+      registerDeviceIpc({ enabled: options.deviceBridge, localServer: options.mode !== "client" })
       registerIpcHandlers({
         killSidecar: () => local.stop(),
         supervisorState: local.state,
@@ -88,8 +88,6 @@ export async function runDesktop(options: DesktopLaunchOptions) {
         awaitInitialization: lifecycle.awaitInitialization,
         consumeInitialDeepLinks: window.consumeLinks,
         consumeInitialRecipePackages: window.consumePackages,
-        getDefaultServerUrl: () => (options.mode === "client" ? null : getDefaultServerUrl()),
-        setDefaultServerUrl,
         getDisplayBackend: async () => null,
         setDisplayBackend: async () => undefined,
         checkAppExists,

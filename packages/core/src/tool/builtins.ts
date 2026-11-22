@@ -12,11 +12,14 @@ import { GlobTool } from "./glob"
 import { GrepTool } from "./grep"
 import { JsTool } from "./js"
 import * as DbRegistryTool from "./deferred/db-registry.gen"
+import * as DeviceTool from "./deferred/device.gen"
 import * as LogTool from "./deferred/log.gen"
+import * as MediaCreateTool from "./deferred/media-create.gen"
+import * as MediaListenTool from "./deferred/media-listen.gen"
+import * as MediaTrainTool from "./deferred/media-train.gen"
 import * as MessengerTool from "./deferred/messenger.gen"
 import * as NudgeTool from "./deferred/nudge.gen"
 import * as ScheduleTool from "./deferred/schedule.gen"
-import * as PermissionTool from "./deferred/permission.gen"
 import * as ProfileTool from "./deferred/profile.gen"
 import { SelfTool } from "./self"
 import * as QualityProvisionTool from "./deferred/quality-provision.gen"
@@ -33,6 +36,7 @@ import { ToolCallTool } from "./tool-call"
 import { ToolSearchTool } from "./tool-search"
 import * as TrashTool from "./deferred/trash.gen"
 import * as ComputerTool from "./deferred/computer.gen"
+import * as BrowserTool from "./deferred/browser.gen"
 import { WebFetchTool } from "./webfetch"
 import { WebSearchTool } from "./websearch"
 import { ColleagueTool } from "./colleague"
@@ -62,10 +66,13 @@ export const node = makeLocationNode({
     DbRegistryTool.node,
     MemoClearTool.node,
     MemoSetTool.node,
+    MediaCreateTool.node,
+    MediaListenTool.node,
+    DeviceTool.node,
+    MediaTrainTool.node,
     MessengerTool.node,
     NudgeTool.node,
     ScheduleTool.node,
-    PermissionTool.node,
     ProfileTool.node,
     QualityProvisionTool.node,
     ReadTool.node,
@@ -82,6 +89,7 @@ export const node = makeLocationNode({
     ToolSearchTool.node,
     TrashTool.node,
     ComputerTool.node,
+    BrowserTool.node,
     WebFetchTool.node,
     WebSearchTool.node,
     WriteTool.node,

@@ -6,6 +6,7 @@ import type { LLMRequest } from "@novaclaw/llm"
 import { ConfigProviderConnection } from "../../config/provider-connection"
 import { ProviderDispatch } from "./provider-dispatch"
 import { ProviderStreamLiveness } from "./provider-stream-liveness"
+import { PromptEstimate } from "./prompt-estimate"
 import { ReasoningBudget } from "./reasoning-budget"
 import { SessionScheduler } from "../scheduler"
 import type { SessionRunnerModel } from "./model"
@@ -37,32 +38,30 @@ type GenerateInput<E, R> = (
   readonly reasoningBudget: number
   readonly guard: SessionRunnerModel.DispatchGuard
   readonly liveness?: Liveness
+  readonly answerTool?: { readonly name: string; readonly field: string }
 }
 
-const complete = <E, R>(input: GenerateInput<E, R>) =>
+const toolAnswer = (input: unknown, field: string): string => {
+  const value = typeof input === "object" && input !== null ? (input as Record<string, unknown>)[field] : undefined
+  return typeof value === "string" ? value : ""
+}
+
+export const complete = <E, R>(input: GenerateInput<E, R>) =>
   Effect.gen(function* () {
     const chunks: string[] = []
-    const request =
+    const called: string[] = []
+    const asked =
       "request" in input
-        ? input.reasoningBudget <= 0
-          ? ProviderDispatch.withoutReasoning(input.request)
-          : input.request
+        ? input.request
         : LLM.request({
             model: input.model,
             system: [SystemPart.make(input.system)],
             messages: [Message.user(input.text)],
             tools: [],
             generation: { maxTokens: input.maxTokens },
-            ...(input.reasoningBudget <= 0
-              ? {
-                  http: {
-                    body: {
-                      chat_template_kwargs: { enable_thinking: false },
-                    },
-                  },
-                }
-              : {}),
           })
+    const request = input.reasoningBudget <= 0 ? ProviderDispatch.answerNow(asked) : asked
+    const answerInReasoning = ProviderDispatch.answeringNow(request)
     const guardedStream = (next: ReturnType<typeof LLM.request>) =>
       Stream.unwrap(input.guard(Effect.sync(() => input.llm.stream(next))))
     const stream =
@@ -81,13 +80,16 @@ const complete = <E, R>(input: GenerateInput<E, R>) =>
       () => arrived,
       (event) => {
         arrived = true
-        if (LLMEvent.is.textDelta(event)) chunks.push(event.text)
+        if (LLMEvent.is.textDelta(event) || (answerInReasoning && LLMEvent.is.reasoningDelta(event)))
+          chunks.push(event.text)
+        else if (input.answerTool !== undefined && LLMEvent.is.toolCall(event) && event.name === input.answerTool.name)
+          called.push(toolAnswer(event.input, input.answerTool.field))
         return Effect.void
       },
       bounds.attemptTimeoutMs,
-      bounds.prefillTimeoutMs,
+      ProviderStreamLiveness.prefillBoundForPrompt(bounds.prefillTimeoutMs, PromptEstimate.whole(request)),
     )
-    return chunks.join("")
+    return called.find((answer) => answer.trim() !== "") ?? chunks.join("")
   })
 
 export const generate = <E, R>(

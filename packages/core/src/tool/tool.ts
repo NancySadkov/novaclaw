@@ -1,5 +1,6 @@
 export * as Tool from "./tool"
 
+import { StallLabel } from "../util/stall-label"
 import {
   ToolDefinition,
   ToolFailure,
@@ -10,7 +11,7 @@ import {
 } from "@novaclaw/llm"
 import { Effect, JsonSchema, Schema } from "effect"
 import type { AgentV2 } from "../agent"
-import { PermissionV2 } from "../permission"
+import { Access } from "../access"
 import type { SessionMessage } from "../session/message"
 import type { SessionSchema } from "../session/schema"
 import type { ToolCatalogue } from "../tool-catalogue"
@@ -98,7 +99,6 @@ type Config<
 
 type Runtime = {
   readonly sideEffect: SideEffectClass
-  readonly permission?: string
   readonly deferred?: boolean
   readonly outputPreview?: ToolTruncation.PreviewPolicy
   readonly definition: (name: string, variant?: string | undefined) => ToolDefinition
@@ -241,33 +241,8 @@ export const validateName = (name: string): Effect.Effect<void, RegistrationErro
     ? Effect.void
     : Effect.fail(new RegistrationError({ name, message: `Invalid tool name: ${name}` }))
 
-export const declaredPermission = (tool: AnyTool): string | undefined => runtimeOf(tool).permission
-
-export const validateRegistration = (name: string, tool: AnyTool): Effect.Effect<void, RegistrationError> =>
-  validateName(name).pipe(
-    Effect.flatMap((): Effect.Effect<void, RegistrationError> => {
-      if (declaredPermission(tool) !== name) return Effect.void
-      return Effect.fail(
-        new RegistrationError({
-          name,
-          message:
-            `Tool "${name}" declares the permission action "${name}" — the same name it is being ` +
-            `registered under. That is a no-op rather than a gate: Tool.permission already falls back ` +
-            `to the registered name, so the tool answers to "${name}" either way. Drop the ` +
-            `Tool.withPermission wrap, or point it at the action this tool must actually answer to.`,
-        }),
-      )
-    }),
-  )
-
-export const withPermission = <Input extends SchemaType<any>, Output extends SchemaType<any>>(
-  tool: Definition<Input, Output>,
-  permission: string,
-) => {
-  const decorated = Object.freeze({}) as Definition<Input, Output>
-  runtimes.set(decorated, { ...runtimeOf(tool), permission })
-  return decorated
-}
+export const validateRegistration = (name: string, _tool: AnyTool): Effect.Effect<void, RegistrationError> =>
+  validateName(name)
 
 export const withDeferred = <Input extends SchemaType<any>, Output extends SchemaType<any>>(
   tool: Definition<Input, Output>,
@@ -277,7 +252,6 @@ export const withDeferred = <Input extends SchemaType<any>, Output extends Schem
   return decorated
 }
 
-export const permission = (tool: AnyTool, name: string) => runtimeOf(tool).permission ?? name
 export const isDeferred = (tool: AnyTool) => runtimeOf(tool).deferred === true
 export const definition = (name: string, tool: AnyTool, variant?: string) => runtimeOf(tool).definition(name, variant)
 export const sideEffect = (tool: AnyTool) => runtimeOf(tool).sideEffect
@@ -286,14 +260,17 @@ export const settle = (tool: AnyTool, call: ToolCall, context: Context) => {
   const truncated = truncatedArgsMessage(call.input)
   if (truncated !== undefined)
     return Effect.fail(new ToolFailure({ message: truncatedArgsResult(call.name, truncated) }))
-  return runtimeOf(tool).settle(call, context)
+  return Effect.suspend(() => {
+    const leavePhase = StallLabel.enterPhase(`tool ${call.name}`, { waiting: true })
+    return runtimeOf(tool).settle(call, context).pipe(Effect.ensuring(Effect.sync(leavePhase)))
+  })
 }
 
 export const absorb =
   (fallback: string | ((error: unknown) => string)) =>
   (error: unknown): ToolFailure => {
     if (error instanceof ToolFailure) return error
-    const denial = PermissionV2.denialMessage(error)
+    const denial = Access.denialMessage(error)
     if (denial) return new ToolFailure({ message: denial })
     return new ToolFailure({ message: typeof fallback === "function" ? fallback(error) : fallback, error })
   }

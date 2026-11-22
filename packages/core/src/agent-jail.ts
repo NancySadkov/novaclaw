@@ -2,6 +2,7 @@ export * as AgentJail from "./agent-jail"
 
 import { spawnSync } from "node:child_process"
 import { readFileSync } from "node:fs"
+import { StallLabel } from "./util/stall-label"
 import { attendedRoot, type SessionType } from "./session/config-resolve"
 
 export const BACKEND_KINDS = ["namespaces", "seatbelt", "appcontainer", "none"] as const
@@ -75,7 +76,9 @@ let probed: JailPosture | undefined
 export function posture(): JailPosture {
   probed ??= detectPosture(process.platform, (cmd, args) => {
     try {
-      const result = spawnSync(cmd, args as string[], { timeout: PROBE_TIMEOUT_MS, stdio: "ignore" })
+      const result = StallLabel.within(`spawnSync ${cmd}`, () =>
+        spawnSync(cmd, args as string[], { timeout: PROBE_TIMEOUT_MS, stdio: "ignore" }),
+      )
       if (result.error) {
         const code = (result.error as NodeJS.ErrnoException).code
         return { kind: "unavailable", detail: code ?? result.error.message }
@@ -310,7 +313,9 @@ export function enclosure(): Enclosure {
     },
     runText: (cmd, args) => {
       try {
-        const result = spawnSync(cmd, args as string[], { timeout: PROBE_TIMEOUT_MS, encoding: "utf8" })
+        const result = StallLabel.within(`spawnSync ${cmd}`, () =>
+          spawnSync(cmd, args as string[], { timeout: PROBE_TIMEOUT_MS, encoding: "utf8" }),
+        )
         if (result.error) return undefined
         return (result.stdout ?? "").trim()
       } catch {

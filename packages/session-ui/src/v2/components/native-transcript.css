@@ -67,6 +67,38 @@
   gap: 0.25rem;
   margin-top: 0.375rem;
 }
+[data-slot="native-user-images"] {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+  margin-top: 0.375rem;
+}
+[data-slot="native-user-image"] {
+  display: block;
+  padding: 0;
+  border: 1px solid var(--v2-border-border-muted);
+  border-radius: 0.5rem;
+  overflow: hidden;
+  background: var(--v2-background-bg-layer-01);
+  cursor: zoom-in;
+  max-width: 100%;
+}
+[data-slot="native-user-image"] img {
+  display: block;
+  width: auto;
+  height: auto;
+  max-width: min(12rem, 100%);
+  max-height: 9rem;
+  object-fit: contain;
+}
+[data-slot="native-user-image"][data-expanded] {
+  cursor: zoom-out;
+  flex-basis: 100%;
+}
+[data-slot="native-user-image"][data-expanded] img {
+  max-width: 100%;
+  max-height: 80vh;
+}
 [data-slot="native-chip"] {
   padding: 0.0625rem 0.375rem;
   border-radius: 0.375rem;
@@ -102,6 +134,8 @@
   opacity: 1;
 }
 [data-slot="native-copy"],
+[data-slot="native-speak"],
+[data-slot="native-like"],
 [data-slot="native-revert"] {
   padding: 0.125rem 0.375rem;
   border: none;
@@ -112,9 +146,56 @@
   cursor: pointer;
 }
 [data-slot="native-copy"]:hover,
+[data-slot="native-speak"]:hover,
+[data-slot="native-like"]:hover,
 [data-slot="native-revert"]:hover {
   background: var(--v2-background-bg-layer-01);
   color: var(--v2-text-text-base);
+}
+
+[data-slot="native-like"][data-liked="true"] {
+  color: var(--v2-text-text-base);
+}
+[data-slot="native-voice-pending"] {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: var(--v2-text-text-muted);
+  font-size: var(--font-size-small);
+  font-style: italic;
+}
+[data-slot="native-tool-run-summary"] [data-slot="native-voice-pending"] {
+  display: inline-flex;
+  margin-inline-end: 0.5rem;
+}
+[data-slot="native-voice-pending-dot"] {
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 999px;
+  background: var(--v2-state-fg-danger, #e5484d);
+  animation: native-voice-pending-pulse 1.2s ease-in-out infinite;
+}
+@keyframes native-voice-pending-pulse {
+  50% {
+    opacity: 0.3;
+  }
+}
+[data-slot="native-reactions"] {
+  display: inline-flex;
+  gap: 0.25rem;
+  align-items: center;
+}
+[data-slot="native-user-bubble"] [data-slot="native-reactions"] {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 0.25rem;
+}
+[data-slot="native-reaction"] {
+  padding: 0 0.375rem;
+  border-radius: 999px;
+  background: var(--v2-background-bg-layer-01);
+  font-size: var(--font-size-base);
+  line-height: 1.5;
 }
 
 /* WHEN the message was written. Quieter than the buttons beside it — it is a fact, not an action,
@@ -177,15 +258,44 @@
   color: var(--v2-text-text-base);
 }
 [data-slot="native-tool-run-summary"] {
-  display: inline;
+  /* `inline-flex`, not `flex`: a block-level child makes <summary> give the disclosure marker its own
+     line, which put the triangle above the statement instead of before it. The width cap is the
+     marker's room on that shared line. */
+  display: inline-flex;
+  max-width: calc(100% - 1.5em);
+  align-items: baseline;
+  gap: 0.25rem;
+  min-width: 0;
+}
+/* The agent's own words lead the row and the mechanical tool list follows it, so the sentence stays
+   readable while the row stays one line. Each half ellipsises rather than pushing the other out or
+   wrapping onto a second line, which is the whole point of folding the pair together. */
+[data-slot="native-tool-run-lead"] {
+  /* Shrink factor 1000 against the tool list's 1: the statement gives up its room first, and the
+     `Used …` half only scrunches once the statement is gone (a row narrower than the tool list). */
+  flex: 1 1000 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--v2-text-text-base);
+}
+[data-slot="native-tool-run-tools"] {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 [data-slot="native-tool-run-summary"] [data-slot="native-working-dot"] {
   display: inline-block;
-  margin-left: 0.5rem;
+  flex: none;
 }
-[data-slot="native-tool-run-failed"] {
+[data-slot="native-tool-failed"] {
   color: var(--v2-state-fg-danger);
-  margin-left: 0.5rem;
+  margin-left: 6px;
+  flex: none;
+  white-space: nowrap;
 }
 [data-slot="native-tool-run-body"] {
   display: flex;
@@ -785,51 +895,6 @@
   gap: 0.5rem;
   padding: 0.5rem 0.75rem;
   color: var(--v2-text-text-muted);
-  font-size: var(--font-size-small);
-}
-
-[data-slot="native-permission-card"] {
-  display: flex;
-  gap: 0.75rem;
-  margin: 0.625rem 0;
-  padding: 0.75rem 0.875rem;
-  border: 1px solid color-mix(in oklab, var(--v2-border-border-muted) 72%, var(--v2-border-border-focus));
-  border-radius: 0.75rem;
-  background: color-mix(in oklab, var(--v2-background-bg-layer-01) 92%, var(--v2-background-bg-accent));
-  color: var(--v2-text-text-base);
-}
-[data-slot="native-permission-card-icon"] {
-  display: grid;
-  place-items: center;
-  width: 1.75rem;
-  height: 1.75rem;
-  flex: 0 0 auto;
-  border-radius: 999px;
-  background: var(--v2-background-bg-accent);
-  color: var(--v2-text-text-contrast);
-  font-weight: 700;
-}
-[data-slot="native-permission-card-body"] {
-  min-width: 0;
-}
-[data-slot="native-permission-card-title"] {
-  font-weight: 650;
-}
-[data-slot="native-permission-card-levels"] {
-  margin-top: 0.125rem;
-  color: var(--v2-text-text-muted);
-  font-size: var(--font-size-small);
-}
-[data-slot="native-permission-card-reason"] {
-  margin: 0.5rem 0 0;
-  padding-left: 0.625rem;
-  border-left: 2px solid var(--v2-text-text-accent);
-  color: var(--v2-text-text-base);
-  font-size: var(--font-size-small);
-}
-[data-slot="native-permission-card-ceiling"] {
-  margin-top: 0.5rem;
-  color: var(--v2-text-text-faint);
   font-size: var(--font-size-small);
 }
 

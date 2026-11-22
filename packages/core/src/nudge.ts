@@ -22,6 +22,8 @@ export {
   DELEGATE_CHECK_ID,
   PROJECT_OPTIMIZATION_ID,
   PROJECT_CLEANUP_ID,
+  SCRATCH_CLEANUP_ID,
+  WORKING_FOLDER_ID,
   STEP_REASONING_ID,
   STEP_TOOL_ID,
   STEP_ANSWER_ID,
@@ -57,6 +59,8 @@ export type Event =
       readonly kind: "identical" | "failure"
     }
   | { readonly type: "session-restarted"; readonly id: string }
+  | { readonly type: "scratch-cleanup"; readonly id: string }
+  | { readonly type: "working-folder"; readonly id: string; readonly listing: string }
   | { readonly type: "stuck"; readonly id: string }
   | { readonly type: "empty-turn"; readonly id: string; readonly count: number }
   | { readonly type: "announced-tool"; readonly id: string }
@@ -66,6 +70,8 @@ export type Event =
       readonly channel: "reasoning" | "answer" | "tool"
       readonly tokens: number
     }
+
+export const ambient = (event: Event): boolean => event.type === "clock" || event.type === "resource"
 
 export interface Match {
   readonly nudge: ConfigNudge.Info
@@ -193,6 +199,11 @@ export const markdownBudgetGate = async (input: {
 
 export const markdownCountText = (text: string, count: number): string => text.replaceAll("<COUNT>", String(count))
 
+export const WORKING_FOLDER_PLACEHOLDER = "<WORKING_FOLDER>"
+
+export const workingFolderText = (text: string, listing: string): string =>
+  text.replaceAll(WORKING_FOLDER_PLACEHOLDER, listing)
+
 export const editedPaths = (event: Event, directory: string): ReadonlyArray<string> => {
   if (event.type !== "tool" || !textToolWrites.has(event.name)) return []
   if (
@@ -247,11 +258,11 @@ export const fencedBody = (reply: string): string | undefined => {
   return body ? body : undefined
 }
 
-export const askPrompt = (question: string, context: string): string =>
-  `${context}\n\n---\n\nGiven the above, answer exactly "yes" or "no", if the below holds: ${question.trim()}`
+export const askPrompt = (question: string): string =>
+  `Given the above, answer exactly "yes" or "no", if the below holds: ${question.trim()}`
 
-export const bodyPrompt = (request: string, context: string): string =>
-  `${context}\n\n---\n\nGiven the above, generate a prompt fulfilling the below \`\`\`-quoted request\n\`\`\`\n${request.trim()}\n\`\`\`\n\nQuote result in "\`\`\`"`
+export const bodyPrompt = (request: string): string =>
+  `Given the above, generate a prompt fulfilling the below \`\`\`-quoted request\n\`\`\`\n${request.trim()}\n\`\`\`\n\nQuote result in "\`\`\`"`
 
 export function matches(nudge: ConfigNudge.Info, event: Event): boolean {
   if (nudge.enabled === false || (nudge.text.trim() === "" && !nudge.script?.trim() && nudge.hook.type !== "prompt"))
@@ -329,6 +340,10 @@ export function matches(nudge: ConfigNudge.Info, event: Event): boolean {
       )
     case "session-restarted":
       return event.type === "session-restarted"
+    case "scratch-cleanup":
+      return event.type === "scratch-cleanup"
+    case "working-folder":
+      return event.type === "working-folder"
     case "stuck":
       return event.type === "stuck"
     case "empty-turn":
@@ -355,6 +370,8 @@ export const occurrence = (event: Event): string => {
     event.type === "file-edit" ||
     event.type === "repeated-tool" ||
     event.type === "session-restarted" ||
+    event.type === "scratch-cleanup" ||
+    event.type === "working-folder" ||
     event.type === "stuck" ||
     event.type === "empty-turn" ||
     event.type === "announced-tool" ||
@@ -377,7 +394,10 @@ export const occurrenceFor = (nudge: ConfigNudge.Info, event: Event): string =>
       : occurrence(event)
 
 export const periodic = (occurrence: string): boolean =>
-  occurrence.startsWith("clock:") || occurrence.startsWith("resource:") || occurrence.startsWith("interval:")
+  occurrence.startsWith("clock:") ||
+  occurrence.startsWith("resource:") ||
+  occurrence.startsWith("interval:") ||
+  occurrence.startsWith("scratch-cleanup:")
 
 export const QUIET_INTERVAL_MS = 30 * 60_000
 

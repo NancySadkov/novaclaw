@@ -243,15 +243,15 @@ describe("instanceFetch", () => {
     const header = recording()
     await instanceFetch(server, {
       method: "POST",
-      route: "api/session/ses_1/mode",
+      route: "api/session/ses_1/responder",
       directory: "/tmp/p",
       directoryVia: "header",
-      body: { permissionMode: "ask" },
+      body: { responder: "operator" },
       fetch: header.fetch,
     })
-    expect(header.seen.url).toBe("http://instance.test:4096/api/session/ses_1/mode")
+    expect(header.seen.url).toBe("http://instance.test:4096/api/session/ses_1/responder")
     expect((header.seen.init?.headers as Record<string, string>)["x-novaclaw-directory"]).toBe("%2Ftmp%2Fp")
-    expect(header.seen.init?.body).toBe(JSON.stringify({ permissionMode: "ask" }))
+    expect(header.seen.init?.body).toBe(JSON.stringify({ responder: "operator" }))
   })
 
   test("🔴 a non-ASCII directory survives the header, which raw text cannot do", async () => {
@@ -259,10 +259,10 @@ describe("instanceFetch", () => {
     const seen = recording()
     await instanceFetch(server, {
       method: "POST",
-      route: "api/session/ses_1/mode",
+      route: "api/session/ses_1/responder",
       directory,
       directoryVia: "header",
-      body: { permissionMode: "ask" },
+      body: { responder: "operator" },
       fetch: seen.fetch,
     })
     const sent = (seen.seen.init?.headers as Record<string, string>)["x-novaclaw-directory"]!

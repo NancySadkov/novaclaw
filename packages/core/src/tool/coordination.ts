@@ -21,7 +21,7 @@ const ListOp = Schema.Struct({
   op: Schema.Literal("list"),
   supervisor: Schema.optional(
     Schema.String.annotate({
-      description: "Whose team to show, by id. Defaults to your own superior (or you when you have none).",
+      description: "Whose team to show, by name. Defaults to your own superior (or you when you have none).",
     }),
   ),
 })
@@ -46,7 +46,7 @@ const ClearOp = Schema.Struct({
 
 const AssignOp = Schema.Struct({
   op: Schema.Literal("assign"),
-  officer: Schema.String.annotate({ description: "A direct report, by id (from `list`)." }),
+  officer: Schema.String.annotate({ description: "A direct report, by name (from `list`)." }),
   title: Schema.optional(
     Schema.String.annotate({
       description:
@@ -164,7 +164,7 @@ export const layer = Layer.effectDiscard(
             "to three word `title` plus the task itself; `clear` removes it. `assign` sets or clears a " +
             "DIRECT report's task, and they are told in their own chat. Keep your task a short, current " +
             "line: it is re-read after every compaction, it appears beside you in your team's prompts, " +
-            "and the owner sees it on the Tasks board while your title names it on the officers list. " +
+            "and the operator sees it on the Tasks board while your title names it on the officers list. " +
             "A task that no longer describes your work is worse than none.",
           input: Input,
           output: Output,
@@ -184,14 +184,14 @@ export const layer = Layer.effectDiscard(
                 const explicit = input.supervisor?.trim()
                 const anchor =
                   explicit !== undefined && explicit.length > 0
-                    ? explicit
+                    ? AgentV2.idOf(roster, explicit)
                     : configured !== undefined && AgentV2.kindOf(configured) === "agent"
                       ? String(configured.id)
                       : selfID
                 const known = roster.find((agent) => String(agent.id) === anchor)
                 if (known === undefined)
                   return yield* new ToolFailure({
-                    message: `No officer called "${anchor}" — call \`colleague list\` to see who works here.`,
+                    message: `No officer called "${explicit ?? anchor}" — call \`colleague list\` to see who works here.`,
                   })
                 const rows = Coordination.supervisorBoard(roster, new Map(), anchor)
                 const tasks = yield* Coordination.taskMap(
@@ -234,7 +234,7 @@ export const layer = Layer.effectDiscard(
                 } satisfies Output
               }
 
-              const target = input.officer.trim()
+              const target = AgentV2.idOf(roster, input.officer)
               if (target.length === 0)
                 return yield* new ToolFailure({ message: "Name the direct report whose task you are setting." })
               if (target === selfID)
@@ -245,7 +245,7 @@ export const layer = Layer.effectDiscard(
               if (report === undefined)
                 return yield* new ToolFailure({
                   message:
-                    `"${target}" does not report to you, so their task is not yours to set. Call \`list\` ` +
+                    `"${input.officer.trim()}" does not report to you, so their task is not yours to set. Call \`list\` ` +
                     `to see your team.`,
                 })
               const task = input.task.trim()

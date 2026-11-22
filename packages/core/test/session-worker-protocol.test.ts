@@ -108,12 +108,12 @@ describe("SessionWorkerProtocol", () => {
     })
   })
 
-  test("round-trips permission assertions and rejects the retired question sideband", () => {
+  test("round-trips access checks and rejects the retired question sideband", () => {
     const permission = {
       ...identity,
-      type: "permission-assert" as const,
-      requestID: "rpc_permission",
-      input: { sessionID: identity.sessionID, action: "read", resources: ["README.md"] },
+      type: "access-check" as const,
+      requestID: "rpc_access",
+      input: { sessionID: identity.sessionID, need: "read" as const, subjects: ["C:/project/README.md"] },
     }
     expect(SessionWorkerProtocol.decodeWorkerLine(SessionWorkerProtocol.encodeLine(permission).trimEnd())).toEqual({
       ok: true,
@@ -121,7 +121,7 @@ describe("SessionWorkerProtocol", () => {
     })
     const allowed = {
       ...identity,
-      type: "permission-result" as const,
+      type: "access-result" as const,
       requestID: permission.requestID,
       outcome: "allowed" as const,
     }

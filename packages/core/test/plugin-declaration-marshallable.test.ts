@@ -36,7 +36,7 @@ describe("a plugin declaration is marshallable", () => {
     expect(Object.keys(round)).toEqual(["id"])
   })
 
-  it.effect("append EXTENDS and set REPLACES, which is why they are separate ops", () =>
+  it.effect("set REPLACES the earlier value", () =>
     Effect.gen(function* () {
       const agents = yield* AgentV2.Service
       const host = agentHost(agents)
@@ -44,11 +44,6 @@ describe("a plugin declaration is marshallable", () => {
       yield* host.declare([{ id: "ops", set: { description: "first" } }])
       yield* host.declare([{ id: "ops", set: { description: "second" } }])
       expect(yield* agents.get(AgentV2.ID.make("ops"))).toMatchObject({ description: "second" })
-
-      yield* host.declare([{ id: "ops", append: { permissions: [{ action: "read", resource: "*", effect: "allow" }] } }])
-      yield* host.declare([{ id: "ops", append: { permissions: [{ action: "edit", resource: "*", effect: "deny" }] } }])
-      const both = yield* agents.get(AgentV2.ID.make("ops"))
-      expect(both?.permissions?.map((rule) => rule.action)).toEqual(["read", "edit"])
     }),
   )
 

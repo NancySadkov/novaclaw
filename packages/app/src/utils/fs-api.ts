@@ -282,13 +282,6 @@ export function switchResponder(
   return sessionPost(server, input.directory, input.sessionID, "responder", { responder: input.responder })
 }
 
-export function switchMode(
-  server: ServerConnection.HttpBase,
-  input: { directory: string; sessionID: string; permissionMode: "plan" | "ask" | "surgical" | "bypass" | "yolo" },
-) {
-  return sessionPost(server, input.directory, input.sessionID, "mode", { permissionMode: input.permissionMode })
-}
-
 export interface SessionStrictOverride {
   enabled?: boolean
   attempts?: number

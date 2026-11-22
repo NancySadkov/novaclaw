@@ -16,6 +16,7 @@ import { Glob } from "../util/glob"
 import { Ignore } from "./ignore"
 import { Protected } from "./protected"
 import { Log } from "@novaclaw/schema/log"
+import { StallLabel } from "../util/stall-label"
 
 declare const NOVACLAW_LIBC: string | undefined
 
@@ -154,7 +155,7 @@ export const layer = Layer.effect(
         }
         const fiber = runFork(
           Effect.sync(() => {
-            for (const event of handle.poll()) {
+            for (const event of StallLabel.within("host watch poll", () => handle.poll())) {
               if (event.type === "overflow") {
                 runFork(Log.event("filesystem.watcher.overflow", { directory }))
                 continue

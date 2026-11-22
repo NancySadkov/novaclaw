@@ -15,7 +15,10 @@ import { SessionExecutionAttempt } from "../execution-attempt"
 import { SessionEffectiveConfig } from "../effective-config"
 import { StallTaxonomy } from "../../observability/stall-taxonomy"
 import { ProviderRetry } from "../runner/provider-retry"
-import { ShortChat } from "../runner/short-chat"
+import { SessionCompletion } from "../completion"
+import { AgentConfigStore } from "../../agent-config-store"
+import { Database } from "../../database/database"
+import { StopMark } from "../stop-mark"
 
 const HEARTBEAT_INTERVAL = Duration.seconds(5)
 
@@ -27,6 +30,8 @@ export const layer = Layer.effect(
     const events = yield* EventV2.Service
     const attempts = yield* SessionExecutionAttempt.Service
     const effectiveConfig = yield* SessionEffectiveConfig.Service
+    const agentConfigs = yield* AgentConfigStore.Service
+    const { db } = yield* Database.Service
     const ownerID = `host_${crypto.randomUUID()}`
     const coordinator = yield* SessionRunCoordinator.make<SessionSchema.ID, SessionRunner.RunError>({
       drain: Effect.fnUntraced(function* (sessionID: SessionSchema.ID, force) {
@@ -50,6 +55,7 @@ export const layer = Layer.effect(
             ),
           ).pipe(Effect.provide(located), Effect.ignore)
         const noteInterrupted = SessionInterruptNotice.publish({ events, store, sessionID, located })
+        const completion = SessionCompletion.resolve({ effectiveConfig, store, agentConfigs }, sessionID)
         return yield* Effect.scoped(
           Effect.gen(function* () {
             const lease = yield* attempts.start(sessionID, ownerID)
@@ -119,9 +125,7 @@ export const layer = Layer.effect(
               recoveringRun().pipe(
                 Effect.onExit((exit) =>
                   Exit.isSuccess(exit)
-                    ? effectiveConfig.resolve(sessionID).pipe(Effect.flatMap((config) =>
-                        attempts.settle(lease, ShortChat.enabled(config.shortChat) ? "chat-reply" : "accepted-exit"),
-                      ))
+                    ? completion.pipe(Effect.flatMap((kind) => attempts.settle(lease, kind)))
                         .pipe(
                           Effect.flatMap((settlement) =>
                             settlement === "recovery-pending"
@@ -199,7 +203,14 @@ export const layer = Layer.effect(
       stopCommand: () => Effect.succeed(false),
       resume: coordinator.run,
       adopt: coordinator.adopt,
-      wake: coordinator.wake,
+      wake: (sessionID) =>
+        StopMark.stoppedByPerson(db, sessionID).pipe(
+          Effect.flatMap((stopped) =>
+            stopped
+              ? Log.event("session.wake.held", { "session.id": sessionID, "session.reason": "stopped" }).pipe(Effect.asVoid)
+              : coordinator.wake(sessionID),
+          ),
+        ),
     })
   }),
 )
@@ -207,12 +218,21 @@ export const layer = Layer.effect(
 export const defaultLayer = layer.pipe(
   Layer.provide(SessionStore.defaultLayer),
   Layer.provide(SessionExecutionAttempt.defaultLayer),
+  Layer.provide(AgentConfigStore.defaultLayer),
 )
 
 export const node = makeGlobalNode({
   service: SessionExecution.Service,
   layer,
-  deps: [SessionStore.node, SessionExecutionAttempt.node, SessionEffectiveConfig.node, LocationServiceMap.node, EventV2.node],
+  deps: [
+    SessionStore.node,
+    SessionExecutionAttempt.node,
+    SessionEffectiveConfig.node,
+    AgentConfigStore.node,
+    LocationServiceMap.node,
+    EventV2.node,
+    Database.node,
+  ],
 })
 
 export * as SessionExecutionLocal from "./local"

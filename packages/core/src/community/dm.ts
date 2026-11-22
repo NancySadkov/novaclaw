@@ -12,9 +12,16 @@ import { makeGlobalNode } from "../effect/app-node"
 import { InstanceIdentityStore } from "../instance-identity-store"
 
 
+export type Kind = "operator" | "agent"
+
+export const KINDS: readonly Kind[] = ["operator", "agent"]
+
+export const isKind = (value: unknown): value is Kind => value === "operator" || value === "agent"
+
 export interface Unsigned {
   readonly to: string
   readonly from: string
+  readonly kind: Kind
   readonly at: number
   readonly sealed: CommunitySeal.Envelope
 }
@@ -31,6 +38,7 @@ export interface Stored {
   readonly id: string
   readonly peer: string
   readonly direction: "in" | "out"
+  readonly kind: Kind
   readonly body: string
   readonly at: number
   readonly receivedAt: number
@@ -51,7 +59,7 @@ export const MAX_DIRECT_MESSAGES = 20_000
 
 export const PRUNE_SLACK = 500
 
-const DOMAIN = "novaclaw/community/direct-message-envelope/1"
+const DOMAIN = "novaclaw/community/direct-message-envelope/2"
 const encoder = new TextEncoder()
 
 export const canonicalBytes = (message: Unsigned): Uint8Array => {
@@ -65,6 +73,7 @@ export const canonicalBytes = (message: Unsigned): Uint8Array => {
   push(DOMAIN)
   push(message.to)
   push(message.from)
+  push(message.kind)
   const at = new Uint8Array(8)
   new DataView(at.buffer).setBigUint64(0, BigInt(Math.trunc(message.at)), false)
   parts.push(at)
@@ -137,6 +146,7 @@ export const verifyDelivery = (
 export const verify = (message: Signed): boolean => {
   if (typeof message.signature !== "string" || message.signature.length === 0) return false
   if (typeof message.to !== "string" || typeof message.from !== "string") return false
+  if (!isKind(message.kind)) return false
   if (!Number.isFinite(message.at)) return false
   const sealed = message.sealed
   if (typeof sealed?.epk !== "string" || typeof sealed?.iv !== "string" || typeof sealed?.ct !== "string")
@@ -155,6 +165,7 @@ export interface Interface {
     readonly sealingKey: string
     readonly sealingSignature: string
     readonly body: string
+    readonly kind?: Kind
   }) => Effect.Effect<{ readonly message: Proven; readonly stored: Stored } | { readonly rejected: Rejection }>
   readonly receive: (
     message: Proven,
@@ -176,6 +187,7 @@ export const layer = Layer.effect(
       id: row.id,
       peer: row.peer,
       direction: row.direction === "out" ? "out" : "in",
+      kind: isKind(row.kind) ? row.kind : "operator",
       body: row.body,
       at: row.claimed_at,
       receivedAt: row.received_at,
@@ -195,6 +207,7 @@ export const layer = Layer.effect(
           id,
           peer: input.peer,
           direction: input.direction,
+          kind: input.message.kind,
           body: input.body,
           claimed_at: input.message.at,
           received_at: receivedAt,
@@ -227,6 +240,7 @@ export const layer = Layer.effect(
         id,
         peer: input.peer,
         direction: input.direction,
+        kind: input.message.kind,
         body: input.body,
         at: input.message.at,
         receivedAt,
@@ -246,7 +260,7 @@ export const layer = Layer.effect(
           CommunitySeal.envelopeAAD(self, input.to),
         )
         if (sealed === undefined) return { rejected: "unverified" as const }
-        const unsigned: Unsigned = { to: input.to, from: self, at: Date.now(), sealed }
+        const unsigned: Unsigned = { to: input.to, from: self, kind: input.kind ?? "operator", at: Date.now(), sealed }
         const signature = yield* identity.sign(canonicalBytes(unsigned))
         const signed: Signed = { ...unsigned, signature: signature.toString("base64url") }
         const proven = CommunityWork.prove(signed)

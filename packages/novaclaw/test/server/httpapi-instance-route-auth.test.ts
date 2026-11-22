@@ -74,6 +74,7 @@ describe("HttpApi instance route authorization", () => {
       offer: "GET",
       identity: "GET",
       ask: "POST",
+      announcements: "GET",
     }
     expect(Object.keys(METHOD).sort()).toEqual(Object.keys(CommunityPeerPaths).sort())
 

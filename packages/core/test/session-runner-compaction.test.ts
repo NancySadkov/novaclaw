@@ -13,6 +13,7 @@ import { SessionInput } from "@novaclaw/core/session/input"
 import { SessionTable } from "@novaclaw/core/session/sql"
 import { SessionComponentRegistry } from "@novaclaw/core/session/component-registry"
 import { SessionStore } from "@novaclaw/core/session/store"
+import { SessionCompaction } from "@novaclaw/core/session/compaction"
 import { Token } from "../src/util/token"
 import { HARNESS_SESSION, completeTurn, drive, exitTurn, makeLatch, makeRunnerHarness, resumeUntil, userTexts } from "./fixture/runner-harness"
 import { fragmentFixture } from "./fixture/fragments"
@@ -140,6 +141,52 @@ describe("SessionRunnerLLM — compaction", () => {
     expect(afterRequests[0]!.system.map((part) => part.text).join("\n")).toContain("MANUAL_MEMO")
   })
 
+  test("🔴 an INTERACTIVE officer summarizes at the threshold too, not a bare fold (Lacedaemon, 2026-10-21)", async () => {
+    const harness = makeRunnerHarness({
+      turns: [
+        fragmentFixture("text", "text-first", ["Earlier answer"]).completeEvents,
+        fragmentFixture("text", "text-second", ["Second answer"]).completeEvents,
+        fragmentFixture("text", "text-summary", ["## Goal\n- Preserve the task"]).completeEvents,
+        fragmentFixture("text", "text-final", ["Continued"]).completeEvents,
+      ],
+    })
+    const { round, context } = await drive(
+      harness,
+      Effect.gen(function* () {
+        yield* identifyHarnessSession
+        const agents = yield* AgentV2.Service
+        yield* agents.transform((editor) =>
+          editor.update(AgentV2.ID.make("reviewer"), (agent) => {
+            agent.operationMode = "interactive"
+          }),
+        )
+        const session = yield* SessionV2.Service
+        const store = yield* SessionStore.Service
+        for (const text of ["Earlier question ", "Second question "] as const)
+          yield* session.prompt({
+            sessionID: HARNESS_SESSION,
+            prompt: Prompt.make({ text: text.repeat(120) }),
+            resume: false,
+          })
+        yield* resumeUntil("Second answer")
+        for (const pending of yield* SessionInput.listPending((yield* Database.Service).db, HARNESS_SESSION))
+          yield* SessionInput.cancel((yield* Database.Service).db, (yield* EventV2.Service), HARNESS_SESSION, pending.id)
+        harness.controls.currentModel = harness.makeModel("compact", { context: 3_000, output: 50 })
+        harness.requests.length = 0
+        yield* session.prompt({
+          sessionID: HARNESS_SESSION,
+          prompt: Prompt.make({ text: "Recent exact request ".repeat(120) }),
+          resume: false,
+        })
+        yield* resumeUntil("Continued")
+        return { round: [...harness.requests], context: yield* store.context(HARNESS_SESSION) }
+      }),
+      "interactive officer compaction summarizes",
+    )
+    expect(round, "the threshold fold must ask the model for a summary").toHaveLength(2)
+    expect(context[0]).toMatchObject({ type: "compaction", summary: "## Goal\n- Preserve the task" })
+  })
+
   test("automatically compacts into a completed summary and retained recent turn", async () => {
     const harness = makeRunnerHarness({
       turns: [
@@ -241,13 +288,10 @@ const primeForOverflow = Effect.fn("primeForOverflow")(function* (harness: Retur
 })
 
 describe("SessionRunnerLLM — overflow recovery", () => {
-  test("a token-dense first request compacts once and continues on 4K", async () => {
+  test("a token-dense first request is summarized in window-sized passes and continues on 4K", async () => {
     const dense = "0123456789".repeat(1000)
     const harness = makeRunnerHarness({
-      turns: [
-        completeTurn("summary", "The user supplied dense numeric data."),
-        completeTurn("answer", "Ready to continue."),
-      ],
+      turns: Array.from({ length: 16 }, (_, index) => completeTurn(`turn-${index}`, "Ready to continue.")),
     })
     harness.controls.currentModel = harness.makeModel("dense-first-call", { context: 4096, output: 512 })
     const context = await drive(
@@ -260,8 +304,12 @@ describe("SessionRunnerLLM — overflow recovery", () => {
       }),
       "a dense first request recovers",
     )
-    expect(harness.requests).toHaveLength(2)
-    expect(context[0]).toMatchObject({ type: "compaction" })
+    const summaries = harness.requests.filter((request) =>
+      JSON.stringify(request.messages).includes(SessionCompaction.SUMMARY_OPERATION),
+    )
+    expect(summaries.length).toBeGreaterThan(1)
+    expect(context.filter((message) => message.type === "compaction")).toHaveLength(1)
+    expect(context[0]).toMatchObject({ type: "compaction", summary: expect.stringContaining("Ready to continue.") })
     expect(context.at(-1)).toMatchObject({ type: "assistant", finish: "stop" })
   })
 
@@ -309,7 +357,7 @@ describe("SessionRunnerLLM — overflow recovery", () => {
     expect(harness.requests).toHaveLength(4)
   })
 
-  test("and the deterministic cut also runs when only step-finish carries it — the wrapped shape", async () => {
+  test("and the length cut also runs when only step-finish carries it — the wrapped shape", async () => {
     const cutStepOnly: LLMEvent[] = fragmentFixture("text", "text-cut2", [
       "## Goal - Half again",
     ]).completeEvents.flatMap((event): LLMEvent[] =>
@@ -355,7 +403,7 @@ describe("SessionRunnerLLM — overflow recovery", () => {
     expect(harness.requests).toHaveLength(4)
   })
 
-  test("a failed summary pass never persists its partial text, and folds deterministically", async () => {
+  test("a summary pass that fails after writing some text keeps that text as the summary", async () => {
     const partialThenFailure = Stream.concat(
       Stream.fromIterable<LLMEvent>([
         ...fragmentFixture("text", "text-partial-summary", ["## Goal\n- Partial and unsafe"]).partialEvents,
@@ -515,14 +563,16 @@ describe("SessionRunnerLLM — overflow recovery", () => {
     ])
   })
 
-  test("a failed recovery summary folds deterministically and the retry is answered", async () => {
+  test("a failed recovery summary folds nothing; the summary is asked again and the retry is answered", async () => {
     const harness = makeRunnerHarness({
       turns: [
         fragmentFixture("text", "text-earlier", ["Earlier answer"]).completeEvents,
         fragmentFixture("text", "text-second", ["Second answer"]).completeEvents,
         [LLMEvent.providerError({ message: "prompt too long", classification: "context-overflow" })],
         [LLMEvent.providerError({ message: "summary unavailable" })],
-        fragmentFixture("text", "text-recovered", ["Recovered after the deterministic fold"]).completeEvents,
+        [LLMEvent.providerError({ message: "prompt too long", classification: "context-overflow" })],
+        fragmentFixture("text", "text-summary-retry", ["## Goal\n- Recovered summary"]).completeEvents,
+        fragmentFixture("text", "text-recovered", ["Recovered after the summary"]).completeEvents,
       ],
     })
 
@@ -531,18 +581,19 @@ describe("SessionRunnerLLM — overflow recovery", () => {
       Effect.gen(function* () {
         const session = yield* primeForOverflow(harness)
         yield* session.prompt({ sessionID: HARNESS_SESSION, prompt: Prompt.make({ text: "Continue" }), resume: false })
-        yield* resumeUntil("Recovered after the deterministic fold")
+        yield* resumeUntil("Recovered after the summary")
         return yield* session.context(HARNESS_SESSION)
       }),
-      "claim — a failed recovery summary still folds and retries",
+      "claim — a failed recovery summary is asked again, and only a real summary folds",
     )
 
-    expect(harness.requests).toHaveLength(3)
-    const compacted = context.find((message) => message.type === "compaction") as
-      | { readonly type: "compaction"; readonly summary: string }
-      | undefined
-    expect(compacted).toBeDefined()
-    expect(compacted?.summary).toBe("")
+    const compactions = context.filter((message) => message.type === "compaction") as Array<{
+      readonly type: "compaction"
+      readonly summary: string
+    }>
+    expect(harness.requests, "overflow, failed summary, overflow again, summary, answer").toHaveLength(5)
+    expect(compactions).toHaveLength(1)
+    expect(compactions[0]!.summary).toContain("Recovered summary")
     expect(
       context.some(
         (message) => message.type === "assistant" && (message as { readonly finish?: string }).finish === "error",

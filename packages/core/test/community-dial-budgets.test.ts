@@ -17,6 +17,7 @@ const COST: Record<string, "read" | "turn"> = {
   SYNC_IDS_PATH: "read",
   SYNC_MESSAGES_PATH: "read",
   ASK_PATH: "turn",
+  ANNOUNCEMENTS_PATH: "read",
 }
 
 const exported = [...source.matchAll(/export const ([A-Z_]+_PATH) = /g)].map((match) => match[1]!)

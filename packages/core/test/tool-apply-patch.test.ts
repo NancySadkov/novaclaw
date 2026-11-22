@@ -8,7 +8,7 @@ import { FileMutation } from "@novaclaw/core/file-mutation"
 import { FSUtil } from "@novaclaw/core/fs-util"
 import { Location } from "@novaclaw/core/location"
 import { LocationMutation } from "@novaclaw/core/location-mutation"
-import { PermissionV2 } from "@novaclaw/core/permission"
+import { Access } from "@novaclaw/core/access"
 import { AbsolutePath } from "@novaclaw/core/schema"
 import { SessionV2 } from "@novaclaw/core/session"
 import { ToolRegistry } from "@novaclaw/core/tool/registry"
@@ -20,8 +20,8 @@ import { testEffect } from "./lib/effect"
 import { toolIdentity, executeTool, settleTool, toolDefinitions } from "./lib/tool"
 
 const sessionID = SessionV2.ID.make("ses_apply_patch_tool_test")
-const assertions: PermissionV2.AssertInput[] = []
-let denyAction: string | undefined
+let refuse = false
+const checks: Access.Request[] = []
 let failRemoveTarget: string | undefined
 let readsBeforeEditApproval = 0
 let editApproved = false
@@ -31,25 +31,34 @@ let releaseRemove: Deferred.Deferred<void> | undefined
 let afterEditApproval = (): Effect.Effect<void> => Effect.void
 
 const permission = Layer.succeed(
-  PermissionV2.Service,
-  PermissionV2.Service.of({
-    assert: (input) =>
+  Access.Service,
+  Access.Service.of({
+    check: (request) =>
       Effect.sync(() => {
-        assertions.push(input)
-        if (input.action === "edit") editApproved = true
+        checks.push(request)
+        editApproved = true
       }).pipe(
-        Effect.andThen(input.action === "edit" ? Effect.suspend(afterEditApproval) : Effect.void),
+        Effect.andThen(() => afterEditApproval()),
         Effect.andThen(
-          input.action === denyAction ? Effect.fail(new PermissionV2.DeniedError({ rules: [] })) : Effect.void,
+          refuse
+            ? Effect.fail(
+                new Access.DeniedError({
+                  need: request.need,
+                  subjects: request.subjects,
+                  reason: "outside-folders",
+                  folders: ["/project"],
+                }),
+              )
+            : Effect.void,
         ),
       ),
-    ask: () => Effect.die("unused"),
+    fullAccess: () => Effect.succeed(false),
   }),
 )
 
 const reset = () => {
-  assertions.length = 0
-  denyAction = undefined
+  checks.length = 0
+  refuse = false
   failRemoveTarget = undefined
   readsBeforeEditApproval = 0
   editApproved = false
@@ -102,7 +111,7 @@ const withTool = <A, E, R>(directory: string, body: (registry: ToolRegistry.Inte
         [
           [FSUtil.node, filesystem],
           [Location.node, activeLocation],
-          [PermissionV2.node, permission],
+          [Access.node, permission],
           [ToolOutputStore.node, ToolOutputStore.nodeWithoutConfig],
         ],
       ),
@@ -126,12 +135,11 @@ const exists = (target: string) =>
 const it = testEffect(Layer.empty)
 
 describe("ApplyPatchTool", () => {
-  it.live("applies a Bash drive target inside the Windows project without external approval", () =>
+  it.live("applies a Bash drive target inside the Windows project", () =>
     Effect.acquireUseRelease(
       Effect.promise(() => tmpdir()),
       (tmp) => {
         reset()
-        denyAction = "external_directory_write"
         return withTool(tmp.path, (registry) =>
           Effect.gen(function* () {
             if (process.platform !== "win32") return
@@ -140,7 +148,7 @@ describe("ApplyPatchTool", () => {
             const bashPath = `/${normalized[0]!.toLowerCase()}${normalized.slice(2)}`
             const result = yield* executeTool(registry, call(`*** Begin Patch\n*** Add File: ${bashPath}\n+right file\n*** End Patch`))
             expect(result).toEqual({ type: "text", value: "Applied patch sequentially:\nA bash-alias.txt" })
-            expect(assertions.map((input) => input.action)).toEqual(["edit"])
+            expect(checks.map((request) => request.need)).toEqual(["write"])
             expect(yield* Effect.promise(() => fs.readFile(nativePath, "utf8"))).toBe("right file\n")
           }),
         )
@@ -203,9 +211,8 @@ describe("ApplyPatchTool", () => {
                     },
                   ],
                 })
-                expect(assertions).toMatchObject([
-                  { sessionID, action: "edit", resources: ["nested/new.txt", "update.txt", "remove.txt"], save: ["*"] },
-                ])
+                expect(checks).toMatchObject([{ sessionID, need: "write" }])
+                expect(checks[0]?.subjects).toHaveLength(3)
                 expect(readsBeforeEditApproval).toBe(0)
                 expect(yield* Effect.promise(() => fs.readFile(path.join(tmp.path, "nested/new.txt"), "utf8"))).toBe(
                   "created\n",
@@ -240,7 +247,7 @@ describe("ApplyPatchTool", () => {
                   ),
                 ).toEqual({ type: "error", value: "apply_patch moves are not supported yet" })
                 expect(yield* exists(path.join(tmp.path, "created.txt"))).toBe(false)
-                expect(assertions).toEqual([])
+                expect(checks).toEqual([])
               }),
             ),
           ),
@@ -266,7 +273,7 @@ describe("ApplyPatchTool", () => {
                     call(`*** Begin Patch\n*** Update File: ${target}\n@@\n-before\n+after\n*** End Patch`),
                   ),
                 ).toMatchObject({ type: "text" })
-                expect(assertions.map((input) => input.action)).toEqual(["external_directory_write", "edit"])
+                expect(checks.map((request) => request.need)).toEqual(["write"])
                 expect(readsBeforeEditApproval).toBe(0)
                 expect(yield* Effect.promise(() => fs.readFile(target, "utf8"))).toBe("after\n")
               }),
@@ -281,7 +288,7 @@ describe("ApplyPatchTool", () => {
     ),
   )
 
-  it.live("approves one external directory scope for multiple files under the same parent", () =>
+  it.live("checks every external file of one patch in a single request", () =>
     Effect.acquireUseRelease(
       Effect.promise(() => Promise.all([tmpdir(), tmpdir()])),
       ([active, outside]) => {
@@ -302,14 +309,9 @@ describe("ApplyPatchTool", () => {
                     ),
                   ),
                 ).toMatchObject({ type: "text" })
-                expect(assertions.map((input) => input.action)).toEqual(["external_directory_write", "edit"])
+                expect(checks.map((request) => request.need)).toEqual(["write"])
                 const root = yield* Effect.promise(() => fs.realpath(outside.path))
-                const resources = [first, second].map((file) => file.replaceAll("\\", "/"))
-                expect(assertions[0]).toMatchObject({
-                  resources,
-                  save: [path.join(root, "*").replaceAll("\\", "/")],
-                  metadata: { targets: resources },
-                })
+                expect(checks[0]?.subjects).toEqual([path.join(root, "first.txt"), path.join(root, "second.txt")])
               }),
             ),
           ),

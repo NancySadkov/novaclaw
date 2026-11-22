@@ -26,13 +26,11 @@ function populatedInfo(): SessionSchema.Info {
     type: "goal-oriented",
     priority: 7,
     responder: "operator",
-    permissionMode: "plan",
     strict: { enabled: true, attempts: 3, wallMinutes: 9 },
     quality: true,
     affective: true,
     thinkingBudget: true,
     surgicalEdits: true,
-    askBeforeChanges: true,
     contextBudget: true,
     shortChat: true,
     providerRecovery: {
@@ -57,9 +55,6 @@ describe("sessionRow is fromRow's inverse", () => {
 
     expect(back.thinkingBudget, "thinkingBudget did not survive sessionRow → fromRow").toBe(info.thinkingBudget)
     expect(back.surgicalEdits, "surgicalEdits did not survive — a RESTRICTION was lost").toBe(info.surgicalEdits)
-    expect(back.askBeforeChanges, "askBeforeChanges did not survive — a RESTRICTION was lost").toBe(
-      info.askBeforeChanges,
-    )
     expect(back.responder, "responder did not survive").toBe(info.responder)
     expect(back.contextBudget, "contextBudget did not survive").toBe(info.contextBudget)
     expect(back.shortChat, "shortChat did not survive").toBe(info.shortChat)
@@ -104,7 +99,6 @@ describe("sessionRow is fromRow's inverse", () => {
     })
     const back = fromRow(asRow(SessionProjector.sessionRow(bare)))
     expect(back.surgicalEdits).toBeUndefined()
-    expect(back.askBeforeChanges).toBeUndefined()
     expect(back.thinkingBudget).toBeUndefined()
     expect(back.responder).toBeUndefined()
     expect(back.contextBudget).toBeUndefined()

@@ -482,7 +482,7 @@ function DebugAppPage() {
   const btn = "debug-action disabled:pointer-events-none disabled:opacity-40"
 
   return (
-    <AppPage class="debug-page flex flex-col overflow-hidden select-text">
+    <AppPage class="debug-page flex flex-col overflow-clip select-text">
       <div class="debug-intro">
         <div>
           <span class="debug-eyebrow">INSTANCE INSTRUMENTS</span>
@@ -508,7 +508,7 @@ function DebugAppPage() {
         value={activeTab()}
         onChange={(value) => setActiveTab(value as DebugTab)}
         orientation={desktopTabs() ? "vertical" : "horizontal"}
-        class="min-h-0 min-w-0 flex flex-1 flex-col overflow-hidden md:flex-row"
+        class="min-h-0 min-w-0 flex flex-1 flex-col overflow-clip md:flex-row"
       >
         <KobalteTabs.List
           as="nav"
@@ -756,15 +756,6 @@ function DebugAppPage() {
                                 {formatContextTokens(message.context.estimatedTokens)} /{" "}
                                 {formatContextTokens(message.context.window)} tokens
                               </span>
-                              <Show when={message.context.droppedMessages > 0}>
-                                <span class="text-v2-state-fg-warning">
-                                  {message.context.droppedMessages} older message
-                                  {message.context.droppedMessages === 1 ? "" : "s"} left out
-                                </span>
-                              </Show>
-                              <Show when={message.context.elidedOutputs > 0}>
-                                <span>{message.context.elidedOutputs} repeated output folded</span>
-                              </Show>
                             </div>
                             <Show
                               when={message.context.findings.length > 0}

@@ -16,8 +16,10 @@ import { Plugin } from "./plugin"
 import { Pty } from "./pty"
 import { Reference } from "./reference"
 import { SessionCompactionEvent } from "./session-compaction-event"
+import { NovaGarbEvent } from "./novagarb-event"
 import { SessionEvent } from "./session-event"
 import { SessionPresence } from "./session-presence"
+import { SessionVisceral } from "./session-visceral"
 import { SessionStatusEvent } from "./session-status-event"
 import { SessionTags } from "./session-tags"
 import { SessionTodo } from "./session-todo"
@@ -58,7 +60,9 @@ export const ServerDefinitions = Event.inventory(
   ...SessionTodo.Event.Definitions,
   ...SessionTags.Event.Definitions,
   ...SessionPresence.Event.Definitions,
+  ...SessionVisceral.Event.Definitions,
   ...McpEvent.Definitions,
+  ...NovaGarbEvent.Definitions,
   ...SessionStatusEvent.Definitions,
   ...SessionCompactionEvent.Definitions,
   ...VcsEvent.Definitions,

@@ -16,6 +16,7 @@ describe("what this instance dials on a peer", () => {
     ["sync.offer", CommunitySync.OFFER_PATH],
     ["sync.identity", CommunitySync.IDENTITY_PATH],
     ["sync.ask", CommunitySync.ASK_PATH],
+    ["sync.announcements", CommunitySync.ANNOUNCEMENTS_PATH],
     ["search", CommunitySearch.SEARCH_PATH],
     ["transport.inbound", CommunityTransport.INBOUND_PATH],
   ]

@@ -47,6 +47,7 @@ const METHOD: Record<keyof typeof CommunityPeerPaths, "GET" | "POST"> = {
   succession: "GET",
   offer: "GET",
   identity: "GET",
+  announcements: "GET",
 }
 
 const send = (server: ReturnType<typeof app>, method: "GET" | "POST", path: string, directory: string) =>

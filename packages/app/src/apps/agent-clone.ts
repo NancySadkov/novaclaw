@@ -1,7 +1,6 @@
 
 import { ConfigAgent } from "@novaclaw/core/config/agent"
 import { AgentV2 } from "@novaclaw/core/agent"
-import { retargetScratchGrants } from "@novaclaw/core/agent/scratch-grants"
 import { OfficerName } from "@novaclaw/core/agent/officer-name"
 import { modelRef } from "./agent-model"
 import type { AgentLike } from "./contacts"
@@ -17,6 +16,7 @@ export const NOT_CLONED = {
   name: "the clone is given its own drawn name",
   disabled: "a clone is created live, never pre-disabled",
   directory: "a checkout is chosen, not inherited — the clone starts in its own scratch",
+  fullAccess: "full access is granted to one officer on purpose, never inherited by a clone",
 } as const satisfies Partial<Record<keyof ConfigAgent.Info, string>>
 
 export const clonedFields = (): ReadonlyArray<string> =>
@@ -51,7 +51,7 @@ export const planClone = (input: {
   if (AgentV2.isProtected(input.source.id))
     throw new ProtectedAgentCloneRefusal(
       input.source.id === "owner"
-        ? "The instance owner is your own identity and cannot be cloned."
+        ? "The instance operator is your own identity and cannot be cloned."
         : "Nova is the single CEO of this instance. To have another Nova, deploy a separate NovaClaw instance.",
     )
   const name = OfficerName.pick({ taken: input.taken, random: input.random })
@@ -75,12 +75,8 @@ export const planClone = (input: {
       if (!derived) fragment["avatar"] = value
       continue
     }
-    if (key === "permissions" && Array.isArray(value)) {
-      fragment["permissions"] = retargetScratchGrants(input.source.id, name, value as never)
-      continue
-    }
     fragment[key] = value
   }
   if (fragment["mode"] === undefined) fragment["mode"] = "primary"
-  return { id: name, name: OfficerName.display(name), fragment }
+  return { id: AgentV2.mintID(), name: OfficerName.display(name), fragment }
 }

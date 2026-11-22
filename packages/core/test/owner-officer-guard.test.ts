@@ -8,7 +8,6 @@ const officer = (id: string, superior?: string, kind?: "agent" | "chat" | "human
     id: AgentV2.ID.make(id),
     mode: "primary",
     hidden: false,
-    permissions: [],
     ...(superior === undefined ? {} : { superior: AgentV2.ID.make(superior) }),
     ...(kind === undefined ? {} : { kind }),
   })

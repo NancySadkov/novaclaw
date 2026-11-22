@@ -71,7 +71,6 @@ const createFullyConfigured = (session: SessionV2.Interface, parentID?: SessionS
       controlBinding: ":99",
       type: "goal-oriented",
       priority: 7,
-      permissionMode: "plan",
       strict: { enabled: true, attempts: 3 },
       introspection: true,
       quality: true,
@@ -80,7 +79,6 @@ const createFullyConfigured = (session: SessionV2.Interface, parentID?: SessionS
     yield* session.switchResponder({ sessionID: created.id, responder: "operator" })
     yield* session.switchFeature({ sessionID: created.id, feature: "thinkingBudget", enabled: true })
     yield* session.switchFeature({ sessionID: created.id, feature: "surgicalEdits", enabled: true })
-    yield* session.switchFeature({ sessionID: created.id, feature: "askBeforeChanges", enabled: true })
     yield* session.switchFeature({ sessionID: created.id, feature: "safeMode", enabled: true })
     yield* session.switchFeature({ sessionID: created.id, feature: "contextBudget", enabled: true })
     yield* session.switchFeature({ sessionID: created.id, feature: "contextBudget", enabled: false })
@@ -98,14 +96,11 @@ describe("SESSION_CONFIG_FIELDS — the descriptor is honest about what a row ca
         type: "goal-oriented",
         priority: 1,
         responder: "operator",
-        permissionMode: "plan",
-        permissionRules: [{ action: "bash", resource: "*", effect: "deny" }],
         introspection: true,
         quality: true,
         affective: true,
         thinkingBudget: true,
         surgicalEdits: true,
-        askBeforeChanges: true,
         safeMode: true,
         contextBudget: true,
         memory: true,
@@ -151,24 +146,14 @@ describe("SESSION_CONFIG_FIELDS — the descriptor is honest about what a row ca
 })
 
 describe("forkOverrides — the pure fold", () => {
-  const parent: SessionConfig = { permissionMode: "plan", type: "goal-oriented" }
-  const child: SessionConfig = { permissionMode: "yolo", agent: "build" }
+  const parent: SessionConfig = { type: "goal-oriented" }
+  const child: SessionConfig = { agent: "build" }
 
   it.effect("materialises what the CHAIN declared, not what the row declared", () =>
     Effect.sync(() => {
       const overrides = forkOverrides([parent, child])
       expectField("type", overrides.type, "goal-oriented")
       expectField("agent", overrides.agent, "build")
-    }),
-  )
-
-  it.effect("the raw row would be strictly less restricted (why ruling 8 forbids it)", () =>
-    Effect.sync(() => {
-      const overrides = forkOverrides([parent, child])
-      const rawRow = child
-      expectField("chain-resolved permissionMode", overrides.permissionMode, "plan")
-      expectField("raw-row permissionMode", rawRow.permissionMode, "yolo")
-      expect(overrides).not.toEqual(rawRow)
     }),
   )
 
@@ -179,7 +164,6 @@ describe("forkOverrides — the pure fold", () => {
       const only = forkOverrides([{ agent: "build" }])
       expect(Object.keys(only)).toEqual(["agent"])
       expectField("type not materialised", only.type, undefined)
-      expectField("permissionMode not materialised", only.permissionMode, undefined)
     }),
   )
 })
@@ -225,31 +209,24 @@ describe("SessionV2.fork — the fork carries the source's resolved config", () 
     }),
   )
 
-  it.effect("never returns less restricted than its source (narrowing survives the fork)", () =>
+  it.effect("carries the chain's type and switches into the fork", () =>
     Effect.gen(function* () {
       const session = yield* SessionV2.Service
       const parent = yield* session.create({
         location,
         agent: rootAgent,
-        permissionMode: "plan",
         type: "goal-oriented",
       })
-      yield* session.switchFeature({ sessionID: parent.id, feature: "askBeforeChanges", enabled: true })
       yield* session.switchFeature({ sessionID: parent.id, feature: "surgicalEdits", enabled: true })
       yield* session.switchFeature({ sessionID: parent.id, feature: "safeMode", enabled: true })
-      const child = yield* session.create({ location, agent: rootAgent, parentID: parent.id, permissionMode: "yolo" })
-      const childRow = yield* session.get(child.id)
-      expectField("the child's RAW row asks for", childRow.permissionMode, "yolo")
+      const child = yield* session.create({ location, agent: rootAgent, parentID: parent.id })
 
       const forked = yield* session.fork({ sessionID: child.id })
       const stored = yield* session.get(forked.id)
 
-      expectField("fork row permissionMode", stored.permissionMode, "plan")
       expectField("fork row type (attendance)", stored.type, "goal-oriented")
-      expectField("fork row askBeforeChanges", stored.askBeforeChanges, true)
       expectField("fork row surgicalEdits", stored.surgicalEdits, true)
       expectField("fork row safeMode", stored.safeMode, true)
-      expectField("fork resolves to", (yield* resolveFor(forked.id)).permissionMode, "plan")
     }),
   )
 

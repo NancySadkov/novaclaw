@@ -14,7 +14,7 @@ import {
   isQuotaExceededFailure,
   isReasoningEffortUnsupported,
   promptTokensFrom,
-  reasoningEffortFloorFrom,
+  acceptedReasoningEffortsFrom,
 } from "./provider-error"
 
 
@@ -65,10 +65,24 @@ describe("reasoning-effort refusals", () => {
   const MEASURED =
     'Provider request failed with HTTP 400: {"model":"muse-spark-1.3-contributor","error":{"param":"reasoning.effort","type":"invalid_request_error","message":"Upstream request failed: [invalid_request_error] reasoning_effort \'none\' is not supported for model \'muse-spark-1.3-contributor\'. Supported values: [minimal, low, medium, high, xhigh, max]"}}'
 
-  test("reads the floor out of the message we actually measured", () => {
+  test("reads the accepted set out of the message we actually measured", () => {
     expect(isReasoningEffortUnsupported(MEASURED)).toBe(true)
-    expect(reasoningEffortFloorFrom(MEASURED)).toBe("minimal")
+    expect(acceptedReasoningEffortsFrom(MEASURED, "none")).toEqual(["minimal", "low", "medium", "high", "xhigh", "max"])
     expect(classify(MEASURED)).toBe("reasoning-effort")
+  })
+
+  test("🔴 a chat template that accepts a set with a HOLE in it: high is refused, xhigh and medium are not", () => {
+    const TEMPLATE =
+      'Provider request failed with HTTP 400: {"error":{"message":"Unexpected reasoning effort high. Supported types are xhigh (default), medium, and low.","type":"BadRequestError","param":null,"code":400}}'
+    expect(isReasoningEffortUnsupported(TEMPLATE)).toBe(true)
+    expect(classify(TEMPLATE)).toBe("reasoning-effort")
+    expect(acceptedReasoningEffortsFrom(TEMPLATE, "high")).toEqual(["none", "low", "medium", "xhigh"])
+  })
+
+  test("the list speaks for effort levels only, so the off switch stays accepted unless it was the value refused", () => {
+    const listed = "reasoning_effort 'minimal' is not supported. Supported values: [low, medium]"
+    expect(acceptedReasoningEffortsFrom(listed, "minimal")).toEqual(["none", "low", "medium"])
+    expect(acceptedReasoningEffortsFrom(listed, "none")).toEqual(["low", "medium"])
   })
 
   test("🔴 the MANDATORY shape: no param named, no refusal verb — and it reached the operator", () => {
@@ -76,7 +90,7 @@ describe("reasoning-effort refusals", () => {
       'Provider request failed with HTTP 400: {"error":{"type":"server_error","message":"Upstream request failed: [400] Reasoning is mandatory for this endpoint and cannot be disabled."}}'
     expect(isReasoningEffortUnsupported(MANDATORY)).toBe(true)
     expect(classify(MANDATORY)).toBe("reasoning-effort")
-    expect(reasoningEffortFloorFrom(MANDATORY)).toBe("minimal")
+    expect(acceptedReasoningEffortsFrom(MANDATORY, "none")).toEqual(["minimal", "low", "medium", "high", "xhigh", "max"])
   })
 
   test("⚠️ the subject is required: something ELSE being required is not this", () => {
@@ -87,22 +101,35 @@ describe("reasoning-effort refusals", () => {
 
   test("reads the other phrasings, because the endpoint is not ours to standardise", () => {
     expect(
-      reasoningEffortFloorFrom(
+      acceptedReasoningEffortsFrom(
         "param reasoning.effort: Unsupported value: 'none' is not supported. Supported values are: 'low', 'medium', 'high'.",
+        "none",
       ),
-    ).toBe("low")
-    expect(reasoningEffortFloorFrom("reasoning_effort: 'none' is not supported here")).toBe("minimal")
+    ).toEqual(["low", "medium", "high"])
+    expect(acceptedReasoningEffortsFrom("Invalid reasoning_effort 'max'. Allowed values: low, high", "max")).toEqual([
+      "none",
+      "low",
+      "high",
+    ])
+    expect(acceptedReasoningEffortsFrom("reasoning_effort: 'none' is not supported here", "none")).toEqual([
+      "minimal",
+      "low",
+      "medium",
+      "high",
+      "xhigh",
+      "max",
+    ])
   })
 
-  test("a refusal is not a floor when nothing names the parameter", () => {
+  test("a refusal is not an accepted set when nothing names the parameter", () => {
     expect(isReasoningEffortUnsupported("502 Bad Gateway")).toBe(false)
-    expect(reasoningEffortFloorFrom("502 Bad Gateway")).toBeUndefined()
+    expect(acceptedReasoningEffortsFrom("502 Bad Gateway")).toBeUndefined()
     expect(classify("502 Bad Gateway")).toBeUndefined()
   })
 
   test("naming the parameter without refusing it is not a refusal", () => {
     expect(isReasoningEffortUnsupported("reasoning_effort was accepted")).toBe(false)
-    expect(reasoningEffortFloorFrom("reasoning_effort was accepted")).toBeUndefined()
+    expect(acceptedReasoningEffortsFrom("reasoning_effort was accepted")).toBeUndefined()
   })
 })
 

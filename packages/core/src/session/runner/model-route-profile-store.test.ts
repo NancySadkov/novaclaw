@@ -5,7 +5,7 @@ import {
   SETTINGS_KEY,
   Service,
   decodeAll,
-  firstEventCeilingMs,
+  prefillBoundMs,
   key,
   layer,
   resolveProfile,
@@ -329,36 +329,33 @@ describe("profile precedence", () => {
   })
 })
 
-describe("firstEventCeilingMs", () => {
-  test("a measured route closes a dead request in tens of seconds, not minutes", () => {
-    expect(firstEventCeilingMs([1_200, 1_500, 2_100, 3_900, 900, 1_500, 2_800, 1_100, 1_400, 3_900], 180_000)).toBe(
-      23_400,
-    )
+describe("prefillBoundMs", () => {
+  test("🔴 warm first events never shrink the bound: a cold prefill of the same route must fit", () => {
+    const warm = [1_200, 1_500, 2_100, 3_900, 900, 1_500, 2_800, 1_100, 1_400, 3_900]
+    expect(prefillBoundMs(warm, 180_000)).toBe(180_000)
+    expect(prefillBoundMs([50, 60, 70], 180_000)).toBe(180_000)
+    const coldPrefillAfterRestartMs = 30_046
+    expect(prefillBoundMs(warm, 180_000)).toBeGreaterThan(coldPrefillAfterRestartMs)
   })
 
-  test("an unmeasured route keeps the configured ceiling untouched", () => {
-    expect(firstEventCeilingMs([], 180_000)).toBe(180_000)
+  test("an unmeasured route keeps the configured bound untouched", () => {
+    expect(prefillBoundMs([], 180_000)).toBe(180_000)
   })
 
   test("a route whose honest first event takes minutes raises its own bound", () => {
-    expect(firstEventCeilingMs([120_000, 150_000, 90_000], 600_000)).toBe(600_000)
-  })
-
-  test("never tighter than 15s, however fast the route has been", () => {
-    expect(firstEventCeilingMs([50, 60, 70], 180_000)).toBe(15_000)
+    expect(prefillBoundMs([120_000, 150_000, 90_000], 600_000)).toBe(600_000)
+    expect(prefillBoundMs([120_000, 150_000, 90_000], 180_000)).toBe(450_000)
   })
 
   test("🔴 never BELOW what the route is already known to do — the local box it switched off", () => {
     const spark = [13068, 151565, 115360, 151966, 74834, 10656, 13060, 177226]
-    const bound = firstEventCeilingMs(spark, 180_000)
+    const bound = prefillBoundMs(spark, 180_000)
     expect(bound).toBe(177226 * 3)
     expect(bound).toBeGreaterThan(177_226)
-    expect(firstEventCeilingMs([120_000, 150_000, 90_000], 600_000)).toBe(600_000)
-    expect(firstEventCeilingMs([900, 1_100, 1_500], 180_000)).toBe(15_000)
   })
 
   test("the slow-first-event threshold is derived from the bound and never outruns it", () => {
-    expect(slowFirstEventThresholdMs(firstEventCeilingMs([900, 1_100, 1_400, 1_500, 2_800], 180_000))).toBe(15_000)
+    expect(slowFirstEventThresholdMs(prefillBoundMs([900, 1_100, 1_400, 1_500, 2_800], 180_000))).toBe(60_000)
     expect(slowFirstEventThresholdMs(180_000)).toBe(60_000)
     expect(slowFirstEventThresholdMs(900_000)).toBe(300_000)
     for (const ceiling of [15_000, 20_000, 131_000, 505_000, 900_000])

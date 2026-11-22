@@ -19,6 +19,8 @@ export const STEP_REASONING_ID = "builtin-step-reasoning"
 export const STEP_TOOL_ID = "builtin-step-tool"
 export const STEP_ANSWER_ID = "builtin-step-answer"
 export const MARKDOWN_BUDGET_ID = "builtin-markdown-budget"
+export const SCRATCH_CLEANUP_ID = "builtin-scratch-cleanup"
+export const WORKING_FOLDER_ID = "builtin-working-folder"
 
 export const defaults = (): ReadonlyArray<ConfigNudge.Info> => [
   {
@@ -151,6 +153,27 @@ export const defaults = (): ReadonlyArray<ConfigNudge.Info> => [
       "1. Clean up all files in ./tmp, older than 3 days.\n" +
       "2. Move files from ./attic to ./tmp\n" +
       "3. Review project files, then move the obsolete/temporary/unrelated-to-project files to ./attic.",
+  },
+  {
+    id: WORKING_FOLDER_ID,
+    name: "Working folder reminder",
+    enabled: true,
+    default: true,
+    hook: { type: "working-folder" },
+    spammable: true,
+    text: "<WORKING_FOLDER>\nKeep project writes inside the working folder unless the user explicitly approves a different location.",
+  },
+  {
+    id: SCRATCH_CLEANUP_ID,
+    name: "Scratch cleanup warning",
+    enabled: true,
+    default: true,
+    hook: { type: "scratch-cleanup" },
+    text:
+      "Files in your scratch folder that stayed unchanged for a while are now listed in its trash-list.txt. " +
+      "They will be deleted at the next cleanup if they are still unchanged. Move anything you want to keep " +
+      "for good into the saved folder inside your scratch folder (./saved): it is never cleaned up. You do " +
+      "not need to delete anything yourself.",
   },
   {
     id: STEP_REASONING_ID,

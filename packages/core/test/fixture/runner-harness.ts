@@ -12,7 +12,6 @@ import { LayerNodePlatform } from "@novaclaw/core/effect/app-node-platform"
 import { LayerNode } from "@novaclaw/core/effect/layer-node"
 import { EventV2 } from "@novaclaw/core/event"
 import { EventTable } from "@novaclaw/core/event/sql"
-import { PermissionV2 } from "@novaclaw/core/permission"
 import { AgentConfigStore } from "@novaclaw/core/agent-config-store"
 import { AbsolutePath, RelativePath } from "@novaclaw/core/schema"
 import { SessionV2 } from "@novaclaw/core/session"
@@ -23,6 +22,7 @@ import { SessionExecution } from "@novaclaw/core/session/execution"
 import { SessionRunCoordinator } from "@novaclaw/core/session/run-coordinator"
 import { SessionRunner } from "@novaclaw/core/session/runner"
 import * as SessionRunnerLLM from "@novaclaw/core/session/runner/llm"
+import { FinishAudit } from "@novaclaw/core/session/runner/finish-audit"
 import { SessionMaintenance } from "@novaclaw/core/session/runner/maintenance"
 import { SessionRunnerModel } from "@novaclaw/core/session/runner/model"
 import { ProviderRecovery } from "@novaclaw/core/session/runner/provider-recovery"
@@ -78,7 +78,9 @@ const OUT_OF_BAND: ReadonlyArray<{ readonly channel: "maintenance" | "utility"; 
 
 const COMPACTION_SUMMARY_MARKER = "anchored summary"
 
-const FINISH_AUDIT_MARKER = "Before this session ends,"
+const FINISH_AUDIT_MARKER = FinishAudit.REVIEW_MARKER
+
+const NUDGE_JUDGE_MARKERS = ["Given the above, answer exactly", "Given the above, generate a prompt"]
 
 export const SYSTEM_CONTEXT_REMOVED_MESSAGE = "System context source removed: test/harness-context"
 
@@ -178,7 +180,14 @@ export function makeRunnerHarness(script: RunnerScript = {}) {
             (content) => content.type === "text" && (content.text ?? "").startsWith(FINISH_AUDIT_MARKER),
           ),
         )
-        if (isFinishAudit) {
+        const lastText = (
+          (request.messages?.findLast((message) => message.role === "user")?.content as
+            | ReadonlyArray<{ type: string; text?: string }>
+            | undefined) ?? []
+        )
+          .map((content) => (content.type === "text" ? (content.text ?? "") : ""))
+          .join("")
+        if (isFinishAudit || NUDGE_JUDGE_MARKERS.some((marker) => lastText.startsWith(marker))) {
           utilityRequests.push(request)
           return Stream.fromIterable(utilityTurns.shift() ?? [])
         }
@@ -412,14 +421,6 @@ export function makeRunnerHarness(script: RunnerScript = {}) {
           }),
         )
 
-  const permission = Layer.succeed(
-    PermissionV2.Service,
-    PermissionV2.Service.of({
-      assert: () => Effect.die("unused"),
-      ask: () => Effect.die("unused"),
-    }),
-  )
-
   const config = Layer.succeed(
     Config.Service,
     Config.Service.of({
@@ -443,7 +444,6 @@ export function makeRunnerHarness(script: RunnerScript = {}) {
     [SystemContextRegistry.node, systemContext],
     [Location.node, Location.boundNode({ directory })],
     [ReferenceGuidance.node, referenceGuidance],
-    [PermissionV2.node, permission],
     [Config.node, config],
     ...(script.dataRoot === undefined ? [] : ([[Global.node, Global.layerWith({ data: script.dataRoot })]] as const)),
   ])
@@ -504,7 +504,6 @@ export function makeRunnerHarness(script: RunnerScript = {}) {
     ]),
     [
       [LayerNodePlatform.llmClient, clientLayer],
-      [PermissionV2.node, permission],
       [SessionRunnerModel.node, models],
       [SystemContextRegistry.node, systemContext],
       [Location.node, Location.boundNode({ directory })],

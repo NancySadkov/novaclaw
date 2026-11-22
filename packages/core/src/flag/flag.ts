@@ -72,9 +72,6 @@ export const Flag = {
   get NOVACLAW_PURE() {
     return truthy("NOVACLAW_PURE")
   },
-  get NOVACLAW_PERMISSION() {
-    return env("NOVACLAW_PERMISSION")
-  },
   get NOVACLAW_CLIENT() {
     return env("NOVACLAW_CLIENT") ?? "cli"
   },

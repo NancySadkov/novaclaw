@@ -3,19 +3,9 @@ import { makeEventListener } from "@solid-primitives/event-listener"
 import type { SessionPresenceSnapshot } from "@novaclaw/sdk/v2/client"
 import { HEARTBEAT_SECONDS } from "./session-presence"
 
-const VIEWER_STORAGE_KEY = "novaclaw.presence.viewer"
+const VIEWER = `vw_${typeof crypto === "object" && "randomUUID" in crypto ? crypto.randomUUID() : Math.random().toString(36).slice(2)}`
 
-export const viewerID = () => {
-  try {
-    const existing = sessionStorage.getItem(VIEWER_STORAGE_KEY)
-    if (existing) return existing
-    const created = `vw_${crypto.randomUUID()}`
-    sessionStorage.setItem(VIEWER_STORAGE_KEY, created)
-    return created
-  } catch {
-    return `vw_${Math.random().toString(36).slice(2)}`
-  }
-}
+export const viewerID = () => VIEWER
 
 export interface PresenceReport {
   sessionID: string

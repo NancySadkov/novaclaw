@@ -3,15 +3,14 @@ import { renameSync, writeFileSync } from "node:fs"
 import { join, resolve } from "node:path"
 import { clearService, readService, serveControl, watchdogStatePath } from "./desktop-service"
 import { createDesktopDiagnostics } from "./diagnostics"
-import { prepareInstanceHome } from "./instance-home"
 import { createLocalInstance } from "./local-instance"
 import { write as writeLog } from "./logging"
 import { prepareLocalEnvironment, prepareProcessEnvironment } from "./process-environment"
 import { spawnLocalServer, superviseLocalServer } from "./server"
 import type { DesktopLaunchOptions } from "./desktop-cli"
+import type { InstanceHome } from "./instance-home"
 
-export async function runHeadlessServer(options: DesktopLaunchOptions) {
-  const home = prepareInstanceHome("server", true)
+export async function runHeadlessServer(options: DesktopLaunchOptions, home: InstanceHome) {
   const service = options.desktopService ? readService(home.instanceRoot) : undefined
   if (!service) throw new Error("Desktop service credentials are missing")
   const { logger } = createDesktopDiagnostics()

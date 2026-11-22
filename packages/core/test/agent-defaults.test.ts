@@ -35,7 +35,6 @@ describe("who declared what", () => {
   test("every field the fold CHANGES is one declaredBy reports", () => {
     const colleague = agent({
       model: "spark-holo/holo3.1",
-      permissionMode: "plan",
       shortChat: true,
       strict: { enabled: true },
       reasoningBudget: 0,
@@ -69,17 +68,14 @@ describe("who declared what", () => {
 
 describe("a colleague's standing choices", () => {
   test("declared fields become the baseline its chats start from", () => {
-    const folded = AgentDefaults.fold(
-      EFFECTIVE_CONFIG_DEFAULTS,
-      agent({ permissionMode: "plan", strict: { enabled: true } }),
-    )
-    expect(folded.permissionMode).toBe("plan")
+    const folded = AgentDefaults.fold(EFFECTIVE_CONFIG_DEFAULTS, agent({ affective: true, strict: { enabled: true } }))
+    expect(folded.affective).toBe(true)
     expect(folded.strict).toEqual({ enabled: true })
   })
 
   test("an undeclared field leaves the base alone — absent means INHERIT", () => {
     const folded = AgentDefaults.fold(EFFECTIVE_CONFIG_DEFAULTS, agent({ strict: { enabled: true } }))
-    expect(folded.permissionMode).toBe(EFFECTIVE_CONFIG_DEFAULTS.permissionMode)
+    expect(folded.shortChat).toBe(EFFECTIVE_CONFIG_DEFAULTS.shortChat)
   })
 
   test("no colleague at all is the shipped baseline, not an empty object", () => {
@@ -93,18 +89,16 @@ describe("a colleague's standing choices", () => {
       "contextBudget",
       "maxToolTimeoutMs",
       "noSubstitute",
-      "permissionMode",
       "quality",
       "reasoningBudget",
       "schedulerSliceMinutes",
-      "shortChat",
       "strict",
       "surgicalEdits",
       "tools",
     ])
     const folded = AgentDefaults.fold(
       EFFECTIVE_CONFIG_DEFAULTS,
-      agent({ thinkingBudget: false, permissionMode: "plan" }),
+      agent({ thinkingBudget: false }),
     )
     expect(folded.thinkingBudget).toBe(EFFECTIVE_CONFIG_DEFAULTS.thinkingBudget)
   })

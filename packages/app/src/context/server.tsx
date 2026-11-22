@@ -201,6 +201,20 @@ export namespace ServerConnection {
   export const local = (conn?: Any) => !!conn && (builtin(conn) || (conn.type === "http" && isLocalHost(conn.http.url)))
 }
 
+export interface InstanceShortcut {
+  readonly key: string
+  readonly label: string
+}
+
+export const MAX_SHORTCUT_LABEL = 40
+
+export const cleanShortcutLabel = (label: string) =>
+  label
+    .replace(/[\u0000-\u001f\u007f]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, MAX_SHORTCUT_LABEL)
+
 export function nextServerAfterRemoval(
   servers: ServerConnection.Any[],
   removed: ServerConnection.Key,
@@ -233,6 +247,8 @@ export const {
         auth: {} as Record<string, StoredAuthOverride>,
         projects: {} as Record<string, StoredProject[]>,
         lastProject: {} as Record<string, string>,
+        recent: {} as Record<string, number>,
+        shortcuts: [] as InstanceShortcut[],
       }),
     )
 
@@ -247,8 +263,34 @@ export const {
     })
 
     function setActive(input: ServerConnection.Key) {
+      if (input !== props.defaultServer) setStore("recent", input, Date.now())
       if (state.active !== input) setState("active", input)
     }
+
+    function disconnect() {
+      setActive(props.defaultServer)
+    }
+
+    function pin(key: ServerConnection.Key, label: string) {
+      const name = cleanShortcutLabel(label) || key
+      const at = store.shortcuts.findIndex((entry) => entry.key === key)
+      if (at === -1) setStore("shortcuts", store.shortcuts.length, { key, label: name })
+      else setStore("shortcuts", at, { key, label: name })
+    }
+
+    function unpin(key: ServerConnection.Key) {
+      setStore(
+        "shortcuts",
+        store.shortcuts.filter((entry) => entry.key !== key),
+      )
+    }
+
+    const recent = createMemo(() =>
+      Object.entries(store.recent)
+        .filter(([key]) => allServers().some((conn) => ServerConnection.key(conn) === key))
+        .sort((a, b) => b[1] - a[1])
+        .map(([key, at]) => ({ key: ServerConnection.Key.make(key), at })),
+    )
 
     function add(input: ServerConnection.Http) {
       const url_ = normalizeServerUrl(input.http.url)
@@ -261,7 +303,7 @@ export const {
         } else {
           setStore("list", store.list.length, conn)
         }
-        setState("active", ServerConnection.key(conn))
+        setActive(ServerConnection.key(conn))
         return conn
       })
     }
@@ -276,6 +318,15 @@ export const {
           delete remaining[key]
           return remaining
         })
+        setStore("recent", (entries) => {
+          const remaining = { ...entries }
+          delete remaining[key]
+          return remaining
+        })
+        setStore(
+          "shortcuts",
+          store.shortcuts.filter((entry) => entry.key !== key),
+        )
         if (state.active === key) setState("active", next)
       })
     }
@@ -333,7 +384,20 @@ export const {
       get current() {
         return current()
       },
+      get home() {
+        return props.defaultServer
+      },
+      get recent() {
+        return recent()
+      },
+      get shortcuts(): ReadonlyArray<InstanceShortcut> {
+        return store.shortcuts
+      },
+      isHome: () => state.active === props.defaultServer,
       setActive,
+      disconnect,
+      pin,
+      unpin,
       add,
       remove,
       setIncomingToken,

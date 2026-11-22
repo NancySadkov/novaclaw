@@ -46,14 +46,12 @@ test("🔴 facts saved by one drain's worker are loaded by the next drain's work
       opened: ["icon_001.svg", "icon_002.svg"],
       attempted: ["icon_001.svg", "icon_002.svg", "icon_003.svg"],
       barren: { barren: 1, lastOpened: 2 },
-      compactionRetryAt: 123_456,
     }),
   )
   const seen = await Effect.runPromise(second.load(lease.sessionID))
   expect(seen.request).toEqual({ asked: true, limit: 400, named: ["icons"] })
   expect(seen.opened).toEqual(["icon_001.svg", "icon_002.svg"])
   expect(seen.barren).toEqual({ barren: 1, lastOpened: 2 })
-  expect(seen.compactionRetryAt).toBe(123_456)
   expect(requests).toEqual(["save", "load"])
 })
 

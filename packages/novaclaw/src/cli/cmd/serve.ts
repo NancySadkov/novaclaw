@@ -3,6 +3,8 @@ import { CliError } from "../effect-cmd"
 import { resolveNetworkOptionsNoConfig } from "../network"
 import type { NetworkOptions } from "../network-options"
 import { StartupFaultServer } from "@novaclaw/core/startup-fault-server"
+import { StartingResponder } from "@novaclaw/core/starting-responder"
+import { StartupProgress } from "@novaclaw/core/startup-progress"
 import type { StartupFault } from "@novaclaw/schema/startup-fault"
 
 import { withServerOptions, applyCredentialOptions, warnOnIgnoredEnv } from "../credential-options"
@@ -20,6 +22,7 @@ import { FAST_CRASH_GIVEUP, FAST_CRASH_MS, SLOW_CRASH_GIVEUP, initialSuperviseSt
 import { ExitIntent } from "../exit-intent"
 import { Global } from "@novaclaw/core/global"
 import { ServeOutput } from "../serve-output"
+import { SessionWorkerCommand } from "../../session-worker/command"
 import path from "node:path"
 
 export const serverLogFile = () => path.join(Global.Path.log, "server.log")
@@ -184,6 +187,12 @@ function publishAddress(
   return port > 0 ? { hostname: resolved.hostname, port } : undefined
 }
 
+const startingAddress = (args: NetworkOptions): { hostname: string; port: number } => {
+  const resolved = resolveNetworkOptionsNoConfig(args)
+  const explicit = process.argv.some((arg) => arg === "--port" || arg.startsWith("--port="))
+  return { hostname: resolved.hostname, port: explicit ? resolved.port : 0 }
+}
+
 async function publishStartupFault(
   args: NetworkOptions,
   fault: StartupFault.Fault | undefined,
@@ -213,6 +222,16 @@ export const ServeCommand = cmd({
         type: "boolean",
         default: true,
         describe: "restart the server automatically if it crashes (--no-supervise runs it bare)",
+      })
+      .option("worker-runtime", {
+        type: "string",
+        describe:
+          "run session workers under this Node-compatible executable (the desktop passes its own Electron " +
+          "binary, run as Node); requires --worker-entry",
+      })
+      .option("worker-entry", {
+        type: "string",
+        describe: "the Node session worker script that --worker-runtime runs",
       })
       .option("max-uptime", {
         type: "string",
@@ -253,7 +272,22 @@ export const ServeCommand = cmd({
       await output.flush()
       return
     }
-    const { run } = await import("./serve-runtime")
-    await run(args)
+    const workerRuntime = (args as { workerRuntime?: string }).workerRuntime
+    const workerEntry = (args as { workerEntry?: string }).workerEntry
+    if ((workerRuntime === undefined) !== (workerEntry === undefined))
+      throw new CliError({ message: "--worker-runtime and --worker-entry must be given together", exitCode: 1 })
+    if (workerRuntime !== undefined && workerEntry !== undefined)
+      SessionWorkerCommand.useNodeWorker({ runtime: workerRuntime, entry: workerEntry })
+    const starting = await StartingResponder.start({
+      ...startingAddress(args),
+      onNote: (message) => console.error(`[startup] ${message}`),
+    })
+    StartupProgress.beat("loading the server")
+    const { run } = await import("./serve-runtime").catch(async (error: unknown) => {
+      await starting.release()
+      throw error
+    })
+    StartupProgress.beat("opening the database")
+    await run(args, starting).finally(() => starting.release())
   },
 })

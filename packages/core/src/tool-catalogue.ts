@@ -26,6 +26,7 @@ export interface ManifestLine {
 const CORE_CATEGORIES: Readonly<Record<string, string>> = {
   apply_patch: "files",
   bash: "shell",
+  browser: "web",
   configure: "configuration",
   define_tool: "knowledge",
   docs: "knowledge",

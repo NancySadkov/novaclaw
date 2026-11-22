@@ -20,7 +20,7 @@ export function TeamChatPage() {
     navigate(target?.startsWith("/") && !target.startsWith("//") ? target : "/tasks")
   }
   return (
-    <AppPage class="flex flex-col overflow-hidden">
+    <AppPage class="flex flex-col overflow-clip">
       <Show when={`${server.key}\n${params.agentID}`} keyed>
         {(_identity) => <TeamChatScreen agentID={params.agentID} roster={roster()} onBack={back} />}
       </Show>

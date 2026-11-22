@@ -58,6 +58,11 @@ import { createPromptSubmit, type FollowupDraft } from "./prompt-input/submit"
 import { composerMounts } from "./prompt-input/mount-registry"
 import { createPromptInputTransientState } from "./prompt-input/transient-state"
 import { showToast } from "@/utils/toast"
+import { ComposerVoiceInput } from "./composer/voice-input"
+import { useServer } from "@/context/server"
+import { useGlobal } from "@/context/global"
+import { ComposerEmojiPicker, ComposerTouchPalette, TouchBubbles, createTouchBubbles } from "./composer/visceral-controls"
+import { instanceFetch } from "@/utils/instance-fetch"
 import { useServerSDK } from "@/context/server-sdk"
 import { reconnectingPromptAttempt } from "./prompt-input/connection-state"
 import { PromptConnectionBoundary } from "./prompt-input/connection-notice"
@@ -95,7 +100,6 @@ export type PromptInputControls = {
     id?: string
     reviewPanel: {
       opened: () => boolean
-      open: () => void
       openChanges: () => void
       openFile: (path: string) => void
     }
@@ -123,6 +127,8 @@ export interface PromptInputProps {
 export const PromptInput: Component<PromptInputProps> = (props) => {
   const sdk = useSDK()
   const serverSDK = useServerSDK()
+  const touchServer = useServer()
+  const touchGlobal = useGlobal()
 
   const sync = useSync()
   const files = useFile()
@@ -629,8 +635,50 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
     images: imageAttachments(),
     removeImage: removeAttachment,
   }))
+  const touchOfficer = createMemo(() => {
+    const session = info()
+    const current = touchServer.current
+    if (!session?.agent || !current) return undefined
+    const officer = touchGlobal.ensureServerCtx(current).agents.list().find((agent) => agent.id === session.agent)
+    const config = officer?.config as Record<string, unknown> | undefined
+    return config?.["touchDelivery"] === true && config["visceralMode"] === true ? officer : undefined
+  })
+  const touchBubbles = createTouchBubbles()
+  onMount(() => {
+    const unsubscribe = serverSDK().event.listen((event) => {
+      if ((event.details.type as string) !== "session.visceral.touched") return
+      const touched = event.details.properties as { sessionID?: string; touch?: string; intensity?: number }
+      if (touched.sessionID !== props.controls.session.id || touchOfficer() === undefined) return
+      touchBubbles.show(String(touched.touch ?? ""), Number(touched.intensity ?? 0.5))
+    })
+    onCleanup(unsubscribe)
+  })
+  const sendTouch = (touch: { readonly id: string }, intensity: number) => {
+    const sessionID = props.controls.session.id
+    const http = serverSDK().server.http
+    if (!sessionID || !http) return
+    void instanceFetch<{ felt: boolean }>(http, {
+      route: `api/session/${encodeURIComponent(sessionID)}/touch`,
+      method: "POST",
+      directory: sdk().directory,
+      directoryVia: "header",
+      timeoutMs: 15_000,
+      body: { touch: touch.id, intensity },
+    })
+      .then((answer) => {
+        if (!answer?.felt) showToast({ variant: "error", title: language.t("prompt.touch.notFelt") })
+      })
+      .catch((error: unknown) =>
+        showToast({
+          variant: "error",
+          title: language.t("prompt.touch.failed"),
+          description: error instanceof Error ? error.message : String(error),
+        }),
+      )
+  }
   return (
     <div class="relative size-full flex flex-col gap-0">
+      <TouchBubbles bubbles={touchBubbles.bubbles()} name={touchOfficer()?.name} />
       <PromptConnectionBoundary
         attempt={reconnectingAttempt()}
         text={(attempt) => language.t("app.connection.promptReconnecting", { attempt })}
@@ -780,6 +828,21 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
                   aria-label={language.t("prompt.action.attachFile")}
                 />
               </TooltipV2>
+              <ComposerEmojiPicker
+                style={buttons()}
+                disabled={store.mode !== "normal"}
+                onPick={(emoji) => addPart({ type: "text", content: emoji, start: 0, end: 0 })}
+              />
+              <Show when={touchOfficer()}>
+                {(officer) => <ComposerTouchPalette style={buttons()} name={officer().name} onTouch={sendTouch} />}
+              </Show>
+              <ComposerVoiceInput
+                style={buttons()}
+                disabled={store.mode !== "normal"}
+                onText={(text) => {
+                  addPart({ type: "text", content: `${text} `, start: 0, end: 0 })
+                }}
+              />
               {props.toolbar}
               <ComposerControlsRow
                 state={{

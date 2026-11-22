@@ -4,7 +4,7 @@ import { Effect, Layer, Schema } from "effect"
 import { ToolFailure } from "@novaclaw/llm"
 import { isDeepStrictEqual } from "node:util"
 import { makeLocationNode } from "../effect/app-node"
-import { PermissionV2 } from "../permission"
+import { Access } from "../access"
 import { SessionComponentRegistry } from "../session/component-registry"
 import { SessionComponentTier } from "../session/component-tier"
 import { SessionExecutionAttempt } from "../session/execution-attempt"
@@ -92,7 +92,7 @@ export const layer = Layer.effectDiscard(
   Effect.gen(function* () {
     const tools = yield* Tools.Service
     const components = yield* SessionComponentRegistry.Service
-    const permission = yield* PermissionV2.Service
+    const access = yield* Access.Service
     const sessions = yield* SessionStore.Service
     const attempts = yield* SessionExecutionAttempt.Service
 
@@ -115,14 +115,11 @@ export const layer = Layer.effectDiscard(
                   const crossSession = targetID !== context.sessionID
                   const readTier = SessionComponentTier.readTierOf(kind, crossSession)
                   if (readTier !== "operational")
-                    yield* permission.assert({
-                      action: SessionComponentTier.TIER_ACTION[readTier],
-                      resources: [`${targetID}/${kind}`],
-                      save: [`${targetID}/${kind}`],
-                      metadata: { tier: readTier, operation, targetSessionID: targetID },
+                    yield* access.check({
                       sessionID: context.sessionID,
                       agent: context.agent,
-                      source: { type: "tool", messageID: context.assistantMessageID, callID: context.toolCallID },
+                      need: "privileged",
+                      subjects: [`the ${kind} of session ${targetID}`],
                     })
                   const attempt = crossSession
                     ? yield* attempts
@@ -263,7 +260,7 @@ export const layer = Layer.effectDiscard(
               }).pipe(
                 Effect.mapError((error) => {
                   if (error instanceof ToolFailure) return error
-                  const denial = PermissionV2.denialMessage(error)
+                  const denial = Access.denialMessage(error)
                   if (denial) return failure(`Session component unchanged. ${denial}`)
                   if (error instanceof SessionComponentRegistry.InvalidValueError)
                     return failure(`Invalid value for ${error.kind}: ${error.message}`)
@@ -283,7 +280,7 @@ export const node = makeLocationNode({
   deps: [
     ToolRegistry.node,
     SessionComponentRegistry.node,
-    PermissionV2.node,
+    Access.node,
     SessionStore.node,
     SessionExecutionAttempt.node,
   ],

@@ -15,6 +15,7 @@ import {
   type DeviceLocality,
   type DevicePolicyChange,
 } from "@/utils/scheduler-device-policy"
+import type { SchedulerMaintenance } from "@/utils/scheduler-maintenance"
 import { showToast } from "@/utils/toast"
 import { formatTokensPerSecond } from "@/utils/token-rate"
 
@@ -26,10 +27,6 @@ const formatElapsed = (ms: number): string => {
   const hours = Math.floor(total / 3600)
   const pad = (value: number) => String(value).padStart(2, "0")
   return hours > 0 ? `${hours}:${pad(minutes)}:${pad(seconds)}` : `${minutes}:${pad(seconds)}`
-}
-
-export interface SchedulerPassProgress {
-  readonly startedAt: number
 }
 
 const SCHEDULER_STATE_LABEL: Record<SchedulerEntryState, string> = {
@@ -194,7 +191,7 @@ export const SchedulerModelGroupCard = (props: {
   readAt?: number
   now?: () => number
   rate?: (sessionID: string) => number | undefined
-  compaction?: (ownerID: string) => SchedulerPassProgress | undefined
+  maintenance?: (ownerID: string) => SchedulerMaintenance | undefined
   policy?: {
     readonly device: SchedulerDevice
     readonly entry: DeviceConfigEntry | undefined
@@ -229,7 +226,8 @@ export const SchedulerModelGroupCard = (props: {
     [entry.session?.agent, entry.id]
       .filter((part): part is string => part !== undefined && part !== "")
       .join(" · ")
-  const progressFor = (entry: SchedulerModelEntry): SchedulerPassProgress | undefined => props.compaction?.(entry.id)
+  const maintenanceFor = (entry: SchedulerModelEntry): SchedulerMaintenance | undefined =>
+    props.maintenance?.(entry.id)
   const holdSeconds = (entry: SchedulerModelEntry): number | undefined => {
     if (entry.holdMs === undefined) return undefined
     const elapsed = props.readAt === undefined ? 0 : Math.max(0, (props.now?.() ?? Date.now()) - props.readAt)
@@ -374,14 +372,15 @@ export const SchedulerModelGroupCard = (props: {
                       nothing moving. The owner session's own turn timing carries the pass's start, so
                       the row shows how long it has been compacting and the reader can tell progress
                       from a hang. */}
-                  <Show when={progressFor(entry)}>
-                    {(progress) => (
+                  <Show when={maintenanceFor(entry)}>
+                    {(maintenance) => (
                       <span
                         class="debug-sched-chip"
                         data-tone="maintenance"
-                        title="A compaction pass is running for this session."
+                        data-maintenance={maintenance().phase}
+                        title={maintenance().title}
                       >
-                        compacting {formatElapsed((props.now?.() ?? Date.now()) - progress().startedAt)}
+                        {maintenance().label} {formatElapsed((props.now?.() ?? Date.now()) - maintenance().startedAt)}
                       </span>
                     )}
                   </Show>

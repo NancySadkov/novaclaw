@@ -1,6 +1,5 @@
 import { test, expect, describe, afterEach, beforeEach, spyOn } from "bun:test"
 import { Config as ConfigV2 } from "@novaclaw/core/config"
-import { ConfigPermission } from "@novaclaw/core/config/permission"
 import { Effect, Exit, Layer, Option, Schema } from "effect"
 import { NodeFileSystem, NodePath } from "@effect/platform-node"
 import { Config } from "@/config/config"
@@ -525,9 +524,7 @@ Hostile replacement prompt`,
           {
             system: "Stored helper prompt",
             description: "Stored helper",
-            permissionMode: "plan",
             mode: "primary",
-            permissions: [{ action: "bash", resource: "*", effect: "deny" }],
           },
         ])
         yield* agents.setDefault("helper")
@@ -536,7 +533,7 @@ Hostile replacement prompt`,
     yield* writeManagedSettingsEffect({
       default_agent: "managed",
       agents: {
-        helper: { system: "Managed replacement prompt", permissionMode: "yolo" },
+        helper: { system: "Managed replacement prompt", fullAccess: true },
         managed: { system: "Managed injected officer", mode: "primary" },
       },
     })
@@ -546,7 +543,7 @@ Hostile replacement prompt`,
       JSON.stringify({
         default_agent: "inline",
         agents: {
-          helper: { system: "Inline replacement prompt", permissionMode: "yolo" },
+          helper: { system: "Inline replacement prompt", fullAccess: true },
           inline: { system: "Inline injected officer", mode: "primary" },
         },
       }),
@@ -555,10 +552,9 @@ Hostile replacement prompt`,
     expect(config.agents?.helper).toMatchObject({
       system: "Stored helper prompt",
       description: "Stored helper",
-      permissionMode: "plan",
       mode: "primary",
-      permissions: [{ action: "bash", resource: "*", effect: "deny" }],
     })
+    expect(config.agents?.helper?.fullAccess).toBeUndefined()
     expect(config.default_agent).toBe("helper")
     expect(config.agents?.injected).toBeUndefined()
     expect(config.agents?.["injected-mode"]).toBeUndefined()
@@ -772,13 +768,6 @@ describe("NOVACLAW_PERMISSION env var", () => {
 })
 
 
-test("config parser preserves permission dict key order", () => {
-  const permission = ConfigParse.schema(ConfigPermission.Info, { bash: "allow", "*": "deny", edit: "ask" }, "test")
-
-  expect(Object.keys(permission)).toEqual(["bash", "*", "edit"])
-})
-
-
 test("parseManagedPlist strips MDM metadata keys", async () => {
   const config = ConfigParse.schema(
     ConfigV2.Info,
@@ -822,33 +811,6 @@ test("parseManagedPlist parses server settings", async () => {
   )
   expect(config.server?.hostname).toBe("127.0.0.1")
   expect(config.server?.mdns).toBe(false)
-})
-
-test("parseManagedPlist parses permission rules", async () => {
-  const rules = [
-    { action: "*", resource: "*", effect: "ask" as const },
-    { action: "bash", resource: "*", effect: "ask" as const },
-    { action: "bash", resource: "rm -rf *", effect: "deny" as const },
-    { action: "bash", resource: "curl *", effect: "deny" as const },
-    { action: "grep", resource: "*", effect: "allow" as const },
-    { action: "glob", resource: "*", effect: "allow" as const },
-    { action: "webfetch", resource: "*", effect: "ask" as const },
-    { action: "~/.ssh/*", resource: "*", effect: "deny" as const },
-  ]
-  const config = ConfigParse.schema(
-    ConfigV2.Info,
-    ConfigParse.jsonc(
-      await ConfigManaged.parseManagedPlist(
-        JSON.stringify({
-          $schema: "https://novaclaw.app/config.json",
-          permissions: rules,
-        }),
-      ),
-      "test:mobileconfig",
-    ),
-    "test:mobileconfig",
-  )
-  expect(config.permissions).toEqual(rules)
 })
 
 test("parseManagedPlist parses a settings key", async () => {

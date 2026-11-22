@@ -10,7 +10,6 @@ describe("the premise: a pure Chat session has no tool horizon", () => {
   test("every tool name is withdrawn under shortChat — the offeredTools gate cannot rot silently", () => {
     for (const name of ["bash", "read", "write", "edit", "glob", "grep", "spawn", "colleague", "kb", "self"])
       expect(ShortChat.offered(true, name)).toBe(false)
-    expect(ShortChat.permissionRules(true)).toEqual([{ action: "*", resource: "*", effect: "deny" }])
     expect(ShortChat.offered(undefined, "bash")).toBe(true)
     expect(ShortChat.offered(false, "bash")).toBe(true)
   })

@@ -50,12 +50,16 @@ export const heartbeatText = (schedule: ScheduleStore.Schedule, fire: ScheduleSt
   `${schedule.heartbeatMinutes} minutes until you confirm or the window ends. ` +
   `Will recur; to disable call schedule({"op":"disable","scheduleId":${JSON.stringify(schedule.id)}}).`
 
-export const escalationText = (schedule: ScheduleStore.Schedule, fire: ScheduleStore.Fire): string =>
-  `Scheduled work was not confirmed before its window ended. Officer: ${schedule.agent}. ` +
+export const escalationText = (
+  schedule: ScheduleStore.Schedule,
+  fire: ScheduleStore.Fire,
+  officerName: string = schedule.agent,
+): string =>
+  `Scheduled work was not confirmed before its window ended. Officer: ${officerName}. ` +
   `Task: ${schedule.title || schedule.prompt}. ` +
   `Window: ${new Date(fire.occurrenceMillis).toISOString()} to ${new Date(fire.windowEndAt).toISOString()}. ` +
   (schedule.agent === AgentV2.NOVA_ID
-    ? `Report this missed work to the owner in this chat and decide how to recover.`
+    ? `Report this missed work to the operator in this chat and decide how to recover.`
     : `Please review the failure and decide how to recover.`)
 
 export const tick = (
@@ -169,7 +173,7 @@ export const layer = Layer.effect(
               AgentWorkspace.folderFor({
                 agentID: agent,
                 directory: configured?.directory,
-                shortChat: configured?.shortChat,
+                kind: AgentV2.kindOf(configured),
               }),
             ),
           },
@@ -191,7 +195,12 @@ export const layer = Layer.effect(
       const text =
         notice.kind === "heartbeat"
           ? heartbeatText(notice.schedule, notice.fire)
-          : escalationText(notice.schedule, notice.fire)
+          : escalationText(
+              notice.schedule,
+              notice.fire,
+              AgentConfigStore.fold((yield* agents.agents())[notice.schedule.agent] ?? [])?.name?.trim() ||
+                notice.schedule.agent,
+            )
       yield* nudges.deliverScheduled({
         sessionID,
         sessionEpoch: chat.createdAt,

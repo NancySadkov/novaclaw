@@ -1,5 +1,4 @@
 import { LayerNode } from "@novaclaw/core/effect/layer-node"
-import { PermissionRuleset } from "@novaclaw/schema/permission-ruleset"
 import { Config } from "@/config/config"
 import { serviceUse } from "@novaclaw/core/effect/service-use"
 
@@ -11,7 +10,6 @@ import { AppNodeBuilder } from "@novaclaw/core/effect/app-node-builder"
 import { llmClient } from "@novaclaw/core/effect/app-node-platform"
 
 import PROMPT_GENERATE from "./generate.txt"
-import { Permission } from "@/permission"
 import { pipe, sortBy, values } from "remeda"
 import { Global } from "@novaclaw/core/global"
 import path from "path"
@@ -37,7 +35,7 @@ export const Info = Schema.Struct({
   topP: Schema.optional(Schema.Finite),
   temperature: Schema.optional(Schema.Finite),
   color: Schema.optional(Schema.String),
-  permission: PermissionRuleset.Ruleset,
+  fullAccess: Schema.optional(Schema.Boolean),
   model: Schema.optional(
     Schema.Struct({
       modelID: ModelV2.ID,
@@ -62,7 +60,7 @@ export function fromV2(info: AgentV2.Info): Info {
     hidden: info.hidden,
     service: info.service,
     color: info.color,
-    permission: (info.permissions ?? []).map((r) => ({ permission: r.action, pattern: r.resource, action: r.effect })),
+    fullAccess: info.fullAccess,
     model: info.model ? { modelID: info.model.id, providerID: info.model.providerID } : undefined,
     variant: info.model?.variant,
     prompt: info.system,
@@ -151,24 +149,6 @@ export const layer = Layer.effect(
     const state = yield* InstanceState.make<State>(
       Effect.fn("Agent.state")(function* (ctx) {
         const cfg = yield* config.get()
-        const defaults = Permission.fromConfig({
-          "*": "allow",
-          plan_enter: "deny",
-          plan_exit: "deny",
-          read: {
-            "*": "allow",
-            "*.env": "ask",
-            "*.env.*": "ask",
-            "*.env.example": "allow",
-          },
-        })
-
-        const user = (cfg.permissions ?? []).map((r) => ({
-          permission: r.action,
-          pattern: r.resource,
-          action: r.effect,
-        }))
-
         const agents: Record<string, Info> = {}
 
         for (const [key, value] of Object.entries(cfg.agents ?? {})) {
@@ -182,7 +162,6 @@ export const layer = Layer.effect(
             item = agents[key] = {
               name: key,
               mode: "all",
-              permission: Permission.merge(defaults, user),
               options: {},
               native: false,
             }
@@ -194,10 +173,7 @@ export const layer = Layer.effect(
           item.color = value.color ?? item.color
           item.hidden = value.hidden ?? item.hidden
           item.steps = value.steps ?? item.steps
-          item.permission = Permission.merge(
-            item.permission,
-            (value.permissions ?? []).map((r) => ({ permission: r.action, pattern: r.resource, action: r.effect })),
-          )
+          item.fullAccess = value.fullAccess ?? item.fullAccess
         }
 
         const get = Effect.fnUntraced(function* (agent: string) {

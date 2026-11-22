@@ -47,3 +47,24 @@ describe("every officer tab is visible when selected", () => {
     expect(sectionTabs().filter((id) => !tabIds().includes(id))).toEqual([])
   })
 })
+
+describe("an agent's voice is part of its delivery", () => {
+  const sectionOpening = (section: string) => {
+    const match = new RegExp(`<section[^>]*data-section="${section}"[^>]*>`).exec(dialog)
+    return match === null ? undefined : { tag: match[0], offset: match.index }
+  }
+
+  test("the voice card is shown on the Delivery tab, and is only mounted there", () => {
+    const voice = sectionOpening("voice")
+    expect(voice?.tag).toContain('data-settings-tab="delivery"')
+    const mounted = dialog.slice(voice!.offset, dialog.indexOf("</section>", voice!.offset))
+    expect(mounted).toContain('activeTab() === "delivery"')
+    expect(mounted).toContain("<OfficerVoice")
+    expect(dialog.match(/data-section="voice"/g)).toHaveLength(1)
+  })
+
+  test("it is the first card of the Delivery tab", () => {
+    const voice = sectionOpening("voice")
+    expect(dialog.indexOf('data-settings-tab="delivery"')).toBeGreaterThan(voice!.offset)
+  })
+})

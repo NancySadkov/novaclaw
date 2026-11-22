@@ -34,6 +34,25 @@ const withWarnings = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
   })
 
 describe("AgentConfigStore", () => {
+  it.effect("🔴 a Chat officer promoted to Agent gets the shipped Nudges, even if it still carries the retired chat flag", () =>
+    Effect.gen(function* () {
+      const store = yield* AgentConfigStore.Service
+      yield* store.setLayers("elara", [decodeAgent({ name: "Elara", shortChat: true, kind: "agent" })])
+      yield* store.setLayers("legacy", [decodeAgent({ shortChat: true })])
+      const configured = yield* store.configured()
+      expect(AgentConfigStore.fold(configured.elara ?? [])?.nudges?.map((item) => item.id)).toEqual(
+        Nudge.defaults().map((item) => item.id),
+      )
+      expect(
+        AgentConfigStore.fold(configured.legacy ?? [])?.nudges?.map((item) => item.id),
+        "the retired chat flag alone no longer makes a Chat",
+      ).toEqual(Nudge.defaults().map((item) => item.id))
+
+      yield* store.setLayers("elara", [decodeAgent({ name: "Elara", shortChat: true, kind: "chat" })])
+      expect(AgentConfigStore.fold((yield* store.configured()).elara ?? [])?.nudges, "demoted back to Chat").toBeUndefined()
+    }),
+  )
+
   it.effect("resolves shipped Nudges in each officer's settings and honors an explicit empty list", () =>
     Effect.gen(function* () {
       const store = yield* AgentConfigStore.Service
@@ -213,7 +232,8 @@ describe("the roster a CLEAN install opens with", () => {
       for (const id of ["xenia", "daedalus", "myron", "researcher"])
         expect(agents[id]?.[0]?.superior, id).toBe("owner")
       expect(agents.xenia).toHaveLength(1)
-      expect(agents.xenia?.[0]?.shortChat).toBe(true)
+      expect(agents.xenia?.[0]?.kind).toBe("chat")
+      expect((agents.xenia?.[0] as Record<string, unknown> | undefined)?.["shortChat"], "the seed writes the retired chat flag again").toBeUndefined()
       expect(agents.xenia?.[0]?.system).toBeUndefined()
       expect(agents.myron?.[0]?.system).toContain("Use ImageMagick for basic graphics work.")
       expect(agents.daedalus?.[0]?.system).not.toContain("Use ImageMagick for basic graphics work.")

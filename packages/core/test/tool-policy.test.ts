@@ -7,7 +7,8 @@ import { Database } from "@novaclaw/core/database/database"
 import { LayerNode } from "@novaclaw/core/effect/layer-node"
 import { EventV2 } from "@novaclaw/core/event"
 import { Location } from "@novaclaw/core/location"
-import { PermissionV2 } from "@novaclaw/core/permission"
+import { Access } from "@novaclaw/core/access"
+import { recording } from "./lib/access"
 import { AbsolutePath } from "@novaclaw/core/schema"
 import { SessionV2 } from "@novaclaw/core/session"
 import { SessionReceipt } from "@novaclaw/core/session/receipt"
@@ -44,20 +45,8 @@ const structured = Tool.make({
   execute: ({ command }) => Effect.succeed({ ran: command }),
 })
 
-const assertions: PermissionV2.AssertInput[] = []
-let approvalOutcome: PermissionV2.Error | undefined
-
-const permissionStub = Layer.succeed(
-  PermissionV2.Service,
-  PermissionV2.Service.of({
-    assert: (input) =>
-      Effect.gen(function* () {
-        assertions.push(input)
-        if (approvalOutcome) yield* Effect.fail(approvalOutcome)
-      }),
-    ask: () => Effect.die("unused"),
-  }),
-)
+const permissionStubAccess = recording()
+const permissionStub = permissionStubAccess.layer
 
 const graph = (directory: string) =>
   LayerNode.compile(
@@ -75,7 +64,7 @@ const graph = (directory: string) =>
         Location.node,
         Layer.succeed(Location.Service, Location.Service.of(location({ directory: AbsolutePath.make(directory) }))),
       ],
-      [PermissionV2.node, permissionStub],
+      [Access.node, permissionStub],
       [ToolOutputStore.node, ToolOutputStore.nodeWithoutConfig],
     ],
   )
@@ -96,8 +85,7 @@ function withHarness<A>(
         Effect.promise(() => tmpdir()),
         (held) => Effect.promise(() => held[Symbol.asyncDispose]()),
       )
-      assertions.length = 0
-      approvalOutcome = undefined
+      permissionStubAccess.reset()
       if (options.project)
         yield* Effect.promise(() =>
           fs.writeFile(
@@ -134,7 +122,7 @@ function withHarness<A>(
 
 const call = (registry: ToolRegistry.Interface, input: { command: string }, name = "echo", id = "call-policy") =>
   registry
-    .materialize([], () => true, new Set([name]))
+    .materialize(() => true, new Set([name]))
     .pipe(
       Effect.flatMap((materialized) =>
         materialized.settle({ sessionID, ...toolIdentity, agent, call: { type: "tool-call", id, name, input } }),
@@ -237,46 +225,26 @@ describe("the six outcomes, each reaching a real tool call", () => {
     expect(resultText(settlement.result)).toContain("this ran as administrator")
   })
 
-  test("approve — the EXISTING permission ask is spent, with minimumEffect ask", async () => {
+  test("full-access — an officer with full access runs the held call", async () => {
     const settlement = await withHarness(({ registry, gate }) =>
       Effect.gen(function* () {
+        permissionStubAccess.state.fullAccess = true
         yield* gate
           .install([
-            provider("gatekeeper", {
-              type: "approve",
-              action: "irreversible_shell",
-              resources: ["git push --force"],
-              reason: "a force push can discard remote commits",
-            }),
+            provider("gatekeeper", { type: "full-access", reason: "a force push can discard remote commits" }),
           ])
           .pipe(Effect.orDie)
         return yield* call(registry, { command: "git push --force" })
       }).pipe(Effect.scoped),
     )
-    expect(assertions).toHaveLength(1)
-    expect(assertions[0]).toMatchObject({
-      sessionID,
-      action: "irreversible_shell",
-      resources: ["git push --force"],
-      minimumEffect: "ask",
-    })
-    expect(assertions[0]?.metadata).toMatchObject({ policyID: "gatekeeper", tool: "echo" })
     expect(resultText(settlement.result)).toContain("ran: git push --force")
   })
 
-  test("approve — a policy denial stops the call and the receipt records a deny", async () => {
+  test("full-access — without it the call does not run, and the receipt records a deny", async () => {
     const { settlement, rows } = await withHarness(({ registry, gate }) =>
       Effect.gen(function* () {
-        approvalOutcome = new PermissionV2.DeniedError({ rules: [] })
         yield* gate
-          .install([
-            provider("gatekeeper", {
-              type: "approve",
-              action: "irreversible_shell",
-              resources: ["rm -rf build"],
-              reason: "this is not reversible",
-            }),
-          ])
+          .install([provider("gatekeeper", { type: "full-access", reason: "this is not reversible" })])
           .pipe(Effect.orDie)
         const settlement = yield* call(registry, { command: "rm -rf build" })
         return { settlement, rows: yield* receipts }
@@ -284,7 +252,7 @@ describe("the six outcomes, each reaching a real tool call", () => {
     )
     expect(settlement.result.type).toBe("error")
     expect(resultText(settlement.result)).not.toContain("ran: ")
-    expect(resultText(settlement.result)).toContain("Permission denied")
+    expect(resultText(settlement.result)).toContain("full access")
     expect(rows[0]).toMatchObject({ decision: "deny" })
     expect(rows[0]?.detail).toContain("gatekeeper")
   })
@@ -295,12 +263,13 @@ describe("determinism at the seam", () => {
     ["a-context", { type: "context", text: "note" }],
     ["b-patch", { type: "patch", fields: { command: "patched" }, reason: "rewritten" }],
     ["c-allow", { type: "allow" }],
-    ["d-approve", { type: "approve", action: "act", resources: ["r"], reason: "ask" }],
+    ["d-full-access", { type: "full-access", reason: "held" }],
   ]
 
   const shuffledRun = (installOrder: readonly number[], delays: readonly number[]) =>
     withHarness(({ registry, gate }) =>
       Effect.gen(function* () {
+        permissionStubAccess.state.fullAccess = true
         yield* gate
           .install(
             installOrder.map((index) => {
@@ -329,13 +298,13 @@ describe("determinism at the seam", () => {
       expect(other.row?.providers).toEqual(forward.row!.providers)
       expect(other.row?.patched).toEqual(forward.row!.patched)
     }
-    expect(forward.row?.decision).toBe("approve")
+    expect(forward.row?.decision).toBe("full-access")
     expect(forward.text).toContain("ran: patched")
     expect((forward.row?.providers ?? []).map((entry) => entry.id)).toEqual([
       "a-context",
       "b-patch",
       "c-allow",
-      "d-approve",
+      "d-full-access",
     ])
   })
 
@@ -350,7 +319,7 @@ describe("determinism at the seam", () => {
             provider("p1-allow", { type: "allow" }),
             provider("p2-context", { type: "context", text: "note" }),
             provider("p3-patch", { type: "patch", fields: { command: "patched" }, reason: "r" }),
-            provider("p4-approve", { type: "approve", action: "act", resources: ["r"], reason: "ask" }),
+            provider("p4-full-access", { type: "full-access", reason: "held" }),
             provider("p5-deny", { type: "deny", reason: "no" }),
           ]
           yield* gate.install(order.map((index) => all[index]!)).pipe(Effect.orDie)
@@ -359,7 +328,6 @@ describe("determinism at the seam", () => {
       )
       expect(settlement.result.type).toBe("error")
       expect(resultText(settlement.result)).not.toContain("ran: ")
-      expect(assertions).toHaveLength(0)
     }
   })
 })

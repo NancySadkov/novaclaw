@@ -1,3 +1,4 @@
+import { testPlatform } from "./lib/test-platform"
 import { afterEach, expect, test } from "bun:test"
 import { render } from "solid-js/web"
 import { DialogProvider } from "@novaclaw/ui/context/dialog"
@@ -109,7 +110,7 @@ function mount(mode: "placed" | "opaque" | "fail") {
   document.body.append(host)
   dispose = render(
     () => (
-      <PlatformProvider value={{ platform: "web" } as never}>
+      <PlatformProvider value={testPlatform()}>
         <SettingsProvider>
           <LanguageContext.Provider value={languageStub as never}>
             <GlobalContext.Provider value={globalStub as never}>

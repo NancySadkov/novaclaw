@@ -9,7 +9,7 @@ import { createStore } from "solid-js/store"
 import { ServerRowMenu } from "@/components/server/server-row-menu"
 import { ServerHealthIndicator } from "@/components/server/server-row"
 import { useLanguage } from "@/context/language"
-import { ServerConnection, normalizeServerUrl, serverName } from "@/context/server"
+import { ServerConnection, normalizeServerUrl, serverName, useServer } from "@/context/server"
 import { discoverInstances } from "@/utils/instance-discovery"
 import { useServerManagementController } from "../dialog-select-server"
 import { DialogServerV2 } from "./dialog-server-v2"
@@ -22,12 +22,30 @@ export const SettingsServersV2: Component = () => {
   const dialog = useDialog()
   const language = useLanguage()
   const controller = useServerManagementController()
+  const server = useServer()
   const [store, setStore] = createStore({ filter: "" })
+  const lastUsed = (key: string) => server.recent.find((entry) => entry.key === key)?.at
+  const byRecency = createMemo(() =>
+    [...controller.sortedItems()].sort((a, b) => {
+      const keyA = ServerConnection.key(a)
+      const keyB = ServerConnection.key(b)
+      if (keyA === server.home) return -1
+      if (keyB === server.home) return 1
+      return (lastUsed(keyB) ?? 0) - (lastUsed(keyA) ?? 0)
+    }),
+  )
+  const ago = (at: number) => {
+    const minutes = Math.floor((Date.now() - at) / 60_000)
+    if (minutes < 1) return "just now"
+    if (minutes < 60) return `${minutes} min ago`
+    if (minutes < 1440) return `${Math.floor(minutes / 60)} h ago`
+    return new Date(at).toLocaleDateString()
+  }
 
   const showSearch = createMemo(() => controller.sortedItems().length > 1)
 
   const filtered = createMemo(() => {
-    const items = controller.sortedItems()
+    const items = byRecency()
     const query = store.filter.trim()
     if (!query) return items
     return fuzzysort
@@ -141,6 +159,10 @@ export const SettingsServersV2: Component = () => {
                           <Show when={health()?.version}>
                             {(v) => (v() === "local" ? language.t("server.row.devBuild") : `v${v()}`)}
                           </Show>
+                          <Show when={key === server.home}> • home server</Show>
+                          <Show when={key !== server.home && lastUsed(key)}>
+                            {(at) => <> • last connected {ago(at())}</>}
+                          </Show>
                           <Show when={health()?.version && item.type === "http"}> • </Show>
                           <Show
                             when={item.type === "http" && item.http.username}
@@ -152,8 +174,17 @@ export const SettingsServersV2: Component = () => {
                       </div>
                     </div>
                     <div class="settings-v2-servers-actions">
-                      <Show when={controller.canDefault() && isDefault()}>
+                      <Show when={isDefault()}>
                         <Tag>{language.t("dialog.server.status.default")}</Tag>
+                      </Show>
+                      <Show when={!isDefault()}>
+                        <ButtonV2
+                          variant={server.key === key ? "neutral" : "ghost-muted"}
+                          data-action="instance-connect"
+                          onClick={() => (server.key === key ? server.disconnect() : controller.select(item))}
+                        >
+                          {server.key === key ? "Disconnect" : "Connect"}
+                        </ButtonV2>
                       </Show>
                       <ServerRowMenu server={item} controller={controller} onEdit={openEdit} />
                     </div>

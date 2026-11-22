@@ -5,7 +5,6 @@ import { Effect, Layer, Schema } from "effect"
 import { AgentV2 } from "../agent"
 import { Avatar } from "../agent/avatar"
 import { makeLocationNode } from "../effect/app-node"
-import { PermissionV2 } from "../permission"
 import { ColleagueHandoff } from "../session/colleague-handoff"
 import { ToolRegistry } from "./registry"
 import { Tool } from "./tool"
@@ -21,7 +20,7 @@ const ListOp = Schema.Struct({
 const AskOp = Schema.Struct({
   op: Schema.Literal("ask"),
   colleague: Schema.String.annotate({
-    description: "Which colleague, by id (from `list`).",
+    description: "Which colleague, by name (from `list`).",
   }),
   message: Schema.String.annotate({
     description:
@@ -32,7 +31,7 @@ const AskOp = Schema.Struct({
 const AskGroupOp = Schema.Struct({
   op: Schema.Literal("ask_group"),
   colleagues: Schema.Array(Schema.String).annotate({
-    description: "Two or more colleagues, by id. Each gets it in their own chat and can see who else was asked.",
+    description: "Two or more colleagues, by name. Each gets it in their own chat and can see who else was asked.",
   }),
   message: Schema.String.annotate({
     description: "What you are putting to all of them, in full — they do not see your conversation.",
@@ -42,7 +41,7 @@ const AskGroupOp = Schema.Struct({
 const IdentityOp = Schema.Struct({
   op: Schema.Literal("identity"),
   colleague: Schema.String.annotate({
-    description: "Which colleague's portrait to inspect, by id (from `list`).",
+    description: "Which colleague's portrait to inspect, by name (from `list`).",
   }),
 })
 
@@ -60,13 +59,13 @@ const HireOp = Schema.Struct({
 
 const RetireOp = Schema.Struct({
   op: Schema.Literal("retire"),
-  colleague: Schema.String.annotate({ description: "Which colleague to retire, by id." }),
+  colleague: Schema.String.annotate({ description: "Which colleague to retire, by name." }),
 })
 
 const SetSuperiorOp = Schema.Struct({
   op: Schema.Literal("set_superior"),
-  colleague: Schema.String.annotate({ description: "The officer whose reporting line changes, by id." }),
-  superior: Schema.String.annotate({ description: "Their new superior, by id. Use `nova` for the CEO." }),
+  colleague: Schema.String.annotate({ description: "The officer whose reporting line changes, by name." }),
+  superior: Schema.String.annotate({ description: "Their new superior, by name. Use `Nova` for the CEO." }),
 })
 
 export const Input = Schema.Union([ListOp, IdentityOp, AskOp, AskGroupOp, HireOp, RetireOp, SetSuperiorOp])
@@ -103,9 +102,10 @@ export const formatRoster = (
   if (rows.length === 0) return "You have no colleagues yet. Ask the user whether to hire one, or do the work yourself."
   return rows
     .map((agent) => {
-      const role = agent.title?.trim() || agent.name?.trim() || agent.id
+      const name = agent.name?.trim() || agent.id
+      const role = agent.title?.trim()
       const state = agent.paused === true ? " · PAUSED (set aside; cannot answer until resumed)" : ""
-      return `${agent.id} - ${role}${state}`
+      return `${name}${role ? ` - ${role}` : ""}${state}`
     })
     .join("\n")
 }
@@ -134,7 +134,6 @@ export const layer = Layer.effectDiscard(
     const agents = yield* AgentV2.Service
     const handoff = yield* ColleagueHandoff.Service
 
-    const permission = yield* PermissionV2.Service
 
     yield* tools
       .register({
@@ -159,13 +158,15 @@ export const layer = Layer.effectDiscard(
           execute: (input, context) =>
             Effect.gen(function* () {
               const selfID = String(context.agent ?? "")
+              const all = yield* agents.all()
+              const idOf = (address: string) => AgentV2.idOf(all, address)
+              const nameOf = (id: string) => AgentV2.nameOf(id, all)
               if (input.op === "list") {
-                const all = yield* agents.all()
                 return { ok: true, message: formatRoster(addressable(all, selfID), selfID) } satisfies Output
               }
 
               if (input.op === "identity") {
-                const target = input.colleague.trim()
+                const target = idOf(input.colleague)
                 if (target === "" || target === selfID)
                   return yield* new ToolFailure({
                     message:
@@ -173,10 +174,11 @@ export const layer = Layer.effectDiscard(
                         ? "That is you. Use `self` for your own portrait."
                         : "Name the colleague to inspect — call `list` first.",
                   })
-                const all = yield* agents.all()
                 const found = addressable(all, selfID).find((agent) => String(agent.id) === target)
                 if (found === undefined)
-                  return yield* new ToolFailure({ message: `No colleague called "${target}" — call \`list\` first.` })
+                  return yield* new ToolFailure({
+                    message: `No colleague called "${input.colleague.trim()}" — call \`list\` first.`,
+                  })
                 const record = found as unknown as Record<string, unknown>
                 const text = (key: string) => (typeof record[key] === "string" ? (record[key] as string) : undefined)
                 const portrait = yield* Effect.promise(() => Avatar.portrait(target, text("avatar"), text("name")))
@@ -211,18 +213,6 @@ export const layer = Layer.effectDiscard(
                     message:
                       "Only Nova staffs and organizes the officer hierarchy. Tell your superior what change is needed.",
                   })
-                yield* permission.assert({
-                  action: name,
-                  resources: [input.op === "hire" ? "hire" : `${input.op}:${input.colleague}`],
-                  save: ["*"],
-                  sessionID: context.sessionID,
-                  agent: context.agent,
-                  source: {
-                    type: "tool" as const,
-                    messageID: context.assistantMessageID,
-                    callID: context.toolCallID,
-                  },
-                })
               }
 
               if (input.op === "hire") {
@@ -235,65 +225,67 @@ export const layer = Layer.effectDiscard(
                 return {
                   ok: true,
                   message:
-                    `Hired ${hired.name} (id \`${hired.id}\`) as ${input.title}. They have no chat yet — open them ` +
+                    `Hired ${hired.name} as ${input.title}. They have no chat yet — open them ` +
                     `in Contacts to start one, or tell the user who they now have.`,
                 } satisfies Output
               }
 
               if (input.op === "retire") {
-                const target = input.colleague.trim()
+                const target = idOf(input.colleague)
                 if (AgentV2.isProtected(target))
                   return yield* new ToolFailure({
-                    message: `"${target}" is this instance's governing agent and cannot be retired.`,
+                    message: `${nameOf(target)} is this instance's governing agent and cannot be retired.`,
                   })
-                const roster = yield* agents.all()
+                const roster = all
                 if (AgentV2.reportsToOwner(target, roster))
                   return yield* new ToolFailure({
-                    message: `"${target}" reports to the instance owner. Only the owner may retire their officer.`,
+                    message: `${nameOf(target)} reports to the instance operator. Only the operator may retire their officer.`,
                   })
                 if (!addressable(roster, selfID).some((agent) => String(agent.id) === target))
                   return yield* new ToolFailure({
-                    message: `No colleague called "${target}" — call \`list\` before retiring anyone.`,
+                    message: `No colleague called "${input.colleague.trim()}" — call \`list\` before retiring anyone.`,
                   })
+                const retiredName = nameOf(target)
                 yield* handoff.retire(target)
                 return {
                   ok: true,
                   message:
-                    `Retired ${target}. Their chat is archived and what they remembered is set aside, so nobody ` +
+                    `Retired ${retiredName}. Their chat is archived and what they remembered is set aside, so nobody ` +
                     `inherits it — the name goes back into the pool. Tell the user what they used to own, in case ` +
                     `it needs a new owner.`,
                 } satisfies Output
               }
 
               if (input.op === "set_superior") {
-                const roster = yield* agents.all()
-                const colleague = input.colleague.trim()
-                if (AgentV2.reportsToOwner(colleague, roster) || input.superior.trim() === String(AgentV2.OWNER_ID))
+                const roster = all
+                const colleague = idOf(input.colleague)
+                const superior = idOf(input.superior)
+                if (AgentV2.reportsToOwner(colleague, roster) || superior === String(AgentV2.OWNER_ID))
                   return yield* new ToolFailure({
                     message:
-                      `"${colleague}" reports to the instance owner. Only the owner may change an owner's ` +
-                      `officer's reporting line, and only the owner may hand an officer to themselves.`,
+                      `${nameOf(colleague)} reports to the instance operator. Only the operator may change an operator's ` +
+                      `officer's reporting line, and only the operator may hand an officer to themselves.`,
                   })
                 const changed = yield* handoff.setSuperior({
                   colleague,
-                  superior: input.superior.trim(),
+                  superior,
                   bySession: context.sessionID,
                 })
                 if (!changed)
                   return yield* new ToolFailure({
                     message:
-                      "That reporting line is invalid. Both ids must name active officers; Nova cannot report to anyone; and a hierarchy cannot point to itself or form a cycle.",
+                      "That reporting line is invalid. Both names must be active officers; Nova cannot report to anyone; and a hierarchy cannot point to itself or form a cycle.",
                   })
                 return {
                   ok: true,
-                  message: `${input.colleague.trim()} now reports to ${input.superior.trim()}.`,
+                  message: `${nameOf(colleague)} now reports to ${nameOf(superior)}.`,
                 } satisfies Output
               }
 
               if (input.op === "ask_group") {
-                const named = [...new Set(input.colleagues.map((id) => id.trim()).filter((id) => id !== ""))].filter(
-                  (id) => id !== selfID,
-                )
+                const named = [
+                  ...new Set(input.colleagues.map((address) => idOf(address)).filter((id) => id !== "")),
+                ].filter((id) => id !== selfID)
                 if (named.length < 2)
                   return yield* new ToolFailure({
                     message:
@@ -301,7 +293,6 @@ export const layer = Layer.effectDiscard(
                       "Call `list` to see who works here.",
                   })
 
-                const all = yield* agents.all()
                 const roster = addressable(all, selfID)
                 const unknown = named.filter((id) => !roster.some((agent) => String(agent.id) === id))
                 if (unknown.length > 0)
@@ -316,32 +307,33 @@ export const layer = Layer.effectDiscard(
                   colleagues: named,
                   message: input.message,
                 })
+                const names = (ids: ReadonlyArray<string>) => ids.map(nameOf).join(", ")
                 if (outcome.refused !== undefined) return yield* new ToolFailure({ message: outcome.refused })
                 if (outcome.delivered.length === 0)
                   return {
                     ok: false,
                     message:
-                      `None of them have an open chat to leave this in: ${outcome.missing.join(", ")}. ` +
+                      `None of them have an open chat to leave this in: ${names(outcome.missing)}. ` +
                       `Open them in Contacts, or tell the user who is unreachable.`,
                   } satisfies Output
                 return {
                   ok: true,
                   message:
-                    `Stored the group message for ${outcome.delivered.join(", ")} — each has it in their own chat ` +
+                    `Stored the group message for ${names(outcome.delivered)} — each has it in their own chat ` +
                     `and can see who else was asked. ` +
                     (outcome.redirected?.length
-                      ? `Redirected requests: ${outcome.redirected.map((one) => `${one.requested} → ${one.recipient}`).join(", ")}. `
+                      ? `Redirected requests: ${outcome.redirected.map((one) => `${nameOf(one.requested)} → ${nameOf(one.recipient)}`).join(", ")}. `
                       : "") +
                     (outcome.deferred ? `Their work is queued because ${outcome.deferred}. ` : "") +
                     (outcome.paused && outcome.paused.length > 0
-                      ? `Did NOT write to ${outcome.paused.join(", ")}: paused, so it takes no messages until resumed. `
+                      ? `Did NOT write to ${names(outcome.paused)}: paused, so it takes no messages until resumed. `
                       : "") +
                     `They answer in their own time; end your turn if you need their reply.` +
-                    (outcome.missing.length > 0 ? ` Not delivered to ${outcome.missing.join(", ")}.` : ""),
+                    (outcome.missing.length > 0 ? ` Not delivered to ${names(outcome.missing)}.` : ""),
                 } satisfies Output
               }
 
-              const target = input.colleague.trim()
+              const target = idOf(input.colleague)
               if (target === "" || target === selfID)
                 return yield* new ToolFailure({
                   message:
@@ -350,12 +342,11 @@ export const layer = Layer.effectDiscard(
                       : "Name the colleague to ask — call `list` first to see who works here.",
                 })
 
-              const all = yield* agents.all()
               const found = addressable(all, selfID).find((agent) => agent.id === target)
               if (found === undefined)
                 return yield* new ToolFailure({
                   message:
-                    `No colleague called "${target}". Call \`list\` to see who works here — and if nobody owns ` +
+                    `No colleague called "${input.colleague.trim()}". Call \`list\` to see who works here — and if nobody owns ` +
                     `this work, say so to the user rather than inventing someone.`,
                 })
 
@@ -368,25 +359,25 @@ export const layer = Layer.effectDiscard(
                 return yield* new ToolFailure({
                   message:
                     outcome.refused ??
-                    `The hand-off to ${target} did not land, and the instance gave no reason. Do NOT tell anyone it was delivered.`,
+                    `The hand-off to ${nameOf(target)} did not land, and the instance gave no reason. Do NOT tell anyone it was delivered.`,
                 })
 
               const redirectNote = redirectNoteFor({
-                target,
-                recipient: outcome.recipient,
+                target: nameOf(target),
+                recipient: outcome.recipient === undefined ? undefined : nameOf(outcome.recipient),
                 redirected: outcome.redirected,
               })
               return {
                 ok: true,
                 message: outcome.human
-                  ? `Delivered to the instance owner's transcript.${redirectNote} They can answer later; their reply will arrive in your chat. Continue all work that does not depend on the answer. Do not wait, poll, or stop merely because you asked a question.`
+                  ? `Delivered to the instance operator's transcript.${redirectNote} They can answer later; their reply will arrive in your chat. Continue all work that does not depend on the answer. Do not wait, poll, or stop merely because you asked a question.`
                   : outcome.started
-                    ? `Left it with ${outcome.recipient ?? target}, in their own chat, and they have started on it.${redirectNote} ` +
+                    ? `Left it with ${nameOf(outcome.recipient ?? target)}, in their own chat, and they have started on it.${redirectNote} ` +
                       `Their answer will ` +
                       `arrive HERE as a message from them — later, in their own time. Do NOT wait for it and do not ` +
                       `stall this turn: finish what you can do yourself and tell the user who has the rest.`
                     :
-                      `Stored the message in ${outcome.recipient ?? target}'s chat.${redirectNote} ` +
+                      `Stored the message in ${nameOf(outcome.recipient ?? target)}'s chat.${redirectNote} ` +
                       `It is queued${outcome.deferred ? ` because ${outcome.deferred}` : " because no executor is attached"}; ` +
                       `their chat will read it on its next run. Their answer will arrive here if and when they write it. Tell the user it is queued ` +
                       `with that colleague rather than under way, and do not wait for it.`,
@@ -394,8 +385,6 @@ export const layer = Layer.effectDiscard(
             }).pipe(
               Effect.mapError((error) => {
                 if (error instanceof ToolFailure) return error
-                const denial = PermissionV2.denialMessage(error)
-                if (denial) return new ToolFailure({ message: denial })
                 return new ToolFailure({ message: "Unable to reach that colleague." })
               }),
             ),
@@ -408,5 +397,5 @@ export const layer = Layer.effectDiscard(
 export const node = makeLocationNode({
   name: "tool/colleague",
   layer,
-  deps: [ToolRegistry.node, AgentV2.node, ColleagueHandoff.node, PermissionV2.node],
+  deps: [ToolRegistry.node, AgentV2.node, ColleagueHandoff.node],
 })

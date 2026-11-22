@@ -34,7 +34,7 @@ describe("where a switch's value came from", () => {
   })
 
   test("a field this panel does not show is ignored", () => {
-    const resolved: ResolvedConfigLike = { fields: { permissionMode: { source: { kind: "instance" } } } }
+    const resolved: ResolvedConfigLike = { fields: { responder: { source: { kind: "instance" } } } }
     expect(Object.keys(featureOrigins(resolved))).toEqual([])
   })
 })

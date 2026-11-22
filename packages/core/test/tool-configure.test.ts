@@ -9,7 +9,7 @@ import { Database } from "@novaclaw/core/database/database"
 import { AppNodeBuilder } from "@novaclaw/core/effect/app-node-builder"
 import { CapabilityRegistry } from "@novaclaw/core/effect/capability-registry"
 import { LayerNode } from "@novaclaw/core/effect/layer-node"
-import { PermissionV2 } from "@novaclaw/core/permission"
+import { Access } from "@novaclaw/core/access"
 import { SessionV2 } from "@novaclaw/core/session"
 import { SettingsConfigStore } from "@novaclaw/core/settings-config-store"
 import { SessionScheduler } from "@novaclaw/core/session/scheduler"
@@ -39,32 +39,38 @@ const emptyCapabilities = Layer.succeed(
   }),
 )
 
-type Asserted = {
-  action: string
-  resources: readonly string[]
-  save?: readonly string[]
-  metadata?: Record<string, unknown>
-}
+type Asserted = Access.Request
 
 const recording = (into: Asserted[]) =>
-  Layer.mock(PermissionV2.Service, {
-    assert: (input) =>
-      Effect.sync(() => {
-        into.push({
-          action: input.action,
-          resources: input.resources,
-          ...(input.save ? { save: input.save } : {}),
-          ...(input.metadata ? { metadata: input.metadata as Record<string, unknown> } : {}),
-        })
-      }),
-  })
+  Layer.succeed(
+    Access.Service,
+    Access.Service.of({
+      check: (request) =>
+        Effect.sync(() => {
+          into.push(request)
+        }),
+      fullAccess: () => Effect.succeed(true),
+    }),
+  )
 
-const denying = Layer.mock(PermissionV2.Service, {
-  assert: () => Effect.fail(new PermissionV2.DeniedError({ rules: [] })),
-})
+const denying = Layer.succeed(
+  Access.Service,
+  Access.Service.of({
+    check: (request) =>
+      Effect.fail(
+        new Access.DeniedError({
+          need: request.need,
+          subjects: request.subjects,
+          reason: "full-access-required",
+          folders: [],
+        }),
+      ),
+    fullAccess: () => Effect.succeed(false),
+  }),
+)
 
 const withTool = <A, E, R>(
-  permission: Layer.Layer<PermissionV2.Service>,
+  permission: Layer.Layer<Access.Service>,
   body: (input: {
     registry: ToolRegistry.Interface
     settings: SettingsConfigStore.Interface
@@ -93,7 +99,7 @@ const withTool = <A, E, R>(
         [
           [ToolOutputStore.node, outputStore],
           [ToolPolicyGate.node, bypassedPolicyGate],
-          [PermissionV2.node, permission],
+          [Access.node, permission],
           [Config.node, configStub],
           [CapabilityRegistry.node, capabilityLayer],
           [SessionScheduler.node, schedulerLayer],
@@ -142,7 +148,7 @@ describe("ruling 4: every Config.Info key is classified, and an unclassified one
       "officer_order",
       "provider_connection",
       "provider_media_limit",
-      "provider_reasoning_effort",
+      "provider_reasoning_efforts",
       "provider_recovery",
       "provider_repetition_floor",
       "provider_route_profile",
@@ -181,8 +187,8 @@ describe("ruling 4: every Config.Info key is classified, and an unclassified one
       "local_model_catalog",
       "mcp",
       "models",
+      "novagarb",
       "offline",
-      "permissions",
       "references",
       "server",
       "tool_policy",
@@ -203,18 +209,6 @@ describe("ruling 4: every Config.Info key is classified, and an unclassified one
     expect(ConfigureTool.tierOf("model")).toBe("consequential")
   })
 
-  test("the two gated tiers spend DIFFERENT actions, and operational spends none", () => {
-    expect(ConfigureTool.TIER_ACTION.consequential).toBe("configure")
-    expect(ConfigureTool.TIER_ACTION.privileged).toBe("configure_privileged")
-    expect(ConfigureTool.TIER_ACTION.consequential).not.toBe(ConfigureTool.TIER_ACTION.privileged)
-    expect(Object.keys(ConfigureTool.TIER_ACTION).sort()).toEqual(["consequential", "privileged"])
-  })
-
-  test("the tool's own name IS the consequential action — one string, now spelled in two files", () => {
-    expect(ConfigureTool.TIER_ACTION.consequential).toBe(ConfigureTool.name)
-    expect(ConfigureTool.TIER_ACTION.privileged).toBe(`${ConfigureTool.name}_privileged`)
-    expect(ConfigureTool.name).toBe("configure")
-  })
 })
 
 
@@ -259,8 +253,8 @@ describe("the ESM cycle stays gone: config-tier.ts is a leaf", () => {
 })
 
 
-describe("ruling 4: an operational write proceeds, a consequential one asks, a privileged one asks louder", () => {
-  it.live("a tier-1 write lands with NO consent card at all", () => {
+describe("ruling 4: an operational write proceeds, a consequential or privileged one needs full access", () => {
+  it.live("a tier-1 write lands without any access check", () => {
     const asserted: Asserted[] = []
     return withTool(recording(asserted), ({ registry, settings }) =>
       Effect.gen(function* () {
@@ -299,40 +293,34 @@ describe("ruling 4: an operational write proceeds, a consequential one asks, a p
     }), emptyCapabilities, schedulerLayer)
   })
 
-  it.live("a consequential write asks on `configure`, scoped to the key, and lands", () => {
+  it.live("a consequential write is checked as privileged, naming the key, and lands", () => {
     const asserted: Asserted[] = []
     return withTool(recording(asserted), ({ registry, settings }) =>
       Effect.gen(function* () {
         const result = yield* call(registry, { op: "set", config: { snapshots: false } })
         expect(result.type).toBe("text")
 
-        expect(asserted).toHaveLength(1)
-        expect(asserted[0]!.action).toBe("configure")
-        expect(asserted[0]!.resources).toEqual(["snapshots"])
-        expect(asserted[0]!.save).toEqual(["snapshots"])
-        expect(asserted[0]!.save).not.toContain("*")
+        expect(asserted).toEqual([expect.objectContaining({ need: "privileged", subjects: ["the snapshots setting"] })])
 
         expect((yield* settings.all()).snapshots).toBe(false)
       }),
     )
   })
 
-  it.live("a privileged write asks on `configure_privileged`", () => {
+  it.live("a privileged write is checked as privileged", () => {
     const asserted: Asserted[] = []
     return withTool(recording(asserted), ({ registry, settings }) =>
       Effect.gen(function* () {
         const result = yield* call(registry, { op: "set", config: { username: "Nova Operator" } })
         expect(result.type).toBe("text")
 
-        expect(asserted).toHaveLength(1)
-        expect(asserted[0]!.action).toBe("configure_privileged")
-        expect(asserted[0]!.resources).toEqual(["username"])
+        expect(asserted).toEqual([expect.objectContaining({ need: "privileged", subjects: ["the username setting"] })])
         expect((yield* settings.all()).username).toBe("Nova Operator")
       }),
     )
   })
 
-  it.live("a mixed patch asks ONCE PER TIER, and each card carries only its own tier's keys", () => {
+  it.live("a mixed patch is checked once, naming only the governed keys", () => {
     const asserted: Asserted[] = []
     return withTool(recording(asserted), ({ registry, settings, catalog }) =>
       Effect.gen(function* () {
@@ -342,11 +330,8 @@ describe("ruling 4: an operational write proceeds, a consequential one asks, a p
         })
         expect(result.type).toBe("text")
 
-        expect(asserted.map((entry) => entry.action)).toEqual(["configure", "configure_privileged"])
-        expect(asserted[0]!.resources).toEqual(["model"])
-        expect(asserted[1]!.resources).toEqual(["username"])
-        for (const entry of asserted) expect(entry.resources).not.toContain("tool_output")
-        expect(asserted[0]!.metadata).toEqual({ tier: "consequential", values: { model: "spark/qwen" } })
+        expect(asserted).toHaveLength(1)
+        expect(asserted[0]!.subjects).toEqual(["the model setting", "the username setting"])
 
         const all = yield* settings.all()
         expect(all.tool_output).toEqual({ max_bytes: 1024 })
@@ -377,8 +362,12 @@ describe("the tool reaches EVERY store the router writes to", () => {
 
         expect(Object.keys(yield* catalog.providers())).toContain("spark.test")
         expect(asserted).toHaveLength(1)
-        expect(asserted[0]!.action).toBe("configure_privileged")
-        expect([...asserted[0]!.resources].sort()).toEqual(["agents", "commands", "models", "references"])
+        expect([...asserted[0]!.subjects].sort()).toEqual([
+          "the agents setting",
+          "the commands setting",
+          "the models setting",
+          "the references setting",
+        ])
       }),
     )
   })
@@ -447,7 +436,7 @@ describe("ruling 2: a write that did not happen never reports success", () => {
         const result = yield* call(registry, { op: "set", config: { username: "after-the-refused-write" } })
         expect(result.type).toBe("error")
         expect(textOf(result)).toContain("Nothing was written")
-        expect(textOf(result)).toContain("Permission denied by policy")
+        expect(textOf(result)).toContain("Not allowed")
 
         expect((yield* settings.all()).username).toBe("before-the-refused-write")
       }),
@@ -565,7 +554,7 @@ describe("ruling 2: a write that did not happen never reports success", () => {
         expect(textOf(result)).toContain("DISCARDED")
         expect(textOf(result)).toContain("$schema")
 
-        expect(asserted.map((entry) => entry.action)).toEqual(["configure_privileged"])
+        expect(asserted.map((entry) => entry.subjects)).toEqual([["the username setting"]])
         expect((yield* settings.all()).username).toBe("Nova Operator")
       }),
     )
@@ -931,7 +920,7 @@ describe("configure remove — the agent's half of the deletion verb", () => {
         expect(textOf(result)).toContain("Removed")
 
         expect(asserted).toHaveLength(1)
-        expect(asserted[0]!.resources).toEqual(["mcp"])
+        expect(asserted[0]!.subjects).toEqual(["the mcp setting"])
 
         const stored = (yield* settings.all()).mcp as { servers: Record<string, unknown> }
         expect(Object.keys(stored.servers)).toEqual(["filesystem"])

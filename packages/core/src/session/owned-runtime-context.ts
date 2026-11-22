@@ -4,8 +4,8 @@ import { Effect, Schema } from "effect"
 import type { Database } from "../database/database"
 import { SystemContext } from "../system-context"
 import { BashJobs } from "../tool/bash-jobs"
-import { SessionTable } from "./sql"
 import type { SessionSchema } from "./schema"
+import { SessionTree } from "./tree"
 
 export const DEFAULT_HEARTBEAT_MINUTES = 60
 
@@ -81,32 +81,7 @@ export const observe = Effect.fn("OwnedRuntimeContext.observe")(function* (input
   readonly heartbeatMinutes: number
   readonly now?: number
 }) {
-  const rows = yield* input.db
-    .select({
-      id: SessionTable.id,
-      parentID: SessionTable.parent_id,
-    })
-    .from(SessionTable)
-    .all()
-    .pipe(Effect.orDie)
-
-  const byParent = new Map<string, typeof rows>()
-  for (const row of rows) {
-    if (row.parentID === null) continue
-    const children = byParent.get(row.parentID) ?? []
-    children.push(row)
-    byParent.set(row.parentID, children)
-  }
-
-  const descendants: string[] = [input.sessionID]
-  const seen = new Set<string>(descendants)
-  for (let index = 0; index < descendants.length; index++) {
-    for (const child of byParent.get(descendants[index]!) ?? []) {
-      if (seen.has(child.id)) continue
-      seen.add(child.id)
-      descendants.push(child.id)
-    }
-  }
+  const descendants = yield* SessionTree.ids(input.db, input.sessionID)
 
   const shells = (yield* BashJobs.listRunning(input.db, descendants))
     .map((job): Shell => ({ ...job }))

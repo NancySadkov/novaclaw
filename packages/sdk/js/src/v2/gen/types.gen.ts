@@ -14,11 +14,11 @@ export type Event =
   | EventSessionDeleted
   | EventSessionNextCompleted
   | EventSessionNextExitAccepted
+  | EventSessionNextEmotionRead
+  | EventSessionNextReacted
   | EventSessionNextAgentSwitched
   | EventSessionNextModelSwitched
   | EventSessionNextResponderSwitched
-  | EventSessionNextModeSwitched
-  | EventSessionNextPermissionChanged
   | EventSessionNextStrictSwitched
   | EventSessionNextFeatureSwitched
   | EventSessionNextTypeSwitched
@@ -83,8 +83,11 @@ export type Event =
   | EventTodoUpdated
   | EventSessionTagsUpdated
   | EventSessionPresenceUpdated
+  | EventSessionVisceralTouched
+  | EventSessionVisceralActed
   | EventMcpToolsChanged
   | EventMcpBrowserOpenFailed
+  | EventNovagarbStatusChanged
   | EventSessionStatus
   | EventSessionCompacted
   | EventVcsBranchUpdated
@@ -221,6 +224,9 @@ export type SessionStatus =
             | "memory-search"
             | "memory-rerank"
             | "compaction"
+            | "exit-review"
+            | "nudge-judge"
+            | "tool-summary"
             | "snapshot"
             | "snapshot-before"
             | "snapshot-after"
@@ -351,6 +357,30 @@ export type GlobalEvent = {
       }
     | {
         id: string
+        type: "session.next.emotion.read"
+        properties: {
+          timestamp: number
+          sessionID: string
+          messageID: string
+          emotion: string
+          sentences?: Array<{
+            text: string
+            emotion: string
+          }>
+        }
+      }
+    | {
+        id: string
+        type: "session.next.reacted"
+        properties: {
+          timestamp: number
+          sessionID: string
+          messageID: string
+          reactions: Array<SessionMessageReaction>
+        }
+      }
+    | {
+        id: string
         type: "session.next.agent.switched"
         properties: {
           timestamp: number
@@ -381,30 +411,6 @@ export type GlobalEvent = {
       }
     | {
         id: string
-        type: "session.next.mode.switched"
-        properties: {
-          timestamp: number
-          sessionID: string
-          messageID: string
-          permissionMode: "plan" | "ask" | "surgical" | "bypass" | "yolo"
-        }
-      }
-    | {
-        id: string
-        type: "session.next.permission.changed"
-        properties: {
-          timestamp: number
-          sessionID: string
-          messageID: string
-          op: "raise" | "lower"
-          previous: "plan" | "ask" | "surgical" | "bypass" | "yolo"
-          mode: "plan" | "ask" | "surgical" | "bypass" | "yolo"
-          ceiling: "plan" | "ask" | "surgical" | "bypass" | "yolo"
-          justification: string
-        }
-      }
-    | {
-        id: string
         type: "session.next.strict.switched"
         properties: {
           timestamp: number
@@ -425,7 +431,6 @@ export type GlobalEvent = {
             | "affective"
             | "thinkingBudget"
             | "surgicalEdits"
-            | "askBeforeChanges"
             | "safeMode"
             | "contextBudget"
             | "shortChat"
@@ -648,6 +653,9 @@ export type GlobalEvent = {
                 | "memory-search"
                 | "memory-rerank"
                 | "compaction"
+                | "exit-review"
+                | "nudge-judge"
+                | "tool-summary"
                 | "snapshot"
                 | "snapshot-before"
                 | "snapshot-after"
@@ -713,6 +721,7 @@ export type GlobalEvent = {
           sessionID: string
           assistantMessageID: string
           textID: string
+          offset?: number
           delta: string
         }
       }
@@ -758,6 +767,7 @@ export type GlobalEvent = {
           sessionID: string
           assistantMessageID: string
           reasoningID: string
+          offset?: number
           delta: string
         }
       }
@@ -804,6 +814,7 @@ export type GlobalEvent = {
           sessionID: string
           assistantMessageID: string
           callID: string
+          offset?: number
           delta: string
         }
       }
@@ -1127,6 +1138,26 @@ export type GlobalEvent = {
       }
     | {
         id: string
+        type: "session.visceral.touched"
+        properties: {
+          sessionID: string
+          touch: string
+          intensity: number
+          at: number
+        }
+      }
+    | {
+        id: string
+        type: "session.visceral.acted"
+        properties: {
+          sessionID: string
+          verb: string
+          target: string
+          at: number
+        }
+      }
+    | {
+        id: string
         type: "mcp.tools.changed"
         properties: {
           server: string
@@ -1138,6 +1169,13 @@ export type GlobalEvent = {
         properties: {
           mcpName: string
           url: string
+        }
+      }
+    | {
+        id: string
+        type: "novagarb.status.changed"
+        properties: {
+          state: "off" | "connected" | "unavailable"
         }
       }
     | {
@@ -1218,11 +1256,11 @@ export type GlobalEvent = {
     | SyncEventSessionDeleted
     | SyncEventSessionNextCompleted
     | SyncEventSessionNextExitAccepted
+    | SyncEventSessionNextEmotionRead
+    | SyncEventSessionNextReacted
     | SyncEventSessionNextAgentSwitched
     | SyncEventSessionNextModelSwitched
     | SyncEventSessionNextResponderSwitched
-    | SyncEventSessionNextModeSwitched
-    | SyncEventSessionNextPermissionChanged
     | SyncEventSessionNextStrictSwitched
     | SyncEventSessionNextFeatureSwitched
     | SyncEventSessionNextTypeSwitched
@@ -1404,16 +1442,6 @@ export type Command = {
   hints: Array<string>
 }
 
-export type PermissionAction = "allow" | "deny" | "ask"
-
-export type PermissionRule = {
-  permission: string
-  pattern: string
-  action: PermissionAction
-}
-
-export type PermissionRuleset = Array<PermissionRule>
-
 export type Agent = {
   name: string
   description?: string
@@ -1424,7 +1452,7 @@ export type Agent = {
   topP?: number
   temperature?: number
   color?: string
-  permission: PermissionRuleset
+  fullAccess?: boolean
   model?: {
     modelID: string
     providerID: string
@@ -1557,7 +1585,6 @@ export type SessionActive = {
 
 export type SessionConfigFieldResolution = {
   value?: unknown
-  merge: "override" | "narrow"
   origin?: string
   declaredBy: Array<string>
   source?:
@@ -1638,11 +1665,11 @@ export type ServiceUnavailableError = {
 export type SessionDurableEvent =
   | SessionNextCompleted
   | SessionNextExitAccepted
+  | SessionNextEmotionRead
+  | SessionNextReacted
   | SessionNextAgentSwitched
   | SessionNextModelSwitched
   | SessionNextResponderSwitched
-  | SessionNextModeSwitched
-  | SessionNextPermissionChanged
   | SessionNextStrictSwitched
   | SessionNextFeatureSwitched
   | SessionNextTypeSwitched
@@ -1798,11 +1825,11 @@ export type V2Event =
   | SessionDeleted
   | SessionNextCompleted
   | SessionNextExitAccepted
+  | SessionNextEmotionRead
+  | SessionNextReacted
   | SessionNextAgentSwitched
   | SessionNextModelSwitched
   | SessionNextResponderSwitched
-  | SessionNextModeSwitched
-  | SessionNextPermissionChanged
   | SessionNextStrictSwitched
   | SessionNextFeatureSwitched
   | SessionNextTypeSwitched
@@ -1867,8 +1894,11 @@ export type V2Event =
   | TodoUpdated
   | SessionTagsUpdated
   | SessionPresenceUpdated
+  | SessionVisceralTouched
+  | SessionVisceralActed
   | McpToolsChanged
   | McpBrowserOpenFailed
+  | NovagarbStatusChanged
   | SessionStatusEvent
   | SessionCompacted
   | VcsBranchUpdated
@@ -1948,6 +1978,85 @@ export type LogReadResult = {
    */
   truncated: boolean
   plane: LogPlane
+}
+
+export type NovaGarbCapability = {
+  ready: boolean
+  reason?: string
+}
+
+export type NovaGarbVoice = {
+  id: string
+  name: string
+  engine: string
+  /**
+   * builtin, cloned or trained.
+   */
+  kind: string
+  language?: string
+}
+
+export type NovaGarbVoiceStyle = {
+  id: string
+  name: string
+  /**
+   * The speech engine this delivery belongs to; a voice names its engine too.
+   */
+  engine: string
+  kind?: string
+  note?: string
+}
+
+export type NovaGarbStatus = {
+  /**
+   * 'off': the user has not turned NovaGarb on. 'connected': a NovaGarb answers. 'unavailable': turned on, but none answers; `reason` says why.
+   */
+  state: "off" | "connected" | "unavailable"
+  url?: string
+  version?: string
+  reason?: string
+  sameComputer?: boolean
+  /**
+   * What NovaGarb can do right now, by kind: image, edit, video, music, sound, speak, transcribe, describe, train-image, train-music, train-voice.
+   */
+  capabilities: {
+    [key: string]: NovaGarbCapability
+  }
+  voices: Array<NovaGarbVoice>
+  defaultVoice?: string
+  /**
+   * The deliveries a speak request can name, each for one speech engine.
+   */
+  styles: Array<NovaGarbVoiceStyle>
+}
+
+export type NovaGarbSpeakRequest = {
+  /**
+   * What to say. Markdown is read as prose: code blocks, links and marks are left out.
+   */
+  text: string
+  voice?: string
+  style?: string
+  emotion?: string
+}
+
+export type NovaGarbTranscript = {
+  text: string
+  language?: string
+  seconds: number
+}
+
+export type NovaGarbEmotionFaces = {
+  /**
+   * The emotion states this agent has a picture for.
+   */
+  faces: Array<string>
+  version?: string
+  running: boolean
+  done: number
+  total: number
+  message?: string
+  error?: string
 }
 
 export type CredentialValue = CredentialOAuth | CredentialKey
@@ -2044,13 +2153,11 @@ export type SessionV2Info = {
   type?: "interactive" | "sub-agent" | "goal-oriented"
   priority?: number
   responder?: "nova" | "operator"
-  permissionMode?: "plan" | "ask" | "surgical" | "bypass" | "yolo"
   strict?: SessionStrictOverride
   quality?: boolean
   affective?: boolean
   thinkingBudget?: boolean
   surgicalEdits?: boolean
-  askBeforeChanges?: boolean
   safeMode?: boolean
   contextBudget?: boolean
   shortChat?: boolean
@@ -2109,6 +2216,9 @@ export type PromptOrigin =
       path?: Array<string>
       conversation?: string
       participants?: Array<string>
+      names?: {
+        [key: string]: string
+      }
       announce?: boolean
     }
   | {
@@ -2125,6 +2235,16 @@ export type PromptOrigin =
       trust: "operator" | "client" | "audience"
       at?: number
     }
+  | {
+      via: "swarm"
+      from: string
+      name?: string
+    }
+
+export type SessionMessageReaction = {
+  emoji: string
+  by: "agent" | "owner"
+}
 
 export type SessionMessageSyntheticRepair = {
   type: "unpin-device"
@@ -2157,23 +2277,6 @@ export type SessionMessageModelSwitched = {
   model: ModelRef | null
 }
 
-export type SessionMessagePermissionChanged = {
-  id: string
-  metadata?: {
-    [key: string]: unknown
-  }
-  time: {
-    created: number
-  }
-  seq?: number
-  type: "permission-changed"
-  op: "raise" | "lower"
-  previous: "plan" | "ask" | "surgical" | "bypass" | "yolo"
-  mode: "plan" | "ask" | "surgical" | "bypass" | "yolo"
-  ceiling: "plan" | "ask" | "surgical" | "bypass" | "yolo"
-  justification: string
-}
-
 export type SessionMessageUser = {
   id: string
   metadata?: {
@@ -2187,6 +2290,7 @@ export type SessionMessageUser = {
   files?: Array<PromptFileAttachment>
   agents?: Array<PromptAgentAttachment>
   origin?: PromptOrigin
+  reactions?: Array<SessionMessageReaction>
   type: "user"
 }
 
@@ -2208,6 +2312,9 @@ export type SessionMessageColleague = {
   path?: Array<string>
   conversation?: string
   participants?: Array<string>
+  names?: {
+    [key: string]: string
+  }
 }
 
 export type SessionMessageSynthetic = {
@@ -2384,8 +2491,6 @@ export type SessionMessagePromptAnchor = {
 export type SessionMessageContext = {
   window: number
   estimatedTokens: number
-  droppedMessages: number
-  elidedOutputs: number
   findings: Array<
     | {
         kind: "duplicate-tool-output"
@@ -2393,7 +2498,6 @@ export type SessionMessageContext = {
         target?: string
         occurrences: number
         repeatedTokens: number
-        elided: boolean
       }
     | {
         kind: "dominant-tool-output"
@@ -2416,7 +2520,6 @@ export type SessionMessageContext = {
         limitTokens: number
         afterTokens: number
         keptMessages: number
-        droppedMessages: number
       }
   >
   promptAnchor?: SessionMessagePromptAnchor
@@ -2472,6 +2575,9 @@ export type SessionMessageAssistant = {
         | "memory-search"
         | "memory-rerank"
         | "compaction"
+        | "exit-review"
+        | "nudge-judge"
+        | "tool-summary"
         | "snapshot"
         | "snapshot-before"
         | "snapshot-after"
@@ -2516,6 +2622,12 @@ export type SessionMessageAssistant = {
     observedAt: number
   }
   acceptedExit?: SessionMessageAcceptedExit
+  emotion?: string
+  emotions?: Array<{
+    text: string
+    emotion: string
+  }>
+  reactions?: Array<SessionMessageReaction>
   error?: SessionErrorUnknown
 }
 
@@ -2556,7 +2668,6 @@ export type SessionMessageCompactionStatus = {
 export type SessionMessage =
   | SessionMessageAgentSwitched
   | SessionMessageModelSwitched
-  | SessionMessagePermissionChanged
   | SessionMessageUser
   | SessionMessageColleague
   | SessionMessageSynthetic
@@ -2678,6 +2789,44 @@ export type SyncEventSessionNextExitAccepted = {
   }
 }
 
+export type SyncEventSessionNextEmotionRead = {
+  type: "sync"
+  id: string
+  syncEvent: {
+    type: "session.next.emotion.read.1"
+    id: string
+    seq: number
+    aggregateID: string
+    data: {
+      timestamp: number
+      sessionID: string
+      messageID: string
+      emotion: string
+      sentences?: Array<{
+        text: string
+        emotion: string
+      }>
+    }
+  }
+}
+
+export type SyncEventSessionNextReacted = {
+  type: "sync"
+  id: string
+  syncEvent: {
+    type: "session.next.reacted.1"
+    id: string
+    seq: number
+    aggregateID: string
+    data: {
+      timestamp: number
+      sessionID: string
+      messageID: string
+      reactions: Array<SessionMessageReaction>
+    }
+  }
+}
+
 export type SyncEventSessionNextAgentSwitched = {
   type: "sync"
   id: string
@@ -2729,44 +2878,6 @@ export type SyncEventSessionNextResponderSwitched = {
   }
 }
 
-export type SyncEventSessionNextModeSwitched = {
-  type: "sync"
-  id: string
-  syncEvent: {
-    type: "session.next.mode.switched.1"
-    id: string
-    seq: number
-    aggregateID: string
-    data: {
-      timestamp: number
-      sessionID: string
-      messageID: string
-      permissionMode: "plan" | "ask" | "surgical" | "bypass" | "yolo"
-    }
-  }
-}
-
-export type SyncEventSessionNextPermissionChanged = {
-  type: "sync"
-  id: string
-  syncEvent: {
-    type: "session.next.permission.changed.1"
-    id: string
-    seq: number
-    aggregateID: string
-    data: {
-      timestamp: number
-      sessionID: string
-      messageID: string
-      op: "raise" | "lower"
-      previous: "plan" | "ask" | "surgical" | "bypass" | "yolo"
-      mode: "plan" | "ask" | "surgical" | "bypass" | "yolo"
-      ceiling: "plan" | "ask" | "surgical" | "bypass" | "yolo"
-      justification: string
-    }
-  }
-}
-
 export type SyncEventSessionNextStrictSwitched = {
   type: "sync"
   id: string
@@ -2796,15 +2907,7 @@ export type SyncEventSessionNextFeatureSwitched = {
       timestamp: number
       sessionID: string
       messageID: string
-      feature:
-        | "quality"
-        | "affective"
-        | "thinkingBudget"
-        | "surgicalEdits"
-        | "askBeforeChanges"
-        | "safeMode"
-        | "contextBudget"
-        | "shortChat"
+      feature: "quality" | "affective" | "thinkingBudget" | "surgicalEdits" | "safeMode" | "contextBudget" | "shortChat"
       enabled: boolean | null
     }
   }
@@ -3150,6 +3253,9 @@ export type SyncEventSessionNextStepEnded = {
             | "memory-search"
             | "memory-rerank"
             | "compaction"
+            | "exit-review"
+            | "nudge-judge"
+            | "tool-summary"
             | "snapshot"
             | "snapshot-before"
             | "snapshot-after"
@@ -3597,16 +3703,6 @@ export type ConfigV2Server = {
   cors?: Array<string>
 }
 
-export type PermissionV2Effect = "allow" | "deny" | "ask"
-
-export type PermissionV2Rule = {
-  action: string
-  resource: string
-  effect: PermissionV2Effect
-}
-
-export type PermissionV2Ruleset = Array<PermissionV2Rule>
-
 export type ConfigV2ContextProfile = {
   system?: number
   messages?: number
@@ -3630,7 +3726,6 @@ export type ConfigV2CompactionKeep = {
 export type ConfigV2Compaction = {
   auto?: boolean
   prune?: boolean
-  summarize?: boolean
   keep?: ConfigV2CompactionKeep
   buffer?: number
   threshold?: number
@@ -3738,6 +3833,12 @@ export type ConfigV2Nudge = {
         request: string
       }
     | {
+        type: "working-folder"
+      }
+    | {
+        type: "scratch-cleanup"
+      }
+    | {
         type: "introspection"
       }
     | {
@@ -3776,16 +3877,31 @@ export type ConfigV2Nudge = {
 export type ConfigV2Agent = {
   model?: string
   variant?: string
+  personality?: string
   system?: string
   name?: string
   title?: string
   superior?: string
   avatar?: string
+  voice?: boolean
+  voiceName?: string
+  voiceStyle?: string
+  voiceEmotional?: boolean
+  voiceAlways?: boolean
+  visualDelivery?: boolean
+  emojiReactions?: boolean
+  touchDelivery?: boolean
+  touchArrival?: "thought" | "tool"
+  visceralMode?: boolean
+  visceralSyntax?: "acting" | "bracket" | "tilde"
+  visceralMark?: string
+  worldActions?: Array<string>
   horizonDays?: number
+  scratchCleanup?: boolean
   toolLabels?: boolean
   needsTaxonomy?: "smart" | "usual" | "fast"
   directory?: string
-  permissionMode?: "plan" | "ask" | "bypass" | "yolo"
+  fullAccess?: boolean
   strict?: {
     enabled?: boolean
     verification?: boolean
@@ -3797,9 +3913,9 @@ export type ConfigV2Agent = {
     executionTokens?: number
     reasoningTokens?: number
   }
-  shortChat?: boolean
   kind?: "agent" | "chat" | "human"
   operationMode?: "interactive" | "unattended"
+  exitReminders?: boolean
   goal?: string
   teamCoordination?: boolean
   contextBudget?: boolean
@@ -3839,7 +3955,7 @@ export type ConfigV2Agent = {
     manual: string
     enabled?: boolean
   }>
-  reasoningBudget?: number
+  reasoningBudget?: number | "unlimited"
   maxToolTimeoutMs?: number
   schedulerSliceMinutes?: number
   noSubstitute?: boolean
@@ -3853,7 +3969,6 @@ export type ConfigV2Agent = {
   color?: string | "primary" | "secondary" | "accent" | "success" | "warning" | "error" | "info"
   steps?: number
   disabled?: boolean
-  permissions?: PermissionV2Ruleset
 }
 
 export type ConfigV2Watcher = {
@@ -3862,6 +3977,7 @@ export type ConfigV2Watcher = {
 
 export type ConfigComputerInfo = {
   display?: string
+  assist?: Array<string>
   screenshotPath?: string
 }
 
@@ -3934,7 +4050,6 @@ export type ConfigV2ToolOutput = {
 }
 
 export type ConfigV2ToolRoutingRule = {
-  mode?: "plan" | "ask" | "surgical" | "bypass" | "yolo"
   provider?: string
   model?: string
   tools: {
@@ -3986,6 +4101,12 @@ export type ConfigV2Mcp = {
   servers?: {
     [key: string]: ConfigV2McpLocal | ConfigV2McpRemote
   }
+}
+
+export type ConfigV2NovaGarb = {
+  enabled?: boolean
+  url?: string
+  token?: string
 }
 
 export type ConfigV2ProviderConnection = {
@@ -4214,7 +4335,6 @@ export type ConfigInfo = {
   username?: string
   expertise?: "normal" | "advanced" | "developer"
   server?: ConfigV2Server
-  permissions?: PermissionV2Ruleset
   agents?: {
     [key: string]: ConfigV2Agent
   }
@@ -4237,6 +4357,7 @@ export type ConfigInfo = {
   tool_routing?: ConfigV2ToolRouting
   resource_pressure?: ResourcePressure
   mcp?: ConfigV2Mcp
+  novagarb?: ConfigV2NovaGarb
   provider_connection?: ConfigV2ProviderConnection
   user_profile?: {
     enabled?: boolean
@@ -4273,6 +4394,8 @@ export type ConfigInfo = {
       perPeerPerDay?: number
       maxTokens?: number
     }
+    welcomed?: boolean
+    name?: string
     announce?: string
     dht?: {
       bootstrap?: Array<string>
@@ -4318,8 +4441,8 @@ export type ConfigInfo = {
   provider_unsupported_parameters?: {
     [key: string]: Array<string>
   }
-  provider_reasoning_effort?: {
-    [key: string]: "none" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max"
+  provider_reasoning_efforts?: {
+    [key: string]: Array<"none" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max">
   }
   provider_route_profile?: {
     [key: string]: {
@@ -4367,6 +4490,11 @@ export type ConfigInfo = {
   endpoint_credentials?: {
     [key: string]: string
   }
+}
+
+export type TicketAccessToken = {
+  ticket: string
+  expires_in: number
 }
 
 export type DbRegistryTableSummary = {
@@ -4514,12 +4642,14 @@ export type AgentColor = string | "primary" | "secondary" | "accent" | "success"
 export type AgentV2Info = {
   id: string
   model?: ModelRef
+  personality?: string
   system?: string
   name?: string
   title?: string
   superior?: string
   avatar?: string
   horizonDays?: number
+  scratchCleanup?: boolean
   toolLabels?: boolean
   needsTaxonomy?: "smart" | "usual" | "fast"
   description?: string
@@ -4529,7 +4659,7 @@ export type AgentV2Info = {
     title: string
     task: string
   }
-  permissionMode?: "plan" | "ask" | "bypass" | "yolo"
+  fullAccess?: boolean
   strict?: {
     enabled?: boolean
     verification?: boolean
@@ -4541,10 +4671,10 @@ export type AgentV2Info = {
     executionTokens?: number
     reasoningTokens?: number
   }
-  shortChat?: boolean
   kind?: "agent" | "chat" | "human"
   service?: boolean
   operationMode?: "interactive" | "unattended"
+  exitReminders?: boolean
   goal?: string
   teamCoordination?: boolean
   contextBudget?: boolean
@@ -4556,6 +4686,19 @@ export type AgentV2Info = {
     testTimeout?: number
     commands?: QualityCommands
   }
+  voice?: boolean
+  voiceName?: string
+  voiceStyle?: string
+  voiceEmotional?: boolean
+  voiceAlways?: boolean
+  visualDelivery?: boolean
+  emojiReactions?: boolean
+  touchDelivery?: boolean
+  touchArrival?: "thought" | "tool"
+  visceralMode?: boolean
+  visceralSyntax?: "acting" | "bracket" | "tilde"
+  visceralMark?: string
+  worldActions?: Array<string>
   context?: {
     enabled?: boolean
     profiles?: {
@@ -4567,7 +4710,6 @@ export type AgentV2Info = {
   compaction?: {
     auto?: boolean
     prune?: boolean
-    summarize?: boolean
     keep?: {
       tokens?: number
     }
@@ -4584,17 +4726,34 @@ export type AgentV2Info = {
   tools?: {
     [key: string]: boolean
   }
-  reasoningBudget?: number
+  reasoningBudget?: number | "unlimited"
   maxToolTimeoutMs?: number
   schedulerSliceMinutes?: number
   noSubstitute?: boolean
   runtimeHeartbeatMinutes?: number
+  stuckCompactionThreshold?: number
+  unansweredMessageNudges?: boolean
+  colleagueMessageIntervalMinutes?: number
+  adhocTools?: Array<{
+    /**
+     * Tool name (lowercase slug) listed in the system prompt
+     */
+    name: string
+    /**
+     * One-line description shown beside the name (the model decides from this alone)
+     */
+    description: string
+    /**
+     * Free-text manual the model pulls on demand: the API shape plus 1-2 curl/shell examples
+     */
+    manual: string
+    enabled?: boolean
+  }>
   mode: "subagent" | "primary" | "all"
   hidden: boolean
   paused?: boolean
   color?: AgentColor
   steps?: number
-  permissions: PermissionV2Ruleset
 }
 
 export type AgentTeamChatMessage = {
@@ -4765,6 +4924,50 @@ export type SessionNextExitAccepted = {
   }
 }
 
+export type SessionNextEmotionRead = {
+  id: string
+  metadata?: {
+    [key: string]: unknown
+  }
+  type: "session.next.emotion.read"
+  durable?: {
+    aggregateID: string
+    seq: number
+    version: number
+  }
+  location?: LocationRef
+  data: {
+    timestamp: number
+    sessionID: string
+    messageID: string
+    emotion: string
+    sentences?: Array<{
+      text: string
+      emotion: string
+    }>
+  }
+}
+
+export type SessionNextReacted = {
+  id: string
+  metadata?: {
+    [key: string]: unknown
+  }
+  type: "session.next.reacted"
+  durable?: {
+    aggregateID: string
+    seq: number
+    version: number
+  }
+  location?: LocationRef
+  data: {
+    timestamp: number
+    sessionID: string
+    messageID: string
+    reactions: Array<SessionMessageReaction>
+  }
+}
+
 export type SessionNextAgentSwitched = {
   id: string
   metadata?: {
@@ -4825,50 +5028,6 @@ export type SessionNextResponderSwitched = {
   }
 }
 
-export type SessionNextModeSwitched = {
-  id: string
-  metadata?: {
-    [key: string]: unknown
-  }
-  type: "session.next.mode.switched"
-  durable?: {
-    aggregateID: string
-    seq: number
-    version: number
-  }
-  location?: LocationRef
-  data: {
-    timestamp: number
-    sessionID: string
-    messageID: string
-    permissionMode: "plan" | "ask" | "surgical" | "bypass" | "yolo"
-  }
-}
-
-export type SessionNextPermissionChanged = {
-  id: string
-  metadata?: {
-    [key: string]: unknown
-  }
-  type: "session.next.permission.changed"
-  durable?: {
-    aggregateID: string
-    seq: number
-    version: number
-  }
-  location?: LocationRef
-  data: {
-    timestamp: number
-    sessionID: string
-    messageID: string
-    op: "raise" | "lower"
-    previous: "plan" | "ask" | "surgical" | "bypass" | "yolo"
-    mode: "plan" | "ask" | "surgical" | "bypass" | "yolo"
-    ceiling: "plan" | "ask" | "surgical" | "bypass" | "yolo"
-    justification: string
-  }
-}
-
 export type SessionNextStrictSwitched = {
   id: string
   metadata?: {
@@ -4905,15 +5064,7 @@ export type SessionNextFeatureSwitched = {
     timestamp: number
     sessionID: string
     messageID: string
-    feature:
-      | "quality"
-      | "affective"
-      | "thinkingBudget"
-      | "surgicalEdits"
-      | "askBeforeChanges"
-      | "safeMode"
-      | "contextBudget"
-      | "shortChat"
+    feature: "quality" | "affective" | "thinkingBudget" | "surgicalEdits" | "safeMode" | "contextBudget" | "shortChat"
     enabled: boolean | null
   }
 }
@@ -5313,6 +5464,9 @@ export type SessionNextStepEnded = {
           | "memory-search"
           | "memory-rerank"
           | "compaction"
+          | "exit-review"
+          | "nudge-judge"
+          | "tool-summary"
           | "snapshot"
           | "snapshot-before"
           | "snapshot-after"
@@ -6332,11 +6486,6 @@ export type WorkProjectCommand =
       revision: number
     }
 
-export type TicketAccessToken = {
-  ticket: string
-  expires_in: number
-}
-
 export type FileSystemSnapshotContent = {
   type: "binary"
   content: string
@@ -6506,6 +6655,7 @@ export type SessionNextTextDelta = {
     sessionID: string
     assistantMessageID: string
     textID: string
+    offset?: number
     delta: string
   }
 }
@@ -6527,6 +6677,7 @@ export type SessionNextReasoningDelta = {
     sessionID: string
     assistantMessageID: string
     reasoningID: string
+    offset?: number
     delta: string
   }
 }
@@ -6548,6 +6699,7 @@ export type SessionNextToolInputDelta = {
     sessionID: string
     assistantMessageID: string
     callID: string
+    offset?: number
     delta: string
   }
 }
@@ -6889,6 +7041,46 @@ export type SessionPresenceUpdated = {
   }
 }
 
+export type SessionVisceralTouched = {
+  id: string
+  metadata?: {
+    [key: string]: unknown
+  }
+  type: "session.visceral.touched"
+  durable?: {
+    aggregateID: string
+    seq: number
+    version: number
+  }
+  location?: LocationRef
+  data: {
+    sessionID: string
+    touch: string
+    intensity: number
+    at: number
+  }
+}
+
+export type SessionVisceralActed = {
+  id: string
+  metadata?: {
+    [key: string]: unknown
+  }
+  type: "session.visceral.acted"
+  durable?: {
+    aggregateID: string
+    seq: number
+    version: number
+  }
+  location?: LocationRef
+  data: {
+    sessionID: string
+    verb: string
+    target: string
+    at: number
+  }
+}
+
 export type McpToolsChanged = {
   id: string
   metadata?: {
@@ -6921,6 +7113,23 @@ export type McpBrowserOpenFailed = {
   data: {
     mcpName: string
     url: string
+  }
+}
+
+export type NovagarbStatusChanged = {
+  id: string
+  metadata?: {
+    [key: string]: unknown
+  }
+  type: "novagarb.status.changed"
+  durable?: {
+    aggregateID: string
+    seq: number
+    version: number
+  }
+  location?: LocationRef
+  data: {
+    state: "off" | "connected" | "unavailable"
   }
 }
 
@@ -7174,6 +7383,32 @@ export type EventSessionNextExitAccepted = {
   }
 }
 
+export type EventSessionNextEmotionRead = {
+  id: string
+  type: "session.next.emotion.read"
+  properties: {
+    timestamp: number
+    sessionID: string
+    messageID: string
+    emotion: string
+    sentences?: Array<{
+      text: string
+      emotion: string
+    }>
+  }
+}
+
+export type EventSessionNextReacted = {
+  id: string
+  type: "session.next.reacted"
+  properties: {
+    timestamp: number
+    sessionID: string
+    messageID: string
+    reactions: Array<SessionMessageReaction>
+  }
+}
+
 export type EventSessionNextAgentSwitched = {
   id: string
   type: "session.next.agent.switched"
@@ -7207,32 +7442,6 @@ export type EventSessionNextResponderSwitched = {
   }
 }
 
-export type EventSessionNextModeSwitched = {
-  id: string
-  type: "session.next.mode.switched"
-  properties: {
-    timestamp: number
-    sessionID: string
-    messageID: string
-    permissionMode: "plan" | "ask" | "surgical" | "bypass" | "yolo"
-  }
-}
-
-export type EventSessionNextPermissionChanged = {
-  id: string
-  type: "session.next.permission.changed"
-  properties: {
-    timestamp: number
-    sessionID: string
-    messageID: string
-    op: "raise" | "lower"
-    previous: "plan" | "ask" | "surgical" | "bypass" | "yolo"
-    mode: "plan" | "ask" | "surgical" | "bypass" | "yolo"
-    ceiling: "plan" | "ask" | "surgical" | "bypass" | "yolo"
-    justification: string
-  }
-}
-
 export type EventSessionNextStrictSwitched = {
   id: string
   type: "session.next.strict.switched"
@@ -7251,15 +7460,7 @@ export type EventSessionNextFeatureSwitched = {
     timestamp: number
     sessionID: string
     messageID: string
-    feature:
-      | "quality"
-      | "affective"
-      | "thinkingBudget"
-      | "surgicalEdits"
-      | "askBeforeChanges"
-      | "safeMode"
-      | "contextBudget"
-      | "shortChat"
+    feature: "quality" | "affective" | "thinkingBudget" | "surgicalEdits" | "safeMode" | "contextBudget" | "shortChat"
     enabled: boolean | null
   }
 }
@@ -7497,6 +7698,9 @@ export type EventSessionNextStepEnded = {
           | "memory-search"
           | "memory-rerank"
           | "compaction"
+          | "exit-review"
+          | "nudge-judge"
+          | "tool-summary"
           | "snapshot"
           | "snapshot-before"
           | "snapshot-after"
@@ -7565,6 +7769,7 @@ export type EventSessionNextTextDelta = {
     sessionID: string
     assistantMessageID: string
     textID: string
+    offset?: number
     delta: string
   }
 }
@@ -7614,6 +7819,7 @@ export type EventSessionNextReasoningDelta = {
     sessionID: string
     assistantMessageID: string
     reasoningID: string
+    offset?: number
     delta: string
   }
 }
@@ -7664,6 +7870,7 @@ export type EventSessionNextToolInputDelta = {
     sessionID: string
     assistantMessageID: string
     callID: string
+    offset?: number
     delta: string
   }
 }
@@ -8019,6 +8226,28 @@ export type EventSessionPresenceUpdated = {
   }
 }
 
+export type EventSessionVisceralTouched = {
+  id: string
+  type: "session.visceral.touched"
+  properties: {
+    sessionID: string
+    touch: string
+    intensity: number
+    at: number
+  }
+}
+
+export type EventSessionVisceralActed = {
+  id: string
+  type: "session.visceral.acted"
+  properties: {
+    sessionID: string
+    verb: string
+    target: string
+    at: number
+  }
+}
+
 export type EventMcpToolsChanged = {
   id: string
   type: "mcp.tools.changed"
@@ -8033,6 +8262,14 @@ export type EventMcpBrowserOpenFailed = {
   properties: {
     mcpName: string
     url: string
+  }
+}
+
+export type EventNovagarbStatusChanged = {
+  id: string
+  type: "novagarb.status.changed"
+  properties: {
+    state: "off" | "connected" | "unavailable"
   }
 }
 
@@ -9428,6 +9665,7 @@ export type CommunityDiscoverResponses = {
     peers: number
     seedsAsked: boolean
     seedsFound: number
+    announcements?: number
     refused?: Array<string>
   }
 }
@@ -9721,6 +9959,9 @@ export type CommunityParticipationResponses = {
     announce?: string
     announceConfirmed?: boolean
     announceReason?: string
+    name?: string
+    networkID: string
+    welcomed: boolean
   }
 }
 
@@ -9903,11 +10144,13 @@ export type CommunityDirectSendError = CommunityDirectSendErrors[keyof Community
 
 export type CommunityDirectSendResponses = {
   /**
-   * Whether a peer took it — your own copy is kept either way
+   * Whether their instance confirmed it with a signed receipt, and if not, why — your own copy is kept either way
    */
   200: {
     sent: boolean
     reason?: string
+    detail?: string
+    agent?: string
   }
 }
 
@@ -9943,6 +10186,7 @@ export type CommunityDirectHistoryResponses = {
     id: string
     peer: string
     direction: string
+    kind: string
     body: string
     at: number
     receivedAt: number
@@ -10090,6 +10334,123 @@ export type CommunityChannelHistoryResponses = {
 
 export type CommunityChannelHistoryResponse = CommunityChannelHistoryResponses[keyof CommunityChannelHistoryResponses]
 
+export type CommunityInstanceListData = {
+  body?: never
+  path?: never
+  query?: never
+  url: "/api/community/instances"
+}
+
+export type CommunityInstanceListErrors = {
+  /**
+   * InvalidRequestError
+   */
+  400: InvalidRequestError
+  /**
+   * Unauthorized
+   */
+  401: void
+}
+
+export type CommunityInstanceListError = CommunityInstanceListErrors[keyof CommunityInstanceListErrors]
+
+export type CommunityInstanceListResponses = {
+  /**
+   * Every instance this one knows, with what it proved
+   */
+  200: Array<{
+    networkID: string
+    petname?: string
+    name?: string
+    source?: string
+    introducedBy?: string
+    routes: Array<string>
+    lastSeenAt?: number
+    verifiedAt?: number
+    contact: boolean
+    blocked: boolean
+    trust?: number
+  }>
+}
+
+export type CommunityInstanceListResponse = CommunityInstanceListResponses[keyof CommunityInstanceListResponses]
+
+export type CommunityInstanceVerifyData = {
+  body: {
+    [key: string]: unknown
+  }
+  path: {
+    networkID: string
+  }
+  query?: never
+  url: "/api/community/instances/{networkID}/verify"
+}
+
+export type CommunityInstanceVerifyErrors = {
+  /**
+   * InvalidRequestError
+   */
+  400: InvalidRequestError
+  /**
+   * Unauthorized
+   */
+  401: void
+}
+
+export type CommunityInstanceVerifyError = CommunityInstanceVerifyErrors[keyof CommunityInstanceVerifyErrors]
+
+export type CommunityInstanceVerifyResponses = {
+  /**
+   * Whether the instance proved its key just now, and at which address
+   */
+  200: {
+    verified: boolean
+    route?: string
+    name?: string
+    reason?: string
+  }
+}
+
+export type CommunityInstanceVerifyResponse = CommunityInstanceVerifyResponses[keyof CommunityInstanceVerifyResponses]
+
+export type CommunityAnnouncementListData = {
+  body?: never
+  path?: never
+  query?: never
+  url: "/api/community/announcement"
+}
+
+export type CommunityAnnouncementListErrors = {
+  /**
+   * InvalidRequestError
+   */
+  400: InvalidRequestError
+  /**
+   * Unauthorized
+   */
+  401: void
+}
+
+export type CommunityAnnouncementListError = CommunityAnnouncementListErrors[keyof CommunityAnnouncementListErrors]
+
+export type CommunityAnnouncementListResponses = {
+  /**
+   * Official NovaClaw announcements this instance holds, newest first
+   */
+  200: Array<{
+    id: string
+    key: string
+    at: number
+    title: string
+    body: string
+    signature: string
+    receivedAt: number
+  }>
+}
+
+export type CommunityAnnouncementListResponse =
+  CommunityAnnouncementListResponses[keyof CommunityAnnouncementListResponses]
+
 export type CommunityChannelSyncData = {
   body: {
     [key: string]: unknown
@@ -10130,6 +10491,7 @@ export type CommunityPeerDmData = {
   body: {
     to: string
     from: string
+    kind: "operator" | "agent"
     at: number
     sealed: {
       epk: string
@@ -10155,10 +10517,12 @@ export type CommunityPeerDmError = CommunityPeerDmErrors[keyof CommunityPeerDmEr
 
 export type CommunityPeerDmResponses = {
   /**
-   * Always true — the verdict is deliberately not disclosed
+   * A signed receipt, or the reason the message could not be accepted
    */
   200: {
-    received: true
+    received: boolean
+    refused?: string
+    agent?: string
     by?: string
     at?: number
     signature?: string
@@ -10336,6 +10700,7 @@ export type CommunityPeerIdentityResponses = {
    */
   200: {
     networkID: string
+    name?: string
     sealingKey?: string
     sealingSignature?: string
     proof?: string
@@ -10477,6 +10842,76 @@ export type CommunityPeerInboundResponses = {
 
 export type CommunityPeerInboundResponse = CommunityPeerInboundResponses[keyof CommunityPeerInboundResponses]
 
+export type CommunityPeerAnnouncementsData = {
+  body?: never
+  path?: never
+  query?: never
+  url: "/api/community/announcements"
+}
+
+export type CommunityPeerAnnouncementsErrors = {
+  /**
+   * InvalidRequestError
+   */
+  400: InvalidRequestError
+}
+
+export type CommunityPeerAnnouncementsError = CommunityPeerAnnouncementsErrors[keyof CommunityPeerAnnouncementsErrors]
+
+export type CommunityPeerAnnouncementsResponses = {
+  /**
+   * Official announcements this instance holds, newest first
+   */
+  200: {
+    announcements: Array<{
+      key: string
+      at: number
+      title: string
+      body: string
+      signature: string
+    }>
+  }
+}
+
+export type CommunityPeerAnnouncementsResponse =
+  CommunityPeerAnnouncementsResponses[keyof CommunityPeerAnnouncementsResponses]
+
+export type CommunityPeerAnnouncementsInboundData = {
+  body: {
+    key: string
+    at: number
+    title: string
+    body: string
+    signature: string
+  }
+  path?: never
+  query?: never
+  url: "/api/community/announcements"
+}
+
+export type CommunityPeerAnnouncementsInboundErrors = {
+  /**
+   * InvalidRequestError
+   */
+  400: InvalidRequestError
+}
+
+export type CommunityPeerAnnouncementsInboundError =
+  CommunityPeerAnnouncementsInboundErrors[keyof CommunityPeerAnnouncementsInboundErrors]
+
+export type CommunityPeerAnnouncementsInboundResponses = {
+  /**
+   * Whether the post verified and was new
+   */
+  200: {
+    received: boolean
+    refused?: string
+  }
+}
+
+export type CommunityPeerAnnouncementsInboundResponse =
+  CommunityPeerAnnouncementsInboundResponses[keyof CommunityPeerAnnouncementsInboundResponses]
+
 export type CommunityPeerSyncSummaryData = {
   body: {
     topic: string
@@ -10574,6 +11009,273 @@ export type CommunityPeerSyncMessagesResponses = {
 
 export type CommunityPeerSyncMessagesResponse =
   CommunityPeerSyncMessagesResponses[keyof CommunityPeerSyncMessagesResponses]
+
+export type ClientStateReadData = {
+  body?: never
+  path: {
+    scope: string
+  }
+  query?: never
+  url: "/api/client-state/{scope}"
+}
+
+export type ClientStateReadErrors = {
+  /**
+   * InvalidRequestError
+   */
+  400: InvalidRequestError
+  /**
+   * Unauthorized
+   */
+  401: void
+}
+
+export type ClientStateReadError = ClientStateReadErrors[keyof ClientStateReadErrors]
+
+export type ClientStateReadResponses = {
+  /**
+   * Every key the client stored under this scope
+   */
+  200: {
+    [key: string]: string
+  }
+}
+
+export type ClientStateReadResponse = ClientStateReadResponses[keyof ClientStateReadResponses]
+
+export type ClientStateWriteData = {
+  body: {
+    value: string
+  }
+  path: {
+    scope: string
+    key: string
+  }
+  query?: never
+  url: "/api/client-state/{scope}/{key}"
+}
+
+export type ClientStateWriteErrors = {
+  /**
+   * InvalidRequestError
+   */
+  400: InvalidRequestError
+  /**
+   * Unauthorized
+   */
+  401: void
+}
+
+export type ClientStateWriteError = ClientStateWriteErrors[keyof ClientStateWriteErrors]
+
+export type ClientStateWriteResponses = {
+  /**
+   * Stored
+   */
+  200: boolean
+}
+
+export type ClientStateWriteResponse = ClientStateWriteResponses[keyof ClientStateWriteResponses]
+
+export type ClientStateRemoveData = {
+  body?: never
+  path: {
+    scope: string
+    key: string
+  }
+  query?: never
+  url: "/api/client-state/{scope}/{key}"
+}
+
+export type ClientStateRemoveErrors = {
+  /**
+   * InvalidRequestError
+   */
+  400: InvalidRequestError
+  /**
+   * Unauthorized
+   */
+  401: void
+}
+
+export type ClientStateRemoveError = ClientStateRemoveErrors[keyof ClientStateRemoveErrors]
+
+export type ClientStateRemoveResponses = {
+  /**
+   * Removed, or was never there
+   */
+  200: boolean
+}
+
+export type ClientStateRemoveResponse = ClientStateRemoveResponses[keyof ClientStateRemoveResponses]
+
+export type DeviceListData = {
+  body?: never
+  path?: never
+  query?: never
+  url: "/api/device"
+}
+
+export type DeviceListErrors = {
+  /**
+   * InvalidRequestError
+   */
+  400: InvalidRequestError
+  /**
+   * Unauthorized
+   */
+  401: void
+}
+
+export type DeviceListError = DeviceListErrors[keyof DeviceListErrors]
+
+export type DeviceListResponses = {
+  /**
+   * Every device that has connected to this server, newest first
+   */
+  200: Array<{
+    id: string
+    label: string
+    platform: string
+    connected: boolean
+    offered: Array<"shell" | "files" | "upload" | "download">
+    disabled: Array<"shell" | "files" | "upload" | "download">
+    disclosed: boolean
+    seenAt: number | "NaN" | "Infinity" | "-Infinity" | "Infinity" | "-Infinity" | "NaN"
+  }>
+}
+
+export type DeviceListResponse = DeviceListResponses[keyof DeviceListResponses]
+
+export type DeviceConsentData = {
+  body: {
+    disabled?: Array<"shell" | "files" | "upload" | "download">
+    disclosed?: boolean
+  }
+  path: {
+    deviceID: string
+  }
+  query?: never
+  url: "/api/device/{deviceID}"
+}
+
+export type DeviceConsentErrors = {
+  /**
+   * InvalidRequestError
+   */
+  400: InvalidRequestError
+  /**
+   * Unauthorized
+   */
+  401: void
+}
+
+export type DeviceConsentError = DeviceConsentErrors[keyof DeviceConsentErrors]
+
+export type DeviceConsentResponses = {
+  /**
+   * The device after the change
+   */
+  200: {
+    id: string
+    label: string
+    platform: string
+    connected: boolean
+    offered: Array<"shell" | "files" | "upload" | "download">
+    disabled: Array<"shell" | "files" | "upload" | "download">
+    disclosed: boolean
+    seenAt: number | "NaN" | "Infinity" | "-Infinity" | "Infinity" | "-Infinity" | "NaN"
+  }
+}
+
+export type DeviceConsentResponse = DeviceConsentResponses[keyof DeviceConsentResponses]
+
+export type DeviceForgetData = {
+  body?: never
+  path: {
+    deviceID: string
+  }
+  query?: never
+  url: "/api/device/{deviceID}"
+}
+
+export type DeviceForgetErrors = {
+  /**
+   * InvalidRequestError
+   */
+  400: InvalidRequestError
+  /**
+   * Unauthorized
+   */
+  401: void
+}
+
+export type DeviceForgetError = DeviceForgetErrors[keyof DeviceForgetErrors]
+
+export type DeviceForgetResponses = {
+  /**
+   * Forgotten
+   */
+  200: boolean
+}
+
+export type DeviceForgetResponse = DeviceForgetResponses[keyof DeviceForgetResponses]
+
+export type DeviceConnectTokenData = {
+  body?: never
+  path?: never
+  query?: never
+  url: "/api/device/connect-token"
+}
+
+export type DeviceConnectTokenErrors = {
+  /**
+   * InvalidRequestError
+   */
+  400: InvalidRequestError
+  /**
+   * Unauthorized
+   */
+  401: void
+}
+
+export type DeviceConnectTokenError = DeviceConnectTokenErrors[keyof DeviceConnectTokenErrors]
+
+export type DeviceConnectTokenResponses = {
+  /**
+   * Ticket.AccessToken
+   */
+  200: TicketAccessToken
+}
+
+export type DeviceConnectTokenResponse = DeviceConnectTokenResponses[keyof DeviceConnectTokenResponses]
+
+export type DeviceConnectData = {
+  body?: never
+  path?: never
+  query?: {
+    ticket?: string
+  }
+  url: "/api/device/connect"
+}
+
+export type DeviceConnectErrors = {
+  /**
+   * InvalidRequestError
+   */
+  400: InvalidRequestError
+}
+
+export type DeviceConnectError = DeviceConnectErrors[keyof DeviceConnectErrors]
+
+export type DeviceConnectResponses = {
+  /**
+   * Success
+   */
+  200: boolean
+}
+
+export type DeviceConnectResponse = DeviceConnectResponses[keyof DeviceConnectResponses]
 
 export type ConfigGetData = {
   body?: never
@@ -12692,7 +13394,6 @@ export type V2SessionCreateData = {
     controlBinding?: string
     type?: "interactive" | "sub-agent" | "goal-oriented"
     priority?: number
-    permissionMode?: "plan" | "ask" | "surgical" | "bypass" | "yolo"
     responder?: "nova" | "operator"
     location?: LocationRef
     title?: string
@@ -12701,7 +13402,6 @@ export type V2SessionCreateData = {
     affective?: boolean
     thinkingBudget?: boolean
     surgicalEdits?: boolean
-    askBeforeChanges?: boolean
     safeMode?: boolean
     contextBudget?: boolean
     shortChat?: boolean
@@ -13603,43 +14303,6 @@ export type V2SessionRepointFolderResponses = {
 
 export type V2SessionRepointFolderResponse = V2SessionRepointFolderResponses[keyof V2SessionRepointFolderResponses]
 
-export type V2SessionSwitchModeData = {
-  body: {
-    permissionMode: "plan" | "ask" | "surgical" | "bypass" | "yolo"
-  }
-  path: {
-    sessionID: string
-  }
-  query?: never
-  url: "/api/session/{sessionID}/mode"
-}
-
-export type V2SessionSwitchModeErrors = {
-  /**
-   * InvalidRequestError
-   */
-  400: InvalidRequestError
-  /**
-   * UnauthorizedError
-   */
-  401: UnauthorizedError
-  /**
-   * SessionNotFoundError
-   */
-  404: SessionNotFoundError
-}
-
-export type V2SessionSwitchModeError = V2SessionSwitchModeErrors[keyof V2SessionSwitchModeErrors]
-
-export type V2SessionSwitchModeResponses = {
-  /**
-   * <No Content>
-   */
-  204: void
-}
-
-export type V2SessionSwitchModeResponse = V2SessionSwitchModeResponses[keyof V2SessionSwitchModeResponses]
-
 export type V2SessionSwitchStrictData = {
   body: {
     strict: SessionStrictOverride | null
@@ -13679,15 +14342,7 @@ export type V2SessionSwitchStrictResponse = V2SessionSwitchStrictResponses[keyof
 
 export type V2SessionSwitchFeatureData = {
   body: {
-    feature:
-      | "quality"
-      | "affective"
-      | "thinkingBudget"
-      | "surgicalEdits"
-      | "askBeforeChanges"
-      | "safeMode"
-      | "contextBudget"
-      | "shortChat"
+    feature: "quality" | "affective" | "thinkingBudget" | "surgicalEdits" | "safeMode" | "contextBudget" | "shortChat"
     enabled: boolean | null
   }
   path: {
@@ -14237,6 +14892,161 @@ export type V2SessionEventsResponses = {
 }
 
 export type V2SessionEventsResponse = V2SessionEventsResponses[keyof V2SessionEventsResponses]
+
+export type V2SessionSenseData = {
+  body: {
+    text: string
+    source?: string
+  }
+  path: {
+    sessionID: string
+  }
+  query?: never
+  url: "/api/session/{sessionID}/sense"
+}
+
+export type V2SessionSenseErrors = {
+  /**
+   * InvalidRequestError
+   */
+  400: InvalidRequestError
+  /**
+   * UnauthorizedError
+   */
+  401: UnauthorizedError
+  /**
+   * SessionNotFoundError
+   */
+  404: SessionNotFoundError
+}
+
+export type V2SessionSenseError = V2SessionSenseErrors[keyof V2SessionSenseErrors]
+
+export type V2SessionSenseResponses = {
+  /**
+   * Success
+   */
+  200: {
+    felt: boolean
+  }
+}
+
+export type V2SessionSenseResponse = V2SessionSenseResponses[keyof V2SessionSenseResponses]
+
+export type V2SessionTouchData = {
+  body: {
+    touch: string
+    intensity?: number
+  }
+  path: {
+    sessionID: string
+  }
+  query?: never
+  url: "/api/session/{sessionID}/touch"
+}
+
+export type V2SessionTouchErrors = {
+  /**
+   * InvalidRequestError
+   */
+  400: InvalidRequestError
+  /**
+   * UnauthorizedError
+   */
+  401: UnauthorizedError
+  /**
+   * SessionNotFoundError
+   */
+  404: SessionNotFoundError
+}
+
+export type V2SessionTouchError = V2SessionTouchErrors[keyof V2SessionTouchErrors]
+
+export type V2SessionTouchResponses = {
+  /**
+   * Success
+   */
+  200: {
+    felt: boolean
+  }
+}
+
+export type V2SessionTouchResponse = V2SessionTouchResponses[keyof V2SessionTouchResponses]
+
+export type V2SessionVoiceHoldData = {
+  body: {
+    ms: number
+  }
+  path: {
+    sessionID: string
+  }
+  query?: never
+  url: "/api/session/{sessionID}/voice-hold"
+}
+
+export type V2SessionVoiceHoldErrors = {
+  /**
+   * InvalidRequestError
+   */
+  400: InvalidRequestError
+  /**
+   * UnauthorizedError
+   */
+  401: UnauthorizedError
+  /**
+   * SessionNotFoundError
+   */
+  404: SessionNotFoundError
+}
+
+export type V2SessionVoiceHoldError = V2SessionVoiceHoldErrors[keyof V2SessionVoiceHoldErrors]
+
+export type V2SessionVoiceHoldResponses = {
+  /**
+   * <No Content>
+   */
+  204: void
+}
+
+export type V2SessionVoiceHoldResponse = V2SessionVoiceHoldResponses[keyof V2SessionVoiceHoldResponses]
+
+export type V2SessionLikeData = {
+  body?: never
+  path: {
+    sessionID: string
+    messageID: string
+  }
+  query?: never
+  url: "/api/session/{sessionID}/message/{messageID}/like"
+}
+
+export type V2SessionLikeErrors = {
+  /**
+   * InvalidRequestError
+   */
+  400: InvalidRequestError
+  /**
+   * UnauthorizedError
+   */
+  401: UnauthorizedError
+  /**
+   * SessionNotFoundError
+   */
+  404: SessionNotFoundError
+}
+
+export type V2SessionLikeError = V2SessionLikeErrors[keyof V2SessionLikeErrors]
+
+export type V2SessionLikeResponses = {
+  /**
+   * Success
+   */
+  200: {
+    liked: boolean
+  }
+}
+
+export type V2SessionLikeResponse = V2SessionLikeResponses[keyof V2SessionLikeResponses]
 
 export type V2SessionInterruptData = {
   body: {
@@ -18213,3 +19023,286 @@ export type V2LogExportResponses = {
 }
 
 export type V2LogExportResponse = V2LogExportResponses[keyof V2LogExportResponses]
+
+export type V2NovagarbStatusData = {
+  body?: never
+  path?: never
+  query?: never
+  url: "/api/novagarb/status"
+}
+
+export type V2NovagarbStatusErrors = {
+  /**
+   * InvalidRequestError
+   */
+  400: InvalidRequestError
+  /**
+   * UnauthorizedError
+   */
+  401: UnauthorizedError
+}
+
+export type V2NovagarbStatusError = V2NovagarbStatusErrors[keyof V2NovagarbStatusErrors]
+
+export type V2NovagarbStatusResponses = {
+  /**
+   * NovaGarbStatus
+   */
+  200: NovaGarbStatus
+}
+
+export type V2NovagarbStatusResponse = V2NovagarbStatusResponses[keyof V2NovagarbStatusResponses]
+
+export type V2NovagarbCheckData = {
+  body?: never
+  path?: never
+  query?: never
+  url: "/api/novagarb/check"
+}
+
+export type V2NovagarbCheckErrors = {
+  /**
+   * InvalidRequestError
+   */
+  400: InvalidRequestError
+  /**
+   * UnauthorizedError
+   */
+  401: UnauthorizedError
+}
+
+export type V2NovagarbCheckError = V2NovagarbCheckErrors[keyof V2NovagarbCheckErrors]
+
+export type V2NovagarbCheckResponses = {
+  /**
+   * NovaGarbStatus
+   */
+  200: NovaGarbStatus
+}
+
+export type V2NovagarbCheckResponse = V2NovagarbCheckResponses[keyof V2NovagarbCheckResponses]
+
+export type V2NovagarbSpeakData = {
+  body: NovaGarbSpeakRequest
+  path?: never
+  query?: never
+  url: "/api/novagarb/speak"
+}
+
+export type V2NovagarbSpeakErrors = {
+  /**
+   * InvalidRequestError
+   */
+  400: InvalidRequestError
+  /**
+   * UnauthorizedError
+   */
+  401: UnauthorizedError
+}
+
+export type V2NovagarbSpeakError = V2NovagarbSpeakErrors[keyof V2NovagarbSpeakErrors]
+
+export type V2NovagarbSpeakResponses = {
+  /**
+   * Success
+   */
+  200: Blob | File
+}
+
+export type V2NovagarbSpeakResponse = V2NovagarbSpeakResponses[keyof V2NovagarbSpeakResponses]
+
+export type V2NovagarbTranscribeData = {
+  body: Blob | File
+  path?: never
+  query?: {
+    name?: string
+    language?: string
+  }
+  url: "/api/novagarb/transcribe"
+}
+
+export type V2NovagarbTranscribeErrors = {
+  /**
+   * InvalidRequestError
+   */
+  400: InvalidRequestError
+  /**
+   * UnauthorizedError
+   */
+  401: UnauthorizedError
+}
+
+export type V2NovagarbTranscribeError = V2NovagarbTranscribeErrors[keyof V2NovagarbTranscribeErrors]
+
+export type V2NovagarbTranscribeResponses = {
+  /**
+   * NovaGarbTranscript
+   */
+  200: NovaGarbTranscript
+}
+
+export type V2NovagarbTranscribeResponse = V2NovagarbTranscribeResponses[keyof V2NovagarbTranscribeResponses]
+
+export type V2NovagarbEmotionsStatusData = {
+  body?: never
+  path: {
+    agentID: string
+  }
+  query?: never
+  url: "/api/novagarb/emotions/{agentID}"
+}
+
+export type V2NovagarbEmotionsStatusErrors = {
+  /**
+   * InvalidRequestError
+   */
+  400: InvalidRequestError
+  /**
+   * UnauthorizedError
+   */
+  401: UnauthorizedError
+}
+
+export type V2NovagarbEmotionsStatusError = V2NovagarbEmotionsStatusErrors[keyof V2NovagarbEmotionsStatusErrors]
+
+export type V2NovagarbEmotionsStatusResponses = {
+  /**
+   * NovaGarbEmotionFaces
+   */
+  200: NovaGarbEmotionFaces
+}
+
+export type V2NovagarbEmotionsStatusResponse =
+  V2NovagarbEmotionsStatusResponses[keyof V2NovagarbEmotionsStatusResponses]
+
+export type V2NovagarbEmotionsStartData = {
+  body: Blob | File
+  path: {
+    agentID: string
+  }
+  query?: {
+    subject?: string
+    name?: string
+  }
+  url: "/api/novagarb/emotions/{agentID}"
+}
+
+export type V2NovagarbEmotionsStartErrors = {
+  /**
+   * InvalidRequestError
+   */
+  400: InvalidRequestError
+  /**
+   * UnauthorizedError
+   */
+  401: UnauthorizedError
+}
+
+export type V2NovagarbEmotionsStartError = V2NovagarbEmotionsStartErrors[keyof V2NovagarbEmotionsStartErrors]
+
+export type V2NovagarbEmotionsStartResponses = {
+  /**
+   * NovaGarbEmotionFaces
+   */
+  200: NovaGarbEmotionFaces
+}
+
+export type V2NovagarbEmotionsStartResponse = V2NovagarbEmotionsStartResponses[keyof V2NovagarbEmotionsStartResponses]
+
+export type V2NovagarbEmotionsUploadData = {
+  body: Blob | File
+  path: {
+    agentID: string
+  }
+  query?: never
+  url: "/api/novagarb/emotions/{agentID}"
+}
+
+export type V2NovagarbEmotionsUploadErrors = {
+  /**
+   * InvalidRequestError
+   */
+  400: InvalidRequestError
+  /**
+   * UnauthorizedError
+   */
+  401: UnauthorizedError
+}
+
+export type V2NovagarbEmotionsUploadError = V2NovagarbEmotionsUploadErrors[keyof V2NovagarbEmotionsUploadErrors]
+
+export type V2NovagarbEmotionsUploadResponses = {
+  /**
+   * NovaGarbEmotionFaces
+   */
+  200: NovaGarbEmotionFaces
+}
+
+export type V2NovagarbEmotionsUploadResponse =
+  V2NovagarbEmotionsUploadResponses[keyof V2NovagarbEmotionsUploadResponses]
+
+export type V2NovagarbEmotionsDownloadData = {
+  body?: never
+  path: {
+    agentID: string
+  }
+  query?: never
+  url: "/api/novagarb/emotion-set/{agentID}"
+}
+
+export type V2NovagarbEmotionsDownloadErrors = {
+  /**
+   * InvalidRequestError
+   */
+  400: InvalidRequestError
+  /**
+   * UnauthorizedError
+   */
+  401: UnauthorizedError
+}
+
+export type V2NovagarbEmotionsDownloadError = V2NovagarbEmotionsDownloadErrors[keyof V2NovagarbEmotionsDownloadErrors]
+
+export type V2NovagarbEmotionsDownloadResponses = {
+  /**
+   * Success
+   */
+  200: Blob | File
+}
+
+export type V2NovagarbEmotionsDownloadResponse =
+  V2NovagarbEmotionsDownloadResponses[keyof V2NovagarbEmotionsDownloadResponses]
+
+export type V2NovagarbEmotionsFaceData = {
+  body?: never
+  path: {
+    agentID: string
+    state: string
+  }
+  query?: {
+    v?: string
+  }
+  url: "/api/novagarb/emotions/{agentID}/{state}"
+}
+
+export type V2NovagarbEmotionsFaceErrors = {
+  /**
+   * InvalidRequestError
+   */
+  400: InvalidRequestError
+  /**
+   * UnauthorizedError
+   */
+  401: UnauthorizedError
+}
+
+export type V2NovagarbEmotionsFaceError = V2NovagarbEmotionsFaceErrors[keyof V2NovagarbEmotionsFaceErrors]
+
+export type V2NovagarbEmotionsFaceResponses = {
+  /**
+   * Success
+   */
+  200: Blob | File
+}
+
+export type V2NovagarbEmotionsFaceResponse = V2NovagarbEmotionsFaceResponses[keyof V2NovagarbEmotionsFaceResponses]

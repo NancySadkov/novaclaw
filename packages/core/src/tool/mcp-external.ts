@@ -95,21 +95,15 @@ const toContent = (result: unknown): ReadonlyArray<Content> => {
   ]
 }
 
-export const fromMcpTool = (
-  tool: AiSdkTool,
-  options?: { gate?: (context: Context) => Effect.Effect<void, Failure> },
-): AnyTool =>
+export const fromMcpTool = (tool: AiSdkTool): AnyTool =>
   makeExternal({
     description: tool.description ?? "",
     inputSchema: rawSchema(tool),
     execute: (input, context) =>
-      Effect.suspend(() => options?.gate?.(context) ?? Effect.void).pipe(
-        Effect.andThen(
-          Effect.tryPromise({
-            try: () => tool.execute!(input, { toolCallId: context.toolCallID, messages: [] }),
-            catch: (error) => new Failure({ message: error instanceof Error ? error.message : String(error) }),
-          }),
-        ),
+      Effect.tryPromise({
+        try: () => tool.execute!(input, { toolCallId: context.toolCallID, messages: [] }),
+        catch: (error) => new Failure({ message: error instanceof Error ? error.message : String(error) }),
+      }).pipe(
         Effect.map((result) => ({
           structured: (result as { structuredContent?: unknown } | undefined)?.structuredContent ?? result,
           content: toContent(result),

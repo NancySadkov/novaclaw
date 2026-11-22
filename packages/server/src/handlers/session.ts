@@ -38,7 +38,15 @@ import { SessionExecution } from "@novaclaw/core/session/execution"
 import { SessionSchema } from "@novaclaw/core/session/schema"
 import { SessionRead } from "@novaclaw/core/session/read"
 import { SessionEffectiveConfig } from "@novaclaw/core/session/effective-config"
+import { StopMark } from "@novaclaw/core/session/stop-mark"
 import { EventV2 } from "@novaclaw/core/event"
+import { Reaction } from "@novaclaw/core/reaction"
+import { VoiceHold } from "@novaclaw/core/session/voice-hold"
+import { Senses } from "@novaclaw/core/visceral/senses"
+import { Touch } from "@novaclaw/core/visceral/touch"
+import { Visceral } from "@novaclaw/core/visceral"
+import { instanceOwnerName } from "@novaclaw/core/agent/instance-owner"
+import { Steering } from "@novaclaw/core/session/steering"
 import { SessionEvent } from "@novaclaw/core/session/event"
 import { resolveConfigView } from "./session-config"
 import { BashJobs } from "@novaclaw/core/tool/bash-jobs"
@@ -156,7 +164,6 @@ const SessionCatalogHandler = handlerLayer(
                   controlBinding: ctx.payload.controlBinding,
                   type: ctx.payload.type,
                   priority: ctx.payload.priority,
-                  permissionMode: ctx.payload.permissionMode,
                   responder: ctx.payload.responder,
                   title: ctx.payload.title,
                   strict: ctx.payload.strict,
@@ -164,7 +171,6 @@ const SessionCatalogHandler = handlerLayer(
                   affective: ctx.payload.affective,
                   thinkingBudget: ctx.payload.thinkingBudget,
                   surgicalEdits: ctx.payload.surgicalEdits,
-                  askBeforeChanges: ctx.payload.askBeforeChanges,
                   safeMode: ctx.payload.safeMode,
                   contextBudget: ctx.payload.contextBudget,
                   shortChat: ctx.payload.shortChat,
@@ -716,24 +722,6 @@ const SessionControlHandler = handlerLayer(
           }),
         )
         .handle(
-          "session.switchMode",
-          Effect.fn(function* (ctx) {
-            yield* session
-              .switchMode({ sessionID: ctx.params.sessionID, permissionMode: ctx.payload.permissionMode })
-              .pipe(
-                Effect.catchTag("Session.NotFoundError", (error) =>
-                  Effect.fail(
-                    new SessionNotFoundError({
-                      sessionID: error.sessionID,
-                      message: `Session not found: ${error.sessionID}`,
-                    }),
-                  ),
-                ),
-              )
-            return HttpApiSchema.NoContent.make()
-          }),
-        )
-        .handle(
           "session.shell",
           Effect.fn(function* (ctx) {
             yield* session.shell({ sessionID: ctx.params.sessionID, command: ctx.payload.command }).pipe(
@@ -807,10 +795,12 @@ const SessionRuntimeHandler = handlerLayer(
     Effect.gen(function* () {
       const session = yield* SessionV2.Service
       const agentConfigs = yield* AgentConfigStore.Service
+      const { db } = yield* Database.Service
 
       const resumePausedOfficer = Effect.fn("SessionRuntimeHandler.resumePausedOfficer")(function* (
         sessionID: SessionSchema.ID,
       ) {
+        yield* StopMark.clear(db, sessionID)
         const info = yield* session.get(sessionID).pipe(Effect.orElseSucceed(() => undefined))
         if (info === undefined || info.parentID !== undefined || info.agent === undefined) return
         const officerID = String(info.agent)
@@ -868,6 +858,7 @@ const SessionRuntimeHandler = handlerLayer(
         .handle(
           "session.compact",
           Effect.fn(function* (ctx) {
+            yield* resumePausedOfficer(ctx.params.sessionID)
             yield* session.compact({ sessionID: ctx.params.sessionID }).pipe(
               Effect.catchTag("Session.NotFoundError", (error) =>
                 Effect.fail(
@@ -1101,6 +1092,102 @@ const SessionObservationHandler = handlerLayer(
           ),
         )
         .handle(
+          "session.touch",
+          Effect.fn(function* (ctx) {
+            const target = yield* session.get(ctx.params.sessionID).pipe(
+              Effect.catchTag("Session.NotFoundError", (error) =>
+                Effect.fail(
+                  new SessionNotFoundError({ sessionID: error.sessionID, message: `Session not found: ${error.sessionID}` }),
+                ),
+              ),
+            )
+            const kind = Touch.named(ctx.payload.touch)
+            if (kind === undefined || target.agent === undefined) return { felt: false }
+            const agents = yield* AgentV2.Service
+            const officer = yield* agents.get(target.agent)
+            const feels = officer as { readonly touchDelivery?: unknown; readonly visceralMode?: unknown } | undefined
+            if (feels?.touchDelivery !== true || feels.visceralMode !== true) return { felt: false }
+            const owner = yield* agents.get(AgentV2.OWNER_ID)
+            const intensity = Math.max(0, Math.min(1, ctx.payload.intensity ?? kind.intensity))
+            const felt = yield* Senses.feel(db, ctx.params.sessionID, {
+              source: "touch",
+              text: Touch.sensation(owner?.name ?? instanceOwnerName(), kind, intensity),
+            })
+            if (felt) yield* execution.wake(ctx.params.sessionID)
+            return { felt }
+          }),
+        )
+        .handle(
+          "session.sense",
+          Effect.fn(function* (ctx) {
+            const target = yield* session.get(ctx.params.sessionID).pipe(
+              Effect.catchTag("Session.NotFoundError", (error) =>
+                Effect.fail(
+                  new SessionNotFoundError({ sessionID: error.sessionID, message: `Session not found: ${error.sessionID}` }),
+                ),
+              ),
+            )
+            if (target.agent === undefined) return { felt: false }
+            const agents = yield* AgentV2.Service
+            const officer = (yield* agents.get(target.agent)) as
+              | { readonly touchDelivery?: unknown; readonly visceralMode?: unknown; readonly worldActions?: unknown }
+              | undefined
+            if (officer?.visceralMode !== true) return { felt: false }
+            if (officer.touchDelivery !== true && Visceral.actVerbs(officer.worldActions).length === 0) return { felt: false }
+            const felt = yield* Senses.feel(db, ctx.params.sessionID, {
+              source: ctx.payload.source?.trim() || "world",
+              text: ctx.payload.text,
+            })
+            if (felt) yield* execution.wake(ctx.params.sessionID)
+            return { felt }
+          }),
+        )
+        .handle(
+          "session.voice.hold",
+          Effect.fn(function* (ctx) {
+            yield* VoiceHold.hold(db, ctx.params.sessionID, ctx.payload.ms)
+            return HttpApiSchema.NoContent.make()
+          }),
+        )
+        .handle(
+          "session.like",
+          Effect.fn(function* (ctx) {
+            const messages = yield* session.context(ctx.params.sessionID).pipe(
+              Effect.catchTag("Session.NotFoundError", (error) =>
+                Effect.fail(
+                  new SessionNotFoundError({ sessionID: error.sessionID, message: `Session not found: ${error.sessionID}` }),
+                ),
+              ),
+              Effect.orDie,
+            )
+            const target = messages.find((message) => message.id === ctx.params.messageID)
+            if (target?.type !== "assistant") return { liked: false }
+            const like = { emoji: Reaction.LIKE, by: "owner" as const }
+            const reactions = Reaction.toggle(target.reactions, like)
+            const liked = Reaction.has(reactions, like)
+            yield* events.publish(SessionEvent.Reacted, {
+              sessionID: ctx.params.sessionID,
+              messageID: target.id,
+              timestamp: yield* DateTime.now,
+              reactions: [...reactions],
+            })
+            if (liked) {
+              yield* Steering.inject(db, events, {
+                sessionID: ctx.params.sessionID,
+                reason: "reaction",
+                text: Reaction.likeNote(Reaction.replyText(target)),
+                once: true,
+              }).pipe(
+                Effect.catchCause((cause) =>
+                  Log.event("session.like.note.failed", { "session.id": ctx.params.sessionID, "session.cause": Log.fault(cause) }),
+                ),
+              )
+              yield* execution.wake(ctx.params.sessionID)
+            }
+            return { liked }
+          }),
+        )
+        .handle(
           "session.interrupt",
           Effect.fn(function* (ctx) {
             const target = yield* session.get(ctx.params.sessionID).pipe(
@@ -1269,7 +1356,7 @@ const agentLocation = (agentID: string | undefined) =>
     const folder = AgentWorkspace.folderFor({
       agentID,
       directory: agent.directory,
-      shortChat: agent.shortChat,
+      kind: AgentV2.kindOf(agent),
     })
     yield* Effect.promise(() => Scratch.ensureForAgent(agentID, agent.name ?? agentID)).pipe(Effect.ignore)
     return { directory: AbsolutePath.make(folder), workspaceID: requested.workspaceID }

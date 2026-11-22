@@ -1,7 +1,6 @@
 import { createSimpleContext } from "@novaclaw/ui/context"
-import type { AsyncStorage, SyncStorage } from "@solid-primitives/storage"
+import type { ServerStorage } from "@/utils/server-storage"
 import type { Accessor } from "solid-js"
-import { ServerConnection } from "./server"
 
 type PickerPaths = string | string[] | null
 type OpenDirectoryPickerOptions = { title?: string; multiple?: boolean }
@@ -46,13 +45,9 @@ type PlatformBase = {
 
   getPathForFile?(file: File): string
 
-  storage?: (name?: string) => SyncStorage | AsyncStorage
+  storage?: ServerStorage
 
   fetch?: typeof fetch
-
-  getDefaultServer?(): Promise<ServerConnection.Key | null>
-
-  setDefaultServer?(url: ServerConnection.Key | null): Promise<void> | void
 
   getDisplayBackend?(): Promise<DisplayBackend | null> | DisplayBackend | null
 
@@ -76,6 +71,21 @@ type PlatformBase = {
   recordFatalRendererError?(error: FatalRendererErrorLog): Promise<void>
 
   supervisor?: SupervisorPlatform
+
+  device?: DevicePlatform
+}
+
+export type DevicePlatform = {
+  identity(): Promise<{
+    key: string
+    label: string
+    platform: "desktop"
+    capabilities: ("shell" | "files" | "upload" | "download")[]
+    enabled: boolean
+    localServer: boolean
+  }>
+  execute(call: import("@/device-link/link").Call): Promise<import("@/device-link/link").Answer>
+  cancel(id: string): Promise<void>
 }
 
 export type SupervisorPhase =

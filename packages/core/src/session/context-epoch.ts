@@ -44,8 +44,9 @@ export function prepare(
     readonly snapshot: SystemContext.Snapshot
   }) => Effect.Effect<void>,
   expectPresence?: ReadonlyArray<SourcePresence>,
+  rewritePrefix?: boolean,
 ): Effect.Effect<Prepared, SystemContext.InitializationBlocked | ContextSnapshotDecodeError> {
-  return prepareOnce(db, events, context, sessionID, commitUpdate, expectPresence).pipe(
+  return prepareOnce(db, events, context, sessionID, commitUpdate, expectPresence, rewritePrefix).pipe(
     Effect.withSpan("SessionContextEpoch.prepare"),
   )
 }
@@ -60,6 +61,7 @@ const prepareOnce = Effect.fnUntraced(function* (
     readonly snapshot: SystemContext.Snapshot
   }) => Effect.Effect<void>,
   expectPresence?: ReadonlyArray<SourcePresence>,
+  rewritePrefix?: boolean,
 ) {
   const [value, stored, compaction] = yield* Effect.all(
     [context, find(db, sessionID), SessionHistory.latestCompaction(db, sessionID)],
@@ -77,7 +79,7 @@ const prepareOnce = Effect.fnUntraced(function* (
   const replacementSeq = compaction !== undefined && compaction.seq > stored.baseline_seq ? compaction.seq : undefined
   const presenceChanged = (expectPresence ?? []).some(({ key, present }) => (snapshot[key] !== undefined) !== present)
   const result =
-    replacementSeq || presenceChanged ? yield* SystemContext.replace(value, snapshot) : yield* SystemContext.reconcile(value, snapshot)
+    replacementSeq || presenceChanged || rewritePrefix === true ? yield* SystemContext.replace(value, snapshot) : yield* SystemContext.reconcile(value, snapshot)
   if (result._tag === "Unchanged" || result._tag === "ReplacementBlocked") {
     return { baseline: stored.baseline, baselineSeq: stored.baseline_seq, compaction: compaction ?? null }
   }

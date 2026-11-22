@@ -6,6 +6,7 @@ import { SchedulerDeviceCard, SchedulerModelGroupCard } from "@/pages/debug-sche
 import type { SchedulerDevice } from "@/utils/scheduler-api"
 import type { DeviceConfigEntry, DevicePolicyChange } from "@/utils/scheduler-device-policy"
 import type { SchedulerModelEntry, SchedulerModelGroup } from "@/utils/scheduler-grouping"
+import { openMaintenance, type SchedulerMaintenance } from "@/utils/scheduler-maintenance"
 
 
 let dispose: (() => void) | undefined
@@ -99,8 +100,8 @@ describe("SchedulerDeviceCard", () => {
     field.value = "1"
     field.dispatchEvent(new Event("input", { bubbles: true }))
     applyButton().click()
-    expect(changes[0]).toMatchObject({ deviceID: "192-168-178-40-8010", created: true })
-    expect(changes[0]!.entry).toEqual({ endpoints: ["http://192.168.178.40:8010"], concurrency: 1 })
+    expect(changes[0]).toMatchObject({ deviceID: "http://192.168.178.40:8010", created: true })
+    expect(changes[0]!.entry).toEqual({ endpoints: [], concurrency: 1 })
   })
 
   test("blanking the time slice writes 0 — the live-effective spelling — rather than deleting it", () => {
@@ -131,7 +132,7 @@ describe("SchedulerDeviceCard", () => {
     field.dispatchEvent(new Event("input", { bubbles: true }))
     applyButton().click()
     expect(changes[0]!.deviceID).toBe("provider.example/deepseek-v4-flash-vision-exp")
-    expect(changes[0]!.entry).toEqual({ endpoints: [], minRunMs: 600_000 })
+    expect(changes[0]!.entry).toEqual({ endpoints: [], minRunMs: 3_600_000 })
   })
 
   test("a locality choice is carried into the change", () => {
@@ -187,7 +188,7 @@ function mountGroup(
     readAt?: number
     now?: () => number
     rate?: (sessionID: string) => number | undefined
-    compaction?: (ownerID: string) => { readonly startedAt: number } | undefined
+    maintenance?: (ownerID: string) => SchedulerMaintenance | undefined
     folded?: boolean
     onFoldChange?: (folded: boolean) => void
     recovery?: { readonly failures: number; readonly next: number }
@@ -208,7 +209,7 @@ function mountGroup(
               readAt={options?.readAt}
               now={options?.now}
               rate={options?.rate}
-              compaction={options?.compaction}
+              maintenance={options?.maintenance}
               policy={options?.policy}
               recovery={options?.recovery}
               folded={options?.folded}
@@ -253,10 +254,24 @@ describe("SchedulerModelGroupCard", () => {
           modelEntry({ id: "ses_owner", state: "batch" }),
         ],
       },
-      compaction: (ownerID) => (ownerID === "ses_owner" ? { startedAt: readAt - 10_000 } : undefined),
+      maintenance: (ownerID) =>
+        ownerID === "ses_owner" ? openMaintenance([{ phase: "compaction", startedAt: readAt - 10_000 }]) : undefined,
     })
     const card = document.querySelector('[data-slot="debug-scheduler-model"]')!
     expect(card.textContent).toContain("compacting 1:15")
+  })
+
+  test("an officer reviewing its exit on its own seat says so, with how long it has taken", () => {
+    const readAt = 1_000_000
+    mountGroup(() => undefined, {
+      readAt,
+      now: () => readAt + 5_000,
+      group: { ...group, entries: [modelEntry({ id: "ses_owner", state: "batch" })] },
+      maintenance: (ownerID) =>
+        ownerID === "ses_owner" ? openMaintenance([{ phase: "exit-review", startedAt: readAt - 2_000 }]) : undefined,
+    })
+    const chip = document.querySelector('[data-maintenance="exit-review"]')!
+    expect(chip.textContent).toContain("reviewing exit 0:07")
   })
 
   const idleGroup: SchedulerModelGroup = {

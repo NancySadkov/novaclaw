@@ -24,7 +24,7 @@ import { LocationMutation } from "./location-mutation"
 import { LocationServiceMap } from "./location-service-map"
 import { BootProfile } from "./observability/boot-profile"
 import { displayPath } from "./util/path"
-import { PermissionV2 } from "./permission"
+import { Access } from "./access"
 import { PluginV2 } from "./plugin"
 import { PluginInternal } from "./plugin/internal"
 import { Policy } from "./policy"
@@ -75,7 +75,7 @@ export const locationServices = LayerNode.group([
   LocationMutation.node,
   FileMutation.node,
   FileObservation.node,
-  PermissionV2.node,
+  Access.node,
   ToolOutputStore.node,
   ExternalToolSource.node,
   ToolPolicyGate.node,

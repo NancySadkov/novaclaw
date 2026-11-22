@@ -1,5 +1,7 @@
 export * as SessionDrive from "./drive"
 
+import { ExitAnswer } from "../../tool/exit-answer"
+
 
 export type DriveType = "goal-oriented"
 
@@ -41,10 +43,7 @@ const SUB_AGENT_CONTINUE =
   "so this worker is not complete. Continue the assigned task, or if it is genuinely finished call the `exit` " +
   "tool with a short result summary."
 
-const INTERACTIVE_CONTINUE =
-  "Call the `exit` tool with your answer in its `result` argument. This is the only way to give your final answer. " +
-  'Example: `exit({"result":"The answer is 42."})`. Replace the example with your actual answer. ' +
-  "If work remains, finish it first, then call `exit`."
+const INTERACTIVE_CONTINUE = `${ExitAnswer.RULE} If work remains, finish it first, then call \`exit\`.`
 
 const goalContinue = (context: GoalContext | undefined) => {
   const goal = context?.goal?.trim()
@@ -93,7 +92,19 @@ const progressKey = (context: GoalContext | undefined): string =>
 
 export interface DriveAttendance {
   readonly operationMode: "interactive" | "unattended" | undefined
+  readonly exitReminders?: boolean | undefined
 }
+
+export const mayEndWithoutExit = (input: {
+  readonly shortChat: boolean
+  readonly sessionType: string | undefined
+  readonly operationMode: "interactive" | "unattended" | undefined
+  readonly exitReminders: boolean | undefined
+}): boolean =>
+  input.shortChat ||
+  (input.exitReminders === false &&
+    input.sessionType !== "sub-agent" &&
+    !unattendedMode({ operationMode: input.operationMode, sessionType: input.sessionType }))
 
 export const decide = (
   session: DriveSession | undefined,
@@ -109,7 +120,15 @@ export const decide = (
     return { kind: "terminated" }
   if (session?.type === "sub-agent") return { kind: "continue", message: SUB_AGENT_CONTINUE }
   if (session === undefined) return { kind: "idle" }
-  if (effective === undefined) return { kind: "continue", message: INTERACTIVE_CONTINUE }
+  if (effective === undefined)
+    return mayEndWithoutExit({
+      shortChat: false,
+      sessionType: session.type,
+      operationMode: attendance?.operationMode,
+      exitReminders: attendance?.exitReminders,
+    })
+      ? { kind: "idle" }
+      : { kind: "continue", message: INTERACTIVE_CONTINUE }
   if (effective === "goal-oriented") {
     if (context?.acceptedExit === true)
       return {

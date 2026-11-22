@@ -126,3 +126,42 @@ test("the executable loads its bundled code, circular async imports and resource
     rmSync(root, { recursive: true, force: true })
   }
 }, 30_000)
+
+test("🔴 a bundled server leaves Bun built-in packages to Bun, so WebSocket upgrades complete", async () => {
+  const root = mkdtempSync(resolve(import.meta.dir, "../../../tmp/bun-builtins-"))
+  const output = resolve(root, "server.mjs")
+  try {
+    writeFileSync(
+      resolve(root, "entry.ts"),
+      [
+        'import { createServer } from "node:http"',
+        'import { WebSocketServer } from "ws"',
+        "const server = createServer()",
+        "const wss = new WebSocketServer({ noServer: true })",
+        'server.on("upgrade", (req, socket, head) => setTimeout(() => wss.handleUpgrade(req, socket, head, (ws) => ws.send("upgraded")), 20))',
+        'server.listen(0, "127.0.0.1", () => console.log(server.address().port))',
+      ].join("\n"),
+    )
+    await bundleServer({ root, output, entryPoints: ["entry.ts"] })
+    expect(readFileSync(output, "utf8")).toMatch(/from"ws"/)
+    const child = Bun.spawn([process.execPath, output], { stdout: "pipe", stderr: "pipe", windowsHide: true })
+    try {
+      const reader = child.stdout.getReader()
+      const port = Number(new TextDecoder().decode((await reader.read()).value).trim())
+      const message = await new Promise<string>((done, fail) => {
+        const socket = new WebSocket(`ws://127.0.0.1:${port}`)
+        const deadline = setTimeout(() => fail(new Error("the upgrade never completed")), 5_000)
+        socket.onmessage = (event) => {
+          clearTimeout(deadline)
+          socket.close()
+          done(String(event.data))
+        }
+      })
+      expect(message).toBe("upgraded")
+    } finally {
+      child.kill()
+    }
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+}, 30_000)

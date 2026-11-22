@@ -2,7 +2,8 @@ import { expect, test } from "bun:test"
 import fs from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
-import { Duration, Effect, Stream } from "effect"
+import { Duration, Effect, Fiber, Stream } from "effect"
+import * as TestClock from "effect/testing/TestClock"
 import { LLM, LLMEvent, Message, Model, SystemPart, type LLMRequest } from "@novaclaw/llm"
 import * as OpenAIChat from "@novaclaw/llm/protocols/openai-compatible-chat"
 import { SessionCompaction } from "@novaclaw/core/session/compaction"
@@ -22,10 +23,10 @@ async function compact(input: {
   messages: unknown[]
   requestMessages?: unknown[]
   answer?: string
+  answers?: ReadonlyArray<string | undefined>
+  onSummaryFailure?: "retry" | "stop"
   request?: LLMRequest
   scratchFolder?: string
-  summaryAllowed?: boolean
-  summarize?: boolean
   unbounded?: boolean
   chunkSize?: number
   reasoning?: boolean
@@ -42,7 +43,7 @@ async function compact(input: {
   let deltas = 0
   let started: any
   let ended: any
-  let outcome: SessionCompaction.Outcome | undefined
+  const retries: SessionCompaction.SummaryRetry[] = []
   const compactor = SessionCompaction.make({
     events: {
       publish: (definition: any, data: any, options: any) =>
@@ -54,6 +55,10 @@ async function compact(input: {
     llm: {
       stream: (request) => {
         requests.push(request)
+        const answer =
+          input.answers === undefined
+            ? input.answer
+            : input.answers[Math.min(requests.length, input.answers.length) - 1]
         if (input.hang) return Stream.never
         if (input.unbounded)
           return Stream.fromIterable<LLMEvent>(
@@ -67,16 +72,15 @@ async function compact(input: {
             { chunkSize: input.chunkSize ?? 1 },
           )
         return Stream.fromIterable<LLMEvent>(
-          input.answer === undefined
+          answer === undefined
             ? [LLMEvent.providerError({ message: "provider offline" })]
             : [
-                LLMEvent.textDelta({ id: "summary", text: input.answer }),
+                LLMEvent.textDelta({ id: "summary", text: answer }),
                 LLMEvent.stepFinish({ index: 0, reason: "stop" }),
               ],
         )
       },
     },
-    override: { summarize: input.summarize } as never,
     prefixHash: () => Effect.succeed("a".repeat(64)),
   })
   const request =
@@ -93,33 +97,59 @@ async function compact(input: {
     request,
     entries: input.messages.map((message, i) => ({ seq: i + 1, message })) as never,
     scratchFolder: input.scratchFolder,
-    summaryAllowed: input.summaryAllowed,
-    onOutcome: (value) => {
-      outcome = value
-    },
+    onSummaryFailure: (retry) =>
+      Effect.sync(() => {
+        retries.push(retry)
+        return input.onSummaryFailure ?? "stop"
+      }),
   })
   const bounded =
     input.settleWithin === undefined ? cycle : cycle.pipe(Effect.timeout(Duration.millis(input.settleWithin)))
-  const compacted = await Effect.runPromise(bounded).catch((error: unknown) => {
+  const clocked =
+    input.onSummaryFailure !== "retry"
+      ? bounded
+      : Effect.gen(function* () {
+          const fiber = yield* Effect.forkChild(bounded)
+          for (let tick = 0; tick < 40 && fiber.pollUnsafe() === undefined; tick += 1) {
+            yield* Effect.yieldNow
+            yield* TestClock.adjust(Duration.minutes(31))
+          }
+          return yield* Fiber.join(fiber)
+        }).pipe(Effect.provide(TestClock.layer()))
+  const compacted = await Effect.runPromise(clocked).catch((error: unknown) => {
     if (input.settleWithin === undefined) throw error
     return error
   })
   const overlay =
     ended === undefined ? undefined : { ...ended, type: "compaction", id: ended.messageID, summary: ended.text }
-  return { compacted, started, ended, overlay, outcome, requests, model, request, deltas }
+  return { compacted, started, ended, overlay, retries, requests, model, request, deltas }
 }
 
 for (let context = 4096; context <= 1_048_576; context *= 2) {
-  for (const semantic of [false, true])
-    test(`${context}: ${semantic ? "semantic" : "offline"} recovery leaves room for the next turn`, async () => {
+  test(`${context}: an offline summarizer commits nothing and asks for the summary again`, async () => {
+    const run = await compact({
+      context,
+      messages: [user("older evidence ".repeat(Math.ceil(context / 3))), user("NEWEST_USER_REQUEST")],
+    })
+    expect(run.compacted).toBe(false)
+    expect(run.retries).toEqual([{ failure: "provider-error", attempt: 1, retryInMs: 5_000 }])
+    expect(run.ended.failure).toBe("provider-error")
+    expect(run.ended.text).toBe("")
+    expect(run.ended.recent).toBe("")
+  }, 30_000)
+
+  for (const recovered of [false, true])
+    test(`${context}: ${recovered ? "a summary after a failed attempt" : "a summary"} leaves room for the next turn`, async () => {
+      const answer = "Continue the newest user request using the saved evidence."
       const run = await compact({
         context,
         messages: [user("older evidence ".repeat(Math.ceil(context / 3))), user("NEWEST_USER_REQUEST")],
-        answer: semantic ? "Continue the newest user request using the saved evidence." : undefined,
+        ...(recovered ? { answers: [undefined, answer], onSummaryFailure: "retry" as const } : { answer }),
       })
       expect(run.compacted).toBe(true)
       expect(run.ended.failure).toBeUndefined()
-      expect(run.outcome?.mode).toBe(semantic ? "semantic" : "deterministic")
+      expect(run.ended.text).toContain(answer)
+      expect(run.retries.map((retry) => retry.failure)).toEqual(recovered ? ["provider-error"] : [])
       expect(run.ended.recent).toContain("NEWEST_USER_REQUEST")
       expect(run.ended.metadata["compaction.after.tokens"]).toBeLessThanOrEqual(context)
       for (const request of run.requests)
@@ -132,7 +162,7 @@ for (let context = 4096; context <= 1_048_576; context *= 2) {
       })
       const packed = ProviderDispatch.prepare({ request: rebuilt, contextSize: context, promptCacheKey: "test" })
       expect(packed.packed.fits).toBe(true)
-      expect(packed.packed.dropped).toBe(0)
+      expect(packed.packed.repaired).toBe(0)
       expect(packed.request.system).toEqual(rebuilt.system)
       expect(PromptEstimate.withMargin(PromptEstimate.unsupported(packed.request))).toBeLessThan(
         context - packed.request.generation!.maxTokens!,
@@ -140,14 +170,15 @@ for (let context = 4096; context <= 1_048_576; context *= 2) {
     }, 30_000)
 }
 
-test("a checkpoint alone can shrink from 1M to 4K, with no provider call when summarization is off", async () => {
+test("a checkpoint alone can shrink from 1M to 4K, and the new fold carries a model summary", async () => {
   const run = await compact({
     context: 4096,
-    summaryAllowed: false,
+    answer: "Summary of the older checkpoint.",
     messages: [checkpoint("older summary ".repeat(16_000), "old recent ".repeat(8000) + "LATEST_FACT")],
   })
   expect(run.compacted).toBe(true)
-  expect(run.requests).toHaveLength(0)
+  expect(run.requests.length).toBeGreaterThan(0)
+  expect(run.ended.text).toContain("Summary of the older checkpoint.")
   expect(run.ended.recent).toContain("LATEST_FACT")
 })
 
@@ -157,7 +188,6 @@ test("an inflated answer is accepted like any other, and the tail is restored", 
     answer: "invented expansion ".repeat(100),
   })
   expect(run.compacted).toBe(true)
-  expect(run.outcome).toEqual({ mode: "semantic" })
   expect(run.ended.text).toContain("invented expansion")
   expect(run.ended.recent).toContain("Original user goal")
 })
@@ -179,13 +209,13 @@ test("the summarizer reads the officer's live request, and the evicted head surv
   expect(run.ended.prefixSeq).toBe(2)
 })
 
-test("a deterministic archive contains prior recent context and complete tool output", async () => {
+test("the folded-chat archive contains prior recent context and complete tool output", async () => {
   const scratch = await fs.mkdtemp(path.join(os.tmpdir(), "compaction-recovery-"))
   try {
     const run = await compact({
       context: 4096,
       scratchFolder: scratch,
-      summaryAllowed: false,
+      answer: "Summary of the archived work.",
       messages: [
         checkpoint("PREVIOUS_SUMMARY", "PREVIOUS_RECENT"),
         { type: "shell", command: "test", output: "full output ".repeat(4000) + "TOOL_OUTPUT_END" },
@@ -200,18 +230,11 @@ test("a deterministic archive contains prior recent context and complete tool ou
   }
 })
 
-test("disabling the model summary still commits a bounded fold", async () => {
-  const run = await compact({ context: 4096, messages: [user("history ".repeat(4000))], summarize: false })
-  expect(run.compacted).toBe(true)
-  expect(run.requests).toHaveLength(0)
-  expect(run.outcome).toEqual({ mode: "deterministic" })
-})
-
 test("a provider that ignores output limits is cut at the ceiling and still folds", async () => {
   const run = await compact({ context: 4096, messages: [user("history ".repeat(4000))], unbounded: true })
   expect(run.compacted).toBe(true)
   expect(run.requests.length).toBeGreaterThan(0)
-  expect(run.outcome?.mode).toBe("semantic")
+  expect(run.ended.text.length).toBeGreaterThan(0)
 })
 
 test("batched output cannot bypass the streaming ceiling", async () => {
@@ -225,7 +248,7 @@ test("batched output cannot bypass the streaming ceiling", async () => {
   expect(run.deltas % 128).toBe(0)
 })
 
-test("a provider that emits only reasoning still folds", async () => {
+test("with thinking closed in the prompt, a reply the server files as reasoning is the summary", async () => {
   const run = await compact({
     context: 4096,
     messages: [user("history ".repeat(4000))],
@@ -233,7 +256,9 @@ test("a provider that emits only reasoning still folds", async () => {
     reasoning: true,
   })
   expect(run.compacted).toBe(true)
-  expect(run.outcome).toEqual({ mode: "deterministic" })
+  expect(run.requests[0]?.http?.body?.["chat_template_kwargs"]).toBeUndefined()
+  expect(run.requests[0]?.http?.body).toMatchObject({ continue_final_message: true })
+  expect(run.ended.text).toContain("ignored output limit")
 })
 
 test("the summarizer reads the officer's own anchored prefix, and it fits the window", async () => {
@@ -247,7 +272,7 @@ test("the summarizer reads the officer's own anchored prefix, and it fits the wi
     requestMessages: messages,
     answer: "Preserve the anchored fact and continue.",
   })
-  expect(run.outcome?.mode).toBe("semantic")
+  expect(run.ended.text).toContain("Preserve the anchored fact")
   const evidence = JSON.stringify(run.requests[0]?.messages)
   expect(evidence).toContain("ANCHORED_CRITICAL_FACT")
   expect(run.ended.recent).toContain("LATEST_FACT")
@@ -274,7 +299,7 @@ test("an interrupted compaction settles its audit row instead of leaving it runn
 })
 
 test("a compaction that settles normally still publishes exactly one terminal event", async () => {
-  const run = await compact({ context: 4096, messages: [user("history ".repeat(4000))] })
+  const run = await compact({ context: 4096, messages: [user("history ".repeat(4000))], answer: "Summary." })
   expect(run.started?.messageID).toBeDefined()
   expect(run.ended.messageID).toBe(run.started.messageID)
   expect(run.ended.failure).toBeUndefined()
@@ -282,7 +307,7 @@ test("a compaction that settles normally still publishes exactly one terminal ev
 })
 
 test("a decline before the start stays silent — the finalizer settles nothing it did not start", async () => {
-  const run = await compact({ context: 4096, messages: [], summaryAllowed: false })
+  const run = await compact({ context: 4096, messages: [] })
   expect(run.started).toBeUndefined()
   expect(run.ended).toBeUndefined()
   expect(run.compacted).toBe(false)

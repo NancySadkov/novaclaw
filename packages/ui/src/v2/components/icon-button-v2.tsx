@@ -12,7 +12,7 @@ export interface IconButtonV2Props
 }
 
 export function IconButtonV2(props: ComponentProps<"button"> & IconButtonV2Props) {
-  const [split, rest] = splitProps(props, ["variant", "size", "iconSize", "class", "classList", "state"])
+  const [split, rest] = splitProps(props, ["icon", "variant", "size", "iconSize", "class", "classList", "state"])
   return (
     <Kobalte
       {...rest}
@@ -25,8 +25,7 @@ export function IconButtonV2(props: ComponentProps<"button"> & IconButtonV2Props
         [split.class ?? ""]: !!split.class,
       }}
     >
-      {props.icon}
-      {/*<Icon name={props.icon} size={split.iconSize ?? (split.size === "large" ? "normal" : "small")} />*/}
+      {split.icon}
     </Kobalte>
   )
 }

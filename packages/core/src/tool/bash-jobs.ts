@@ -1,18 +1,23 @@
 export * as BashJobs from "./bash-jobs"
 
 
-import { and, desc, eq, inArray, lt } from "drizzle-orm"
+import { and, desc, eq, inArray, isNotNull, lt } from "drizzle-orm"
 import { Cause, Context, Data, Deferred, Duration, Effect, Fiber, Layer, Stream } from "effect"
 import type { ChildProcess } from "effect/unstable/process"
 import { ascending } from "@novaclaw/schema/identifier"
 import { Database } from "../database/database"
 import { makeGlobalNode, makeLocationNode } from "../effect/app-node"
 import { AppProcess } from "../process"
+import { ChildLiveness } from "../util/child-liveness"
+import { descendantsOf, killTree, processSnapshot } from "../util/kill-tree"
 import { BashJobTable } from "./bash-jobs.sql"
 
 export const MAX_JOBS_PER_SESSION = 5
 export const FINISHED_JOB_TTL_MS = 10 * 60 * 1_000
 export const ROW_TTL_MS = 7 * 24 * 60 * 60 * 1_000
+export const SURVIVOR_SAMPLE_MS = 5_000
+export const SURVIVOR_FIRST_SAMPLE_MS = 1_000
+export const SURVIVOR_POLL_MS = 1_000
 const FLUSH_INTERVAL_MS = 2_000
 
 export interface Snapshot {
@@ -25,6 +30,7 @@ export interface Snapshot {
   readonly exit?: number
   readonly interrupted?: boolean
   readonly interruptionReason?: string
+  readonly survivors?: readonly number[]
 }
 
 export interface RunningJob {
@@ -32,6 +38,7 @@ export interface RunningJob {
   readonly sessionID: string
   readonly command: string
   readonly startedAt: number
+  readonly survivors?: readonly number[]
 }
 
 export const listRunning = Effect.fn("BashJobs.listRunning")(function* (
@@ -45,13 +52,16 @@ export const listRunning = Effect.fn("BashJobs.listRunning")(function* (
       sessionID: BashJobTable.owner,
       command: BashJobTable.command,
       startedAt: BashJobTable.time_started,
+      survivors: BashJobTable.survivors,
     })
     .from(BashJobTable)
     .where(and(eq(BashJobTable.status, "running"), inArray(BashJobTable.owner, sessionIDs)))
     .orderBy(desc(BashJobTable.time_started))
     .all()
     .pipe(Effect.orDie)
-  return rows satisfies RunningJob[]
+  return rows.map(({ survivors, ...job }): RunningJob =>
+    survivors === null ? job : { ...job, survivors },
+  )
 })
 
 export const interruptSessions = Effect.fn("BashJobs.interruptSessions")(function* (
@@ -59,10 +69,25 @@ export const interruptSessions = Effect.fn("BashJobs.interruptSessions")(functio
   sessionIDs: readonly string[],
 ) {
   if (sessionIDs.length === 0) return 0
+  const leaked = yield* db
+    .select({ survivors: BashJobTable.survivors })
+    .from(BashJobTable)
+    .where(
+      and(
+        eq(BashJobTable.status, "running"),
+        isNotNull(BashJobTable.survivors),
+        inArray(BashJobTable.owner, sessionIDs),
+      ),
+    )
+    .all()
+    .pipe(Effect.orDie)
+  for (const row of leaked)
+    for (const pid of row.survivors ?? [])
+      if (ChildLiveness.alive(pid)) yield* Effect.promise(() => killTree(pid))
   const now = Date.now()
   const settled = yield* db
     .update(BashJobTable)
-    .set({ status: "interrupted", time_done: now })
+    .set({ status: "interrupted", time_done: now, survivors: null })
     .where(and(eq(BashJobTable.status, "running"), inArray(BashJobTable.owner, sessionIDs)))
     .returning({ id: BashJobTable.id })
     .all()
@@ -118,11 +143,15 @@ interface JobState {
   readonly command: string
   readonly startedAt: number
   readonly chunks: Buffer[]
+  readonly seen: Set<number>
   bytes: number
   truncated: boolean
   exit?: number
   doneAt?: number
+  survivors: number[]
+  shellExited: boolean
   readonly done: Deferred.Deferred<void>
+  readonly shellDone: Deferred.Deferred<void>
   readonly launchDone: Deferred.Deferred<void>
   launchSettled: boolean
   launchError?: string
@@ -153,6 +182,7 @@ const snapshot = (job: JobState): Snapshot => ({
   output: Buffer.concat(job.chunks).toString("utf8"),
   truncated: job.truncated,
   ...(job.exit !== undefined ? { exit: job.exit } : {}),
+  ...(job.survivors.length > 0 ? { survivors: [...job.survivors] } : {}),
   ...(job.interruptionReason !== undefined
     ? { interrupted: true, interruptionReason: job.interruptionReason }
     : {}),
@@ -166,6 +196,7 @@ const rowSnapshot = (row: typeof BashJobTable.$inferSelect): Snapshot => ({
   output: row.output,
   truncated: row.truncated,
   ...(row.exit !== null ? { exit: row.exit } : {}),
+  ...(row.survivors !== null && row.survivors.length > 0 ? { survivors: row.survivors } : {}),
   ...(row.status === "interrupted" ? { interrupted: true } : {}),
 })
 
@@ -184,6 +215,86 @@ export const layer = Layer.effect(
         if (job.doneAt !== undefined && now - job.doneAt > FINISHED_JOB_TTL_MS) jobs.delete(id)
     }
 
+    let reading: Promise<ReadonlyMap<number, number> | undefined> | undefined
+    const processParents = () =>
+      Effect.promise(() => {
+        reading ??= processSnapshot().then((snapshot) => (snapshot.available ? snapshot.parents : undefined))
+        const current = reading
+        return current.finally(() => {
+          if (reading === current) reading = undefined
+        })
+      }).pipe(Effect.catchCause(() => Effect.succeed(undefined)))
+
+    const aliveNow = (ids: Iterable<number>) => [...ids].filter((pid) => ChildLiveness.alive(pid))
+
+    const settle = (job: JobState) =>
+      Effect.suspend(() => {
+        if (job.doneAt !== undefined) return Effect.void
+        job.survivors = []
+        job.doneAt = Date.now()
+        return flushRow(job).pipe(
+          Effect.ensuring(Effect.sync(() => Deferred.doneUnsafe(job.done, Effect.void))),
+          Effect.ensuring(relay.unregister(job.id)),
+        )
+      })
+
+    const trackDescendants = (job: JobState, rootPid: number) =>
+      Effect.gen(function* () {
+        let first = true
+        while (job.doneAt === undefined && !job.shellExited) {
+          yield* Effect.sleep(Duration.millis(first ? SURVIVOR_FIRST_SAMPLE_MS : SURVIVOR_SAMPLE_MS))
+          first = false
+          if (job.doneAt !== undefined || job.shellExited) return
+          const parents = yield* processParents()
+          if (parents === undefined) continue
+          for (const pid of [...job.seen]) if (!ChildLiveness.alive(pid)) job.seen.delete(pid)
+          for (const pid of descendantsOf(rootPid, parents)) job.seen.add(pid)
+        }
+      })
+
+    const watchSurvivors = (job: JobState) =>
+      Effect.gen(function* () {
+        while (job.doneAt === undefined && aliveNow(job.survivors).length > 0)
+          yield* Effect.sleep(Duration.millis(SURVIVOR_POLL_MS))
+        yield* settle(job)
+      })
+
+    const survivorsOf = (job: JobState) => {
+      const survivors = aliveNow(job.seen)
+      if (survivors.length === 0) return settle(job)
+      job.survivors = survivors
+      return flushRow(job).pipe(Effect.andThen(watchSurvivors(job).pipe(Effect.forkIn(scope))))
+    }
+
+    const finishShell = (job: JobState) =>
+      Effect.suspend(() => {
+        job.shellExited = true
+        const settled =
+          job.doneAt !== undefined
+            ? Effect.void
+            : job.interruptionReason !== undefined
+              ? settle(job)
+              : survivorsOf(job)
+        return settled.pipe(
+          Effect.ensuring(Effect.sync(() => Deferred.doneUnsafe(job.shellDone, Effect.void))),
+        )
+      })
+
+    const terminate = (job: JobState, reason: string) =>
+      Effect.gen(function* () {
+        if (job.doneAt !== undefined) return
+        job.interruptionReason = reason
+        const targets = aliveNow(new Set([...job.seen, ...job.survivors]))
+        yield* Effect.forEach(targets, (pid) => Effect.promise(() => killTree(pid)), {
+          concurrency: "unbounded",
+          discard: true,
+        })
+        job.survivors = []
+        job.seen.clear()
+        if (job.fiber !== undefined) yield* Fiber.interrupt(job.fiber)
+        yield* settle(job)
+      })
+
     const findRow = (id: string, owner: string) =>
       db
         .select()
@@ -201,6 +312,7 @@ export const layer = Layer.effect(
         .set({
           output: Buffer.concat(job.chunks).toString("utf8"),
           truncated: job.truncated,
+          survivors: job.survivors.length > 0 ? [...job.survivors] : null,
           ...(job.doneAt !== undefined
             ? {
                 status: job.interruptionReason === undefined ? ("done" as const) : ("interrupted" as const),
@@ -219,6 +331,7 @@ export const layer = Layer.effect(
       const active = [...jobs.values()].filter((job) => job.owner === input.owner && job.doneAt === undefined)
       if (active.length >= MAX_JOBS_PER_SESSION) return yield* new JobLimitError({ limit: MAX_JOBS_PER_SESSION })
       const done = yield* Deferred.make<void>()
+      const shellDone = yield* Deferred.make<void>()
       const launchDone = yield* Deferred.make<void>()
       const state: JobState = {
         id: "job_" + ascending(),
@@ -227,22 +340,19 @@ export const layer = Layer.effect(
         command: input.commandText,
         startedAt: Date.now(),
         chunks: [],
+        seen: new Set(),
         bytes: 0,
         truncated: false,
+        survivors: [],
+        shellExited: false,
         done,
+        shellDone,
         launchDone,
         launchSettled: false,
       }
       jobs.set(state.id, state)
-      yield* relay.register(
-        state.id,
-        input.owner,
-        (reason) =>
-          Effect.gen(function* () {
-            if (state.doneAt !== undefined || !state.fiber) return
-            state.interruptionReason = reason?.trim() || "The chat was cleared."
-            yield* Fiber.interrupt(state.fiber)
-          }),
+      yield* relay.register(state.id, input.owner, (reason) =>
+        terminate(state, reason?.trim() || "The chat was cleared."),
       )
       yield* db
         .insert(BashJobTable)
@@ -258,6 +368,8 @@ export const layer = Layer.effect(
       const runJob = Effect.gen(function* () {
         const handle = yield* appProcess.spawn(input.command)
         state.launchSettled = true
+        if (handle.pid !== undefined)
+          yield* trackDescendants(state, handle.pid).pipe(Effect.forkIn(scope, { startImmediately: true }))
         yield* Deferred.succeed(state.launchDone, undefined)
         const consume = Stream.runForEach(handle.all, (chunk: Uint8Array) =>
           Effect.sync(() => {
@@ -281,15 +393,7 @@ export const layer = Layer.effect(
             }
           }),
         ),
-        Effect.ensuring(
-          Effect.sync(() => {
-            state.doneAt = Date.now()
-          }).pipe(
-            Effect.andThen(Effect.suspend(() => flushRow(state))),
-            Effect.ensuring(Effect.sync(() => Deferred.doneUnsafe(state.done, Effect.void))),
-            Effect.ensuring(relay.unregister(state.id)),
-          ),
-        ),
+        Effect.ensuring(finishShell(state)),
         Effect.ensuring(
           Effect.sync(() => {
             if (state.launchSettled) return
@@ -318,7 +422,7 @@ export const layer = Layer.effect(
     const wait: Interface["wait"] = Effect.fn("BashJobs.wait")(function* (id, owner, timeoutMs) {
       const job = jobs.get(id)
       if (!job || job.owner !== owner) return rowSnapshot(yield* findRow(id, owner))
-      yield* Effect.race(Deferred.await(job.done), Effect.sleep(Duration.millis(Math.max(0, timeoutMs))))
+      yield* Effect.race(Deferred.await(job.shellDone), Effect.sleep(Duration.millis(Math.max(0, timeoutMs))))
       return snapshot(job)
     })
 
@@ -338,19 +442,18 @@ export const layer = Layer.effect(
       if (!job) {
         const row = yield* findRow(identifier, owner)
         if (row.status !== "running") return rowSnapshot(row)
+        for (const pid of row.survivors ?? [])
+          if (ChildLiveness.alive(pid)) yield* Effect.promise(() => killTree(pid))
         const now = Date.now()
         yield* db
           .update(BashJobTable)
-          .set({ status: "interrupted", time_done: now })
+          .set({ status: "interrupted", time_done: now, survivors: null })
           .where(and(eq(BashJobTable.id, row.id), eq(BashJobTable.status, "running")))
           .run()
           .pipe(Effect.ignore)
-        return rowSnapshot({ ...row, status: "interrupted", time_done: now })
+        return rowSnapshot({ ...row, status: "interrupted", time_done: now, survivors: null })
       }
-      if (job.doneAt === undefined && job.fiber) {
-        job.interruptionReason = reason?.trim() || "The command was stopped."
-        yield* Fiber.interrupt(job.fiber)
-      }
+      if (job.doneAt === undefined) yield* terminate(job, reason?.trim() || "The command was stopped.")
       yield* Deferred.await(job.done)
       return snapshot(job)
     })
@@ -363,7 +466,7 @@ export const recover = (db: Database.Interface["db"]) =>
   Effect.gen(function* () {
     yield* db
       .update(BashJobTable)
-      .set({ status: "interrupted" })
+      .set({ status: "interrupted", survivors: null })
       .where(eq(BashJobTable.status, "running"))
       .run()
       .pipe(Effect.orDie)

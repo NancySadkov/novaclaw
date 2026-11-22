@@ -112,12 +112,12 @@ describe("ConfigStoreWrite.remove — layer semantics", () => {
     Effect.gen(function* () {
       const agents = yield* AgentConfigStore.Service
       yield* ConfigStoreWrite.apply(
-        decodeInfo({ agents: { reviewer: { description: "r" }, builder: { description: "b" } } }),
+        decodeInfo({ agents: { agt_00000000000000d1: { description: "r" }, agt_00000000000000d2: { description: "b" } } }),
       )
 
-      yield* ConfigStoreWrite.remove([["agents", "reviewer"]])
+      yield* ConfigStoreWrite.remove([["agents", "agt_00000000000000d1"]])
 
-      expect(Object.keys(yield* agents.agents())).toEqual(["builder"])
+      expect(Object.keys(yield* agents.agents())).toEqual(["agt_00000000000000d2"])
     }),
   )
 
@@ -149,12 +149,12 @@ describe("ConfigStoreWrite.remove — layer semantics", () => {
 
   it.effect("refuses to wipe a whole layered KEY at once — the blast radius must be named", () =>
     Effect.gen(function* () {
-      yield* ConfigStoreWrite.apply(decodeInfo({ agents: { reviewer: { description: "r" } } }))
+      yield* ConfigStoreWrite.apply(decodeInfo({ agents: { agt_00000000000000d1: { description: "r" } } }))
       const refused = yield* refusalOf([["agents"]])
       expect(refused.refusals[0]!.kind).toBe("refused")
       expect(refused.message).toContain("name the entry")
       const agents = yield* AgentConfigStore.Service
-      expect(Object.keys(yield* agents.agents())).toEqual(["reviewer"])
+      expect(Object.keys(yield* agents.agents())).toEqual(["agt_00000000000000d1"])
     }),
   )
 })
@@ -235,7 +235,7 @@ describe("ConfigStoreWrite.remove — settings keys and default refs", () => {
   it.effect("clears a default ref, and says so when there was none", () =>
     Effect.gen(function* () {
       const agents = yield* AgentConfigStore.Service
-      yield* agents.setDefault("reviewer")
+      yield* agents.setDefault("agt_00000000000000d1")
       yield* ConfigStoreWrite.remove([["default_agent"]])
       expect(yield* agents.getDefault()).toBeUndefined()
 
@@ -250,14 +250,14 @@ describe("ConfigStoreWrite.remove — a dangling default is pruned with its targ
     Effect.gen(function* () {
       const agents = yield* AgentConfigStore.Service
       yield* ConfigStoreWrite.apply(
-        decodeInfo({ agents: { reviewer: { description: "r" }, builder: { description: "b" } } }),
+        decodeInfo({ agents: { agt_00000000000000d1: { description: "r" }, agt_00000000000000d2: { description: "b" } } }),
       )
-      yield* agents.setDefault("reviewer")
+      yield* agents.setDefault("agt_00000000000000d1")
 
-      yield* ConfigStoreWrite.remove([["agents", "builder"]])
-      expect(yield* agents.getDefault()).toBe("reviewer")
+      yield* ConfigStoreWrite.remove([["agents", "agt_00000000000000d2"]])
+      expect(yield* agents.getDefault()).toBe("agt_00000000000000d1")
 
-      const report = yield* ConfigStoreWrite.remove([["agents", "reviewer"]])
+      const report = yield* ConfigStoreWrite.remove([["agents", "agt_00000000000000d1"]])
       expect(yield* agents.getDefault()).toBeUndefined()
       expect(report.cleared).toEqual(["default_agent"])
     }),

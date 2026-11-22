@@ -12,6 +12,7 @@ import { filesystem } from "./effect/app-node-platform"
 import { makeRuntime } from "./effect/runtime"
 import { NpmConfig } from "./npm-config"
 import { currentPolicy } from "./offline"
+import { CommonJs } from "./util/common-js"
 
 export class InstallFailedError extends Schema.TaggedErrorClass<InstallFailedError>()("NpmInstallFailedError", {
   add: Schema.Array(Schema.String).pipe(Schema.optional),
@@ -87,7 +88,7 @@ export const layer = Layer.effect(
               "offline mode: package installs are blocked (fail-closed). Provision dependencies BEFORE going airgapped, or point npm at a local registry mirror and turn offline mode off for the install.",
           })
         yield* flock.acquire(`npm-install:${input.dir}`)
-        const { Arborist } = yield* Effect.promise(() => import("@npmcli/arborist"))
+        const { Arborist } = yield* Effect.promise(() => CommonJs.load(() => import("@npmcli/arborist")))
         const add = input.add ?? []
         const npmOptions = yield* NpmConfig.load(input.dir)
         const arborist = new Arborist({

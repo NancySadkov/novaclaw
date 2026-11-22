@@ -1,6 +1,7 @@
 export * as TurnTiming from "./turn-timing"
 
 import type { SessionMessage } from "@novaclaw/schema/session-message"
+import { StallLabel } from "../../util/stall-label"
 
 type Phase = SessionMessage.TurnPhase
 type SnapshotPhase = SessionMessage.SnapshotPhase
@@ -13,10 +14,13 @@ export const make = (now: () => number = Date.now) => {
   const open = new Map<Phase, number[]>()
   const openSnapshotDetails = new Map<SnapshotPhase, Array<{ phase: number; detail: number }>>()
   let firstTokenRecorded = false
+  const labels: Array<() => void> = []
 
   const begin = (phase: Phase) => {
+    const leaveLabel = StallLabel.enterPhase(`turn ${phase}`)
     const at = now()
     phases.push({ phase, startedAt: at })
+    labels.push(leaveLabel)
     const index = phases.length - 1
     const indexes = open.get(phase) ?? []
     indexes.push(index)
@@ -25,6 +29,7 @@ export const make = (now: () => number = Date.now) => {
     return () => {
       if (closed) return
       closed = true
+      leaveLabel()
       phases[index] = { ...phases[index]!, completedAt: now() }
       const current = open.get(phase)
       const position = current?.indexOf(index) ?? -1
@@ -39,6 +44,7 @@ export const make = (now: () => number = Date.now) => {
     const indexes = open.get(phase)
     const index = indexes?.pop()
     if (index === undefined) return undefined
+    labels[index]?.()
     phases[index] = { ...phases[index]!, completedAt: now() }
     if (indexes?.length === 0) open.delete(phase)
     return phases[index]
@@ -47,6 +53,8 @@ export const make = (now: () => number = Date.now) => {
     const indexes = open.get(phase)
     const index = indexes?.pop()
     if (index === undefined) return
+    labels[index]?.()
+    labels.splice(index, 1)
     phases.splice(index, 1)
     if (indexes?.length === 0) open.delete(phase)
     for (const [key, list] of open) {
@@ -110,7 +118,11 @@ export const make = (now: () => number = Date.now) => {
     if (index < 0) return
     attempts[index] = { ...attempts[index]!, completedAt: now(), outcome }
   }
-  const read = (completed: boolean): SessionMessage.TurnTiming => ({
+  const read = (completed: boolean): SessionMessage.TurnTiming => {
+    if (completed) for (const leaveLabel of labels) leaveLabel()
+    return readTiming(completed)
+  }
+  const readTiming = (completed: boolean): SessionMessage.TurnTiming => ({
     startedAt,
     ...(completed ? { completedAt: now() } : {}),
     phases: phases.map((phase) => ({

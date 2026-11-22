@@ -128,3 +128,28 @@ describe("preferAppEnv", () => {
     }).toEqual({ client: "desktop", icons: "true", filewatcher: "true" })
   })
 })
+
+describe("what a health probe hears", () => {
+  test("a starting server is neither healthy nor down", async () => {
+    const http = await import("node:http")
+    const { StartingResponder } = await import("@novaclaw/core/starting-responder")
+    const { probeHealth, checkHealth } = await import("./server")
+    const starting = http.createServer(StartingResponder.handle)
+    const healthy = http.createServer((_request, response) => {
+      response.writeHead(200, { "content-type": "application/json" })
+      response.end("{}")
+    })
+    const listen = (server: import("node:http").Server) =>
+      new Promise<number>((resolve) =>
+        server.listen(0, "127.0.0.1", () => resolve((server.address() as import("node:net").AddressInfo).port)),
+      )
+    const startingPort = await listen(starting)
+    const healthyPort = await listen(healthy)
+    expect(await probeHealth(`http://127.0.0.1:${startingPort}`)).toBe("starting")
+    expect(await checkHealth(`http://127.0.0.1:${startingPort}`)).toBe(false)
+    expect(await probeHealth(`http://127.0.0.1:${healthyPort}`)).toBe("healthy")
+    await new Promise((resolve) => starting.close(resolve))
+    await new Promise((resolve) => healthy.close(resolve))
+    expect(await probeHealth(`http://127.0.0.1:${startingPort}`)).toBe("down")
+  })
+})

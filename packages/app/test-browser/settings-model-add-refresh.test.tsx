@@ -1,3 +1,4 @@
+import { testPlatform } from "./lib/test-platform"
 import { afterEach, describe, expect, test } from "bun:test"
 import { createSignal, Show } from "solid-js"
 import { createStore } from "solid-js/store"
@@ -16,7 +17,7 @@ import { ToastRegion } from "@/utils/toast"
 import { languageStub } from "./language-stub"
 
 const MODEL_ID = "model-with-a-long-id-that-must-survive-refresh"
-const PROVIDER_ID = "models-example-v1"
+const PROVIDER_ID = "models.example"
 const MODEL = {
   id: MODEL_ID,
   name: MODEL_ID,
@@ -105,6 +106,8 @@ function mount(options: { refreshFails?: boolean }) {
     const url = new URL(String(input))
     if (url.pathname.endsWith("/presets")) return new Response("{}", { status: 200 })
     if (url.pathname.endsWith("/local-model/status")) return new Response("{}", { status: 200 })
+    if (url.pathname.includes("scheduler/snapshot"))
+      return new Response(JSON.stringify({ devices: [], models: [] }), { status: 200 })
     if (url.pathname.includes("/provider/") && url.pathname.endsWith("/probe")) {
       const body = JSON.parse(String(init?.body ?? "{}")) as { baseURL?: string }
       const result =
@@ -120,7 +123,7 @@ function mount(options: { refreshFails?: boolean }) {
   document.body.append(host)
   dispose = render(
     () => (
-      <PlatformProvider value={{ platform: "web" } as never}>
+      <PlatformProvider value={testPlatform()}>
         <SettingsProvider>
           <LanguageContext.Provider value={languageStub as never}>
             <GlobalContext.Provider value={globalStub as never}>

@@ -12,4 +12,12 @@ describe("the text-field copy affordance", () => {
     expect(isIconName("play")).toBe(true)
     expect(isIconName("not-a-product-action")).toBe(false)
   })
+
+  test("the emoji picker and the touch palette have glyphs of their own", () => {
+    expect(["face-smile", "hand"].every(isIconName)).toBe(true)
+  })
+
+  test("the voice controls have glyphs of their own", () => {
+    expect(["microphone", "speaker", "waveform"].every(isIconName)).toBe(true)
+  })
 })

@@ -13,9 +13,9 @@ change this anytime, and switching back keeps everything you set.
 - **Normal** — the essentials: chat, notes, files, connecting models. The recommended way
   to use NovaClaw.
 - **Advanced** — more controls: the agent's instructions, its step-by-step reasoning,
-  permission tuning, custom tools.
-- **Developer** — everything, including internals: raw model IDs, engine tuning, the
-  shell, and the unsafe permission modes.
+  custom tools.
+- **Developer** — everything, including internals: raw model IDs, engine tuning and the
+  shell.
 
 A control hidden at your level is not missing and not broken. It is a control we decided
 you should not have to meet before you need it.

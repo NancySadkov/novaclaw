@@ -10,7 +10,8 @@ import { FileObservation } from "@novaclaw/core/file-observation"
 import { FSUtil } from "@novaclaw/core/fs-util"
 import { Location } from "@novaclaw/core/location"
 import { Image } from "@novaclaw/core/image"
-import { PermissionV2 } from "@novaclaw/core/permission"
+import { Access } from "@novaclaw/core/access"
+import { recording } from "./lib/access"
 import { SessionV2 } from "@novaclaw/core/session"
 import { AbsolutePath } from "@novaclaw/core/schema"
 import { Global } from "@novaclaw/core/global"
@@ -23,7 +24,6 @@ import { ReadToolFileSystem } from "@novaclaw/core/tool/read-filesystem"
 import { testEffect } from "./lib/effect"
 import { toolIdentity, executeTool, settleTool, toolDefinitions } from "./lib/tool"
 
-const assertions: PermissionV2.AssertInput[] = []
 const missingPath = "__missing_read_target__.txt"
 const missingAbsolutePath = path.join(process.cwd(), missingPath)
 const readCalls: {
@@ -75,17 +75,8 @@ const observations = Layer.succeed(
     validate: () => Effect.die("unused"),
   }),
 )
-let allow = true
-const permission = Layer.succeed(
-  PermissionV2.Service,
-  PermissionV2.Service.of({
-    assert: (input) =>
-      Effect.sync(() => {
-        assertions.push(input)
-      }).pipe(Effect.andThen(allow ? Effect.void : Effect.fail(new PermissionV2.DeniedError({ rules: [] })))),
-    ask: () => Effect.die("unused"),
-  }),
-)
+const permissionAccess = recording()
+const permission = permissionAccess.layer
 const config = Layer.succeed(Config.Service, Config.Service.of({ entries: () => Effect.succeed(configEntries) }))
 const imageLayer = AppNodeBuilder.build(Image.node, [[Config.node, config]])
 const testFileSystem = Layer.effect(
@@ -150,7 +141,7 @@ const readLayer = (imageLayer: Layer.Layer<Image.Service>) =>
   AppNodeBuilder.build(LayerNode.group([ToolRegistry.node, ToolRegistry.toolsNode, ReadTool.node]), [
     [ReadToolFileSystem.node, reader],
     [FileObservation.node, observations],
-    [PermissionV2.node, permission],
+    [Access.node, permission],
     [Config.node, config],
     [Image.node, imageLayer],
     [LocationMutation.node, mutation],
@@ -165,10 +156,9 @@ const sessionID = SessionV2.ID.make("ses_read_tool_test")
 
 describe("ReadTool", () => {
   beforeEach(() => {
-    assertions.length = 0
+    permissionAccess.reset()
     readCalls.length = 0
     listCalls.length = 0
-    allow = true
     resolvedType = "file"
     resolveFailure = undefined
     readResult = {
@@ -188,7 +178,7 @@ describe("ReadTool", () => {
       const registry = yield* ToolRegistry.Service
 
       expect(yield* toolDefinitions(registry)).toMatchObject([{ name: "read" }])
-      expect(yield* toolDefinitions(registry, [{ action: "read", resource: "*", effect: "deny" }])).toEqual([])
+      expect(yield* toolDefinitions(registry, (name) => name !== "read")).toEqual([])
       expect(
         yield* executeTool(registry, {
           sessionID,
@@ -205,7 +195,7 @@ describe("ReadTool", () => {
           mime: "text/plain",
         },
       })
-      expect(assertions).toMatchObject([{ sessionID, action: "read", resources: ["README.md"], save: ["*"] }])
+      expect(permissionAccess.checks).toMatchObject([{ sessionID, need: "read", subjects: [path.join(process.cwd(), "README.md")] }])
       expect(readCalls).toEqual([
         {
           input: AbsolutePath.make(path.join(process.cwd(), "README.md")),
@@ -229,7 +219,7 @@ describe("ReadTool", () => {
     }),
   )
 
-  it.effect("classifies an external absolute path as a read without requesting write access", () =>
+  it.effect("checks an external absolute path as a read, never as a write", () =>
     Effect.gen(function* () {
       const registry = yield* ToolRegistry.Service
       const external = path.join(path.parse(process.cwd()).root, "external-read", "notes.txt")
@@ -241,14 +231,7 @@ describe("ReadTool", () => {
           call: { type: "tool-call", id: "call-external-read", name: "read", input: { path: external } },
         }),
       ).toMatchObject({ type: "json" })
-      expect(assertions).toMatchObject([
-        {
-          sessionID,
-          action: "external_directory_read",
-          resources: [path.join(path.dirname(external), "*").replaceAll("\\", "/")],
-        },
-        { sessionID, action: "read", resources: [external.replaceAll("\\", "/")], save: ["*"] },
-      ])
+      expect(permissionAccess.checks).toMatchObject([{ sessionID, need: "read", subjects: [external] }])
       expect(readCalls).toEqual([{ input: AbsolutePath.make(external), page: { offset: undefined, limit: undefined } }])
     }),
   )
@@ -566,9 +549,9 @@ describe("ReadTool", () => {
     }),
   )
 
-  it.effect("does not read when permission is denied", () =>
+  it.effect("does not read when access is refused", () =>
     Effect.gen(function* () {
-      allow = false
+      permissionAccess.state.allow = false
       const registry = yield* ToolRegistry.Service
 
       const result = yield* executeTool(registry, {
@@ -577,7 +560,7 @@ describe("ReadTool", () => {
         call: { type: "tool-call", id: "call-read", name: "read", input: { path: "README.md" } },
       })
       expect(result.type).toBe("error")
-      expect(String((result as { value: unknown }).value)).toContain("Permission denied by policy")
+      expect(String((result as { value: unknown }).value)).toContain("Not allowed")
       expect(readCalls).toEqual([])
     }),
   )
@@ -603,7 +586,7 @@ describe("ReadTool", () => {
           `${missingPath} cannot exist: something on the way to it is a file, not a folder. List the folder ` +
           "you meant (`glob` or `bash ls`) and read a name it returns.",
       })
-      expect(assertions).toEqual([])
+      expect(permissionAccess.checks).toEqual([])
       expect(readCalls).toEqual([])
     }),
   )
@@ -625,14 +608,14 @@ describe("ReadTool", () => {
           },
         }),
       ).toEqual({ type: "json", value: { entries: [], truncated: false } })
-      expect(assertions).toMatchObject([{ sessionID, action: "read", resources: ["src"], save: ["*"] }])
+      expect(permissionAccess.checks).toMatchObject([{ sessionID, need: "read", subjects: [path.join(process.cwd(), "src")] }])
       expect(listCalls).toEqual([{ offset: 2, limit: 10 }])
     }),
   )
 
-  it.effect("does not list a directory when permission is denied", () =>
+  it.effect("does not list a directory when access is refused", () =>
     Effect.gen(function* () {
-      allow = false
+      permissionAccess.state.allow = false
       resolvedType = "directory"
       const registry = yield* ToolRegistry.Service
 
@@ -642,7 +625,7 @@ describe("ReadTool", () => {
         call: { type: "tool-call", id: "call-read-directory-denied", name: "read", input: { path: "src" } },
       })
       expect(result.type).toBe("error")
-      expect(String((result as { value: unknown }).value)).toContain("Permission denied by policy")
+      expect(String((result as { value: unknown }).value)).toContain("Not allowed")
       expect(listCalls).toEqual([])
     }),
   )

@@ -24,3 +24,11 @@ export const stoppedByPerson = (
       Effect.orDie,
       Effect.map((rows) => rows.length > 0),
     )
+
+export const clear = (db: Database.Interface["db"], sessionID: SessionSchema.ID): Effect.Effect<void> =>
+  db
+    .update(SessionExecutionTable)
+    .set({ failure_class: null, failure_detail: null })
+    .where(eq(SessionExecutionTable.session_id, sessionID))
+    .run()
+    .pipe(Effect.orDie, Effect.asVoid)

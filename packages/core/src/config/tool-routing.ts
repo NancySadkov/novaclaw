@@ -2,11 +2,7 @@ export * as ConfigToolRouting from "./tool-routing"
 
 import { Schema } from "effect"
 
-export const Mode = Schema.Literals(["plan", "ask", "surgical", "bypass", "yolo"])
-export type Mode = typeof Mode.Type
-
 export class Rule extends Schema.Class<Rule>("ConfigV2.ToolRouting.Rule")({
-  mode: Mode.pipe(Schema.optional),
   provider: Schema.String.pipe(Schema.optional),
   model: Schema.String.pipe(Schema.optional),
   tools: Schema.Record(Schema.String, Schema.Boolean),
@@ -17,7 +13,6 @@ export class Info extends Schema.Class<Info>("ConfigV2.ToolRouting")({
 }) {}
 
 export interface Target {
-  readonly mode: Mode
   readonly providerID: string
   readonly modelID: string
 }
@@ -34,7 +29,6 @@ export const offered = (info: Info | undefined, target: Target) => {
 }
 
 const matches = (rule: Rule, target: Target): boolean =>
-  (rule.mode === undefined || rule.mode === target.mode) &&
   includes(target.providerID, rule.provider) &&
   includes(target.modelID, rule.model)
 

@@ -7,7 +7,6 @@ export const Name = Schema.Literals([
   "affective",
   "thinkingBudget",
   "surgicalEdits",
-  "askBeforeChanges",
   "safeMode",
   "contextBudget",
   "shortChat",

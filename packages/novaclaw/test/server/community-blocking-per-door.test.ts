@@ -16,6 +16,7 @@ const DOORS: Record<keyof typeof CommunityPeerPaths, "caller" | "content" | "ano
   offer: "anonymous",
   identity: "anonymous",
   succession: "anonymous",
+  announcements: "anonymous",
 }
 
 const strip = (text: string) => text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/[^\n]*/g, "$1")

@@ -21,7 +21,7 @@ test("owner delivery survives host, wire and worker without becoming a dormant m
       const reply = await Effect.runPromise(
         SessionWorkerInteractionBridge.handle({
           lease,
-          permission: {} as never,
+          access: {} as never,
           colleague: {
             deliver: (request) => {
               calls.push(request)

@@ -23,23 +23,33 @@ const messengerHeaderLine = (origin: Extract<Origin, { via: "messenger" }>): str
   return `[via ${origin.driver} · from ${who} · ${where} · chat ${origin.chatID} · msg ${origin.messageID}]`
 }
 
+type AgentOrigin = Extract<Origin, { via: "agent" }>
+
+export const nameIn = (origin: AgentOrigin, id: string): string => origin.names?.[id] ?? id
+
+export const senderName = (origin: AgentOrigin): string | undefined =>
+  origin.label === undefined ? undefined : nameIn(origin, origin.label)
+
 export const headerLine = (origin: Origin | undefined): string => {
   if (origin === undefined) return ""
   if (origin.via === "agent") {
-    const who = origin.label ? ` (${origin.label})` : ""
+    const who = origin.label ? ` (${senderName(origin)})` : ""
     const relation = origin.relation === "peer" ? "colleague" : "parent agent"
     return `[from ${relation} session ${origin.sessionID}${who}]`
   }
+  if (origin.via === "swarm") return `[over the Swarm · from ${origin.name ?? "another instance"} · ${origin.from}]`
   return messengerHeaderLine(origin)
 }
 
 export const modelHeader = (origin: Origin | undefined): string => {
   if (origin === undefined) return ""
   if (origin.via === "agent") {
-    const label = origin.label ? ` (${origin.label})` : ""
+    const label = origin.label ? ` (${senderName(origin)})` : ""
     if (origin.relation === "peer") {
-      const who = origin.label ?? origin.sessionID
-      const others = (origin.participants ?? []).filter((id) => id !== origin.label)
+      const who = senderName(origin) ?? origin.sessionID
+      const others = (origin.participants ?? [])
+        .filter((id) => id !== origin.label)
+        .map((id) => nameIn(origin, id))
       if (origin.conversation !== undefined && others.length > 0)
         return (
           `[from your colleague ${who}, to a group — also here: ${others.join(", ")}. ` +
@@ -50,6 +60,7 @@ export const modelHeader = (origin: Origin | undefined): string => {
     }
     return `[from parent agent session ${origin.sessionID}${label} — a delegated task, not your end user]\n`
   }
+  if (origin.via === "swarm") return ""
   const header = messengerHeaderLine(origin)
   if (origin.trust === "operator") return `${header}\n`
   const frame = origin.trust === "client" ? CLIENT_FRAME : AUDIENCE_FRAME
@@ -64,19 +75,24 @@ export interface Badge {
   readonly tone: BadgeTone
 }
 
-export const badge = (origin: Origin | undefined): Badge | undefined => {
+export const badge = (
+  origin: Origin | undefined,
+  nameOf: (id: string) => string | undefined = () => undefined,
+): Badge | undefined => {
   if (origin === undefined) return undefined
-  if (origin.via === "agent")
+  if (origin.via === "agent") {
+    const who = origin.label === undefined ? undefined : (nameOf(origin.label) ?? senderName(origin))
     return {
       label:
-        origin.label === undefined
+        who === undefined
           ? origin.relation === "peer"
             ? "a colleague asked"
             : "a parent agent delegated"
-          : `${origin.label} ${origin.relation === "peer" ? "asked" : "delegated"}`,
-      detail: origin.sessionID,
+          : `${who} ${origin.relation === "peer" ? "asked" : "delegated"}`,
       tone: "agent",
     }
+  }
+  if (origin.via === "swarm") return { label: "via the Swarm", detail: origin.name ?? origin.from, tone: "audience" }
   const where =
     origin.chatKind === undefined || origin.chatKind === "dm"
       ? origin.senderName

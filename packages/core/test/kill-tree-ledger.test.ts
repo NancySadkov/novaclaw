@@ -69,6 +69,12 @@ const shapesIn = (text: string): string[] => SHAPES.filter((shape) => shape.re.t
 
 const LEDGER = new Map<string, string>([
   [
+    "packages/novaclaw/src/session-worker/process-probe.ts",
+    "Reads, never kills: when a session worker goes silent, the server's probe lists that worker's direct " +
+      "children by ParentProcessId so the reap record shows whether the worker sat in a synchronous child-process " +
+      "wait. It signals nothing; killing still goes through kill-tree.ts.",
+  ],
+  [
     "packages/core/src/util/kill-tree.ts",
     "THE implementation. A leaf module importing `node:` builtins and nothing else, so the jh engine " +
       "can take it without violating §0.7.2 (jh/imports.test.ts). Re-exported as `Shell.killTree` / " +

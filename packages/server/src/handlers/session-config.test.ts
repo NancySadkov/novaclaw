@@ -54,24 +54,8 @@ describe("the wire is generated from SESSION_CONFIG_FIELDS, never hand-listed", 
     ).toEqual([...SESSION_CONFIG_FIELD_KEYS].map(String).sort())
   })
 
-  test("each field reports the descriptor's own merge strategy", () => {
-    const result = view({})
-    const wrong = SESSION_CONFIG_FIELD_KEYS.filter(
-      (key) => result.fields[key]?.merge !== SESSION_CONFIG_FIELDS[key].merge,
-    )
-    expect(wrong.join(", "), "a field reported a merge strategy the descriptor does not declare").toBe("")
-  })
-
-  test("`permissionMode` is the ONLY narrowing field — the premise the narrowing cases below rest on", () => {
-    const narrowing = SESSION_CONFIG_FIELD_KEYS.filter((key) => SESSION_CONFIG_FIELDS[key].merge === "narrow")
-    expect(
-      narrowing.map(String),
-      "the set of narrowing fields changed. The narrowing cases below are written about permissionMode specifically; a second narrowing field needs its own case, not an inherited assumption.",
-    ).toEqual(["permissionMode"])
-  })
-
   test("`resolved` and `fields[key].value` are the same answer", () => {
-    const result = view({ permissionMode: "ask", priority: 3 }, { agent: "reviewer" })
+    const result = view({ responder: "operator", priority: 3 }, { agent: "reviewer" })
     const disagreed = SESSION_CONFIG_FIELD_KEYS.filter(
       (key) => !Object.is(result.resolved[key], result.fields[key]?.value),
     )
@@ -82,9 +66,9 @@ describe("the wire is generated from SESSION_CONFIG_FIELDS, never hand-listed", 
 
   test("the reported values ARE `resolveConfig`'s — the endpoint never re-implements the fold", () => {
     const chain: SessionConfig[] = [
-      { permissionMode: "bypass", type: "goal-oriented", priority: 1 },
+      { responder: "operator", type: "goal-oriented", priority: 1 },
       { agent: "reviewer", safeMode: true },
-      { permissionMode: "plan", priority: 9 },
+      { responder: "nova", priority: 9 },
     ]
     const expected = resolveConfig(EFFECTIVE_CONFIG_DEFAULTS, chain)
     const result = view(...chain)
@@ -103,11 +87,11 @@ describe("origin says WHICH ancestor supplied each field", () => {
   })
 
   test("a default-valued field still has no origin — the default is not an ancestor", () => {
-    const field = view({}, {}).fields["permissionMode"]!
-    expect(field.value).toBe(EFFECTIVE_CONFIG_DEFAULTS.permissionMode)
+    const field = view({}, {}).fields["responder"]!
+    expect(field.value).toBe(EFFECTIVE_CONFIG_DEFAULTS.responder)
     expect(field.origin, "the global default was attributed to a session").toBeUndefined()
-    expect(view({}, {}).defaults["permissionMode"], "`defaults` must say what an absent origin means").toBe(
-      EFFECTIVE_CONFIG_DEFAULTS.permissionMode,
+    expect(view({}, {}).defaults["responder"], "`defaults` must say what an absent origin means").toBe(
+      EFFECTIVE_CONFIG_DEFAULTS.responder,
     )
   })
 
@@ -137,33 +121,6 @@ describe("origin says WHICH ancestor supplied each field", () => {
     expect(field.declaredBy).toEqual([ROOT, MIDDLE, LEAF])
   })
 
-
-  test("a child asking for MORE capability loses, and origin still points at the ancestor that bound it", () => {
-    const field = view({ permissionMode: "plan" }, { permissionMode: "yolo" }).fields["permissionMode"]!
-    expect(field.value, "narrowing was not applied — a child escalated past its parent").toBe("plan")
-    expect(
-      field.origin,
-      "the losing child was reported as the origin. `declaredBy` is where a losing declaration belongs; `origin` is what the session RUNS with.",
-    ).toBe(ROOT)
-    expect(
-      field.declaredBy,
-      "the child's declaration vanished — a reader could not tell it tried and was clamped",
-    ).toEqual([ROOT, MIDDLE])
-    expect(field.merge, "the field did not report the strategy that explains the clamp").toBe("narrow")
-  })
-
-  test("a child asking for LESS capability wins, and origin follows it", () => {
-    const field = view({ permissionMode: "yolo" }, { permissionMode: "plan" }).fields["permissionMode"]!
-    expect(field.value).toBe("plan")
-    expect(field.origin).toBe(MIDDLE)
-    expect(field.declaredBy).toEqual([ROOT, MIDDLE])
-  })
-
-  test("the ROOT sets its mode freely — a root below the default is not clamped up to it", () => {
-    const field = view({ permissionMode: "plan" }).fields["permissionMode"]!
-    expect(field.value).toBe("plan")
-    expect(field.origin).toBe(ROOT)
-  })
 
   test("an explicit `false` is a stance with an origin, not an absence", () => {
     const field = view({ safeMode: true }, { safeMode: false }).fields["safeMode"]!
@@ -268,14 +225,14 @@ describe("GET /api/session/:id/config over a real parent and child", () => {
         const parent = yield* sessions.create({
           location: { directory: DIRECTORY },
           agent: "build" as never,
-          permissionMode: "ask",
+          responder: "operator",
           type: "goal-oriented",
         })
         const child = yield* sessions.create({
           location: { directory: DIRECTORY },
           parentID: parent.id,
           agent: AgentV2.ID.make("child-agent"),
-          permissionMode: "yolo",
+          responder: "nova",
         })
         const stored = yield* sessions.get(child.id)
         const response = yield* call({ params: { sessionID: child.id } })
@@ -302,10 +259,10 @@ describe("GET /api/session/:id/config over a real parent and child", () => {
     expect(fields["agent"]!["value"]).toBe("child-agent")
     expect(fields["agent"]!["origin"]).toBe(result.child.id)
 
-    expect(fields["permissionMode"]!["value"], "the child escalated past its parent over HTTP").toBe("ask")
-    expect(fields["permissionMode"]!["origin"]).toBe(result.parent.id)
-    expect(fields["permissionMode"]!["declaredBy"]).toEqual([result.parent.id, result.child.id])
-    expect(resolved["permissionMode"]).toBe("ask")
+    expect(fields["responder"]!["value"], "the child's own responder did not win over HTTP").toBe("nova")
+    expect(fields["responder"]!["origin"]).toBe(result.child.id)
+    expect(fields["responder"]!["declaredBy"]).toEqual([result.parent.id, result.child.id])
+    expect(resolved["responder"]).toBe("nova")
   })
 
   test("the response decodes against the schema `packages/protocol` declares", async () => {
@@ -345,13 +302,13 @@ describe("provenance beneath the entity", () => {
   })
 
   const layerWithAgent = {
-    defaults: { ...EFFECTIVE_CONFIG_DEFAULTS, permissionMode: "plan" as const, safeMode: true },
-    agent: { id: "veritas", applied: ["permissionMode"] },
+    defaults: { ...EFFECTIVE_CONFIG_DEFAULTS, shortChat: true, safeMode: true },
+    agent: { id: "veritas", applied: ["shortChat"] },
   }
 
   test("a default the COLLEAGUE declared names the colleague", () => {
     const view = resolvedConfigView("s1", ["s1"], [{}], layerWithAgent)
-    expect(view.fields.permissionMode?.source).toEqual({ kind: "agent", agentID: "veritas" })
+    expect(view.fields.shortChat?.source).toEqual({ kind: "agent", agentID: "veritas" })
   })
 
   test("a default the colleague did NOT declare still reads as the instance", () => {
@@ -384,7 +341,7 @@ describe("provenance beneath the entity", () => {
 
   test("without a project layer every default reads as the instance", () => {
     const view = resolvedConfigView("s1", ["s1"], [{}])
-    expect(view.fields.permissionMode?.source).toEqual({ kind: "instance" })
+    expect(view.fields.responder?.source).toEqual({ kind: "instance" })
     expect(view.fields.contextBudget?.source).toBeUndefined()
   })
 })

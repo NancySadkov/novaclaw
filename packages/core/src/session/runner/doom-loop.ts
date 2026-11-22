@@ -2,15 +2,19 @@
 import type { SessionMessage } from "../message"
 import { lastRealUserIndex } from "../steer-provenance"
 import { displayPath } from "../../util/path"
+import type { SessionExecutionAttempt } from "../execution-attempt"
 
 export const DOOM_LOOP_THRESHOLD = 3
 
 export interface ToolCallRef {
   readonly name: string
   readonly input: string
+  readonly sideEffect?: SessionExecutionAttempt.ToolSideEffect
 }
 
 const key = (call: ToolCallRef) => `${call.name}\x00${call.input}`
+
+const actsOnTheWorld = (call: ToolCallRef) => call.sideEffect === "non-idempotent"
 
 export function detectDoomLoop(
   calls: ReadonlyArray<ToolCallRef>,
@@ -18,8 +22,11 @@ export function detectDoomLoop(
 ): ToolCallRef | undefined {
   if (threshold < 2 || calls.length < threshold) return undefined
   const recent = calls.slice(-threshold)
-  const first = key(recent[0]!)
-  return recent.every((call) => key(call) === first) ? recent[0] : undefined
+  const first = recent[0]
+  if (first === undefined) return undefined
+  if (!recent.every((call) => key(call) === key(first))) return undefined
+  if (actsOnTheWorld(first)) return undefined
+  return first
 }
 
 export function redirectMessage(call: ToolCallRef, threshold: number = DOOM_LOOP_THRESHOLD): string {
@@ -158,7 +165,21 @@ export const lastAssistantText = (context: readonly SessionMessage.Message[]): s
   return ""
 }
 
-export const toolCallsSinceLastUser = (context: readonly SessionMessage.Message[]): FailedCallRef[] => {
+const innerToolName = (input: string): string | undefined => {
+  try {
+    const parsed: unknown = JSON.parse(input)
+    if (parsed === null || typeof parsed !== "object") return undefined
+    const name = (parsed as Record<string, unknown>)["name"]
+    return typeof name === "string" ? name : undefined
+  } catch {
+    return undefined
+  }
+}
+
+export const toolCallsSinceLastUser = (
+  context: readonly SessionMessage.Message[],
+  sideEffects?: Readonly<Record<string, SessionExecutionAttempt.ToolSideEffect>>,
+): FailedCallRef[] => {
   const lastUserIndex = lastRealUserIndex(context)
   const refs: FailedCallRef[] = []
   for (let i = lastUserIndex + 1; i < context.length; i++) {
@@ -166,11 +187,15 @@ export const toolCallsSinceLastUser = (context: readonly SessionMessage.Message[
     if (message.type !== "assistant") continue
     for (const part of message.content) {
       if (part.type !== "tool") continue
+      const input = typeof part.state.input === "string" ? part.state.input : JSON.stringify(part.state.input)
+      const sideEffect =
+        sideEffects === undefined ? undefined : (sideEffects[innerToolName(input) ?? part.name] ?? sideEffects[part.name])
       refs.push({
         name: part.name,
-        input: typeof part.state.input === "string" ? part.state.input : JSON.stringify(part.state.input),
+        input,
         failed: part.state.status === "error",
         structured: "structured" in part.state ? part.state.structured : undefined,
+        ...(sideEffect === undefined ? {} : { sideEffect }),
       })
     }
   }

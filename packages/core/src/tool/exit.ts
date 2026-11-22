@@ -3,6 +3,7 @@ export * as ExitTool from "./exit"
 import { ToolFailure } from "@novaclaw/llm"
 import { Effect, Layer, Schema } from "effect"
 import { makeLocationNode } from "../effect/app-node"
+import { ExitAnswer } from "./exit-answer"
 import { SessionTodo } from "../session/todo"
 import { ToolRegistry } from "./registry"
 import { Tool } from "./tool"
@@ -12,9 +13,7 @@ import { Tools } from "./tools"
 export const name = "exit"
 
 export const Input = Schema.Struct({
-  result: Schema.String.pipe(Schema.optional).annotate({
-    description: "Your complete final answer to the user, or the result for the agent awaiting this task.",
-  }),
+  result: Schema.String.annotate({ description: ExitAnswer.RESULT_DESCRIPTION }),
 })
 
 const StructuredOutput = Schema.Struct({ completed: Schema.Boolean })
@@ -28,17 +27,15 @@ export const layer = Layer.effectDiscard(
     yield* tools
       .register({
         [name]: Tool.make({
-          description:
-            "Give your final answer by calling this tool with the answer in `result`. This is the only way to " +
-            "submit a final answer and request completion. Use it when an autonomous " +
-            "or delegated task, or an interactive request, is genuinely finished. The session ends only when the completion reviewer accepts it.",
+          description: ExitAnswer.DESCRIPTION,
           input: Input,
           output: Output,
           structured: StructuredOutput,
           toStructuredOutput: ({ output }) => ({ completed: output.completed }),
           toModelOutput: ({ output }) => [{ type: "text", text: output.message }],
-          execute: (_input, context) =>
+          execute: (input, context) =>
             Effect.gen(function* () {
+              if (input.result.trim() === "") return yield* new ToolFailure({ message: ExitAnswer.BLANK_REFUSAL })
               const open = SessionTodo.openItems(yield* todos.get(context.sessionID))
               if (open.length > 0) {
                 const list = open.map((todo) => `- [${todo.status}] ${todo.content.trim()}`).join("\n")

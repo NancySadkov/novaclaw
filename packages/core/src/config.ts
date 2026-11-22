@@ -4,7 +4,6 @@ import { makeLocationNode } from "./effect/app-node"
 import path from "path"
 import { Context, Effect, Layer, Schema } from "effect"
 import { ConfigAnnotation } from "@novaclaw/schema/config-annotation"
-import { Permission } from "@novaclaw/schema/permission"
 import { ResourcePressure } from "@novaclaw/schema/resource-pressure"
 import { FSUtil } from "./fs-util"
 import { Global } from "./global"
@@ -29,6 +28,7 @@ import { ConfigProviderPreset } from "./config/provider-preset"
 import { ConfigProviderConnection } from "./config/provider-connection"
 import { ConfigReference } from "./config/reference"
 import { ConfigServer } from "./config/server"
+import { ConfigNovaGarb } from "./config/novagarb"
 import { ConfigToolOutput } from "./config/tool-output"
 import { ConfigToolRouting } from "./config/tool-routing"
 import { ConfigComputer } from "./config/computer"
@@ -56,13 +56,13 @@ export class Info extends Schema.Class<Info>("Config.Info")({
     .pipe(Schema.optional)
     .annotate({
       description:
-        "Maximum number of named officers Nova may hire. Default 8; the owner raises it from the roster. Absent or invalid falls back to the shipped default.",
+        "Maximum number of named officers Nova may hire. Default 8; the operator raises it from the roster. Absent or invalid falls back to the shipped default.",
     }),
   default_agent: Schema.String.pipe(Schema.optional).annotate({
     description:
       "Default primary agent to use when no session agent is selected. ⚠️ Ruling 4: PRIVILEGED — " +
-      "selection is authorship here, because the chosen agent decides both the system prompt and the " +
-      "permission ruleset every future session opens with.",
+      "selection is authorship here, because the chosen agent decides the system prompt and the " +
+      "folder access every future session opens with.",
   }),
   username: Schema.String.pipe(Schema.optional).annotate({
     description:
@@ -76,9 +76,6 @@ export class Info extends Schema.Class<Info>("Config.Info")({
   }),
   server: ConfigServer.Info.pipe(Schema.optional).annotate({
     description: "Server configuration for `novaclaw serve` and web commands (port/hostname/mDNS/CORS)",
-  }),
-  permissions: Permission.Ruleset.pipe(Schema.optional).annotate({
-    description: "Ordered tool permission rules applied to agent tool use",
   }),
   agents: Schema.Record(Schema.String, ConfigAgent.Info).pipe(Schema.optional).annotate({
     description: "Named built-in agent overrides and custom agent definitions",
@@ -112,7 +109,7 @@ export class Info extends Schema.Class<Info>("Config.Info")({
   }),
   tool_routing: ConfigToolRouting.Info.pipe(Schema.optional).annotate({
     description:
-      "Ordered per-model tool horizon rules. Mode/provider/model selectors match a turn; later boolean tool decisions win. Routing only withdraws or restores earlier routing choices and never overrides permissions",
+      "Ordered per-model tool horizon rules. Provider/model selectors match a turn; later boolean tool decisions win. Routing only withdraws or restores earlier routing choices",
   }),
   resource_pressure: ResourcePressure.Info.pipe(Schema.optional).annotate({
     description:
@@ -123,6 +120,10 @@ export class Info extends Schema.Class<Info>("Config.Info")({
   }),
   mcp: ConfigMCP.Info.pipe(Schema.optional).annotate({
     description: "MCP server configuration",
+  }),
+  novagarb: ConfigNovaGarb.Info.pipe(Schema.optional).annotate({
+    description:
+      "Connection to a NovaGarb media studio, the optional sister app that gives agents pictures, video, music, sound, a voice and ears",
   }),
   provider_connection: ConfigProviderConnection.Info.pipe(Schema.optional).annotate({
     description:
@@ -220,6 +221,14 @@ export class Info extends Schema.Class<Info>("Config.Info")({
       .annotate({
         description: "Answering peers' questions: off unless turned on, and bounded by a daily and a per-asker count.",
       }),
+    welcomed: Schema.Boolean.pipe(Schema.optional).annotate({
+      description:
+        "Set once the Swarm screen has opened this instance's operator into the official #NovaClaw room. Absent means the next opening lands there; after that the screen opens normally.",
+    }),
+    name: Schema.String.pipe(Schema.optional).annotate({
+      description:
+        "What this instance calls itself to other instances, up to 64 characters. Signed with its identity key, so a peer knows the name came from this instance — but anybody can pick any name, so it is a claim, never proof of who runs it.",
+    }),
     announce: Schema.String.pipe(Schema.optional).annotate({
       description:
         "The address other instances can knock on, as host:port, published to the public DHT so strangers can find this one. Absent (the default) means this instance looks for peers but never advertises itself. Set it only if this address really reaches you from the internet — a wrong one publishes a door nobody can open.",
@@ -371,16 +380,17 @@ export class Info extends Schema.Class<Info>("Config.Info")({
         "configured parameter is sent.",
     }),
 
-  provider_reasoning_effort: Schema.Record(
+  provider_reasoning_efforts: Schema.Record(
     Schema.String,
-    Schema.Literals(["none", "minimal", "low", "medium", "high", "xhigh", "max"]),
+    Schema.Array(Schema.Literals(["none", "minimal", "low", "medium", "high", "xhigh", "max"])),
   )
     .pipe(Schema.optional)
     .annotate({
       description:
-        'The lowest reasoning effort each model accepts, keyed "providerID/modelID" — e.g. ' +
-        '{"gateway/muse-spark-1.3-contributor":"minimal"}. Learned from the model\'s own 400; absent ' +
-        'means the neutral "none" is sent.',
+        'The reasoning efforts each model accepts, keyed "providerID/modelID" — e.g. ' +
+        '{"spark/qwen3.8-27b":["low","medium","xhigh"]}. Learned from the model\'s own 400; a requested ' +
+        "effort outside the set is sent as the nearest accepted one, preferring higher. Absent means " +
+        "every effort is sent as requested.",
     }),
 
   provider_route_profile: Schema.Record(

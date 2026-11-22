@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs"
 import path from "node:path"
 
 const SESSION = readFileSync(path.resolve(import.meta.dir, "session.tsx"), "utf8")
-const PANEL = readFileSync(path.resolve(import.meta.dir, "session", "officer-stats-screen.tsx"), "utf8")
+const PANEL = readFileSync(path.resolve(import.meta.dir, "session", "session-files-screen.tsx"), "utf8")
 const SECTION = readFileSync(path.resolve(import.meta.dir, "session", "session-files-section.tsx"), "utf8")
 const CONTEXT = readFileSync(
   path.resolve(import.meta.dir, "..", "components", "session", "session-context-tab.tsx"),
@@ -27,16 +27,16 @@ describe("the obsolete plaque is gone, with its roots", () => {
 })
 
 describe("the panel keeps ONE official road, and the file lists live in the inspector", () => {
-  test("the inspector has separate Context, Changes and All files tabs", () => {
+  test("the files screen has Changes and All files tabs; the stats moved to the officer's settings", () => {
     const panel = code(PANEL)
     expect(panel, "the Review tab is back").not.toContain('value="review"')
-    for (const value of ["context", "changes", "all"]) {
+    expect(panel, "the stats came back into the files overlay").not.toContain("SessionContextTab")
+    for (const value of ["changes", "all"]) {
       expect(panel).toContain(`value="${value}"`)
     }
   })
 
-  test("the stats screen still has a way back to the chat", () => {
-    expect(panel_has("SessionContextTab")).toBe(true)
+  test("the files screen has a way back to the chat", () => {
     expect(code(PANEL)).toContain('view().reviewPanel.close()')
   })
 
@@ -75,6 +75,3 @@ describe("the panel keeps ONE official road, and the file lists live in the insp
   })
 })
 
-function panel_has(needle: string) {
-  return code(PANEL).includes(needle)
-}

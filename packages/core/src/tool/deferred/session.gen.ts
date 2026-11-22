@@ -2,7 +2,7 @@
 import { ToolDefinition } from "@novaclaw/llm"
 import { makeLocationNode } from "../../effect/app-node"
 import { LazyBuiltin } from "../lazy-builtin"
-import { PermissionV2 } from "../../permission"
+import { Access } from "../../access"
 import { SessionComponentRegistry } from "../../session/component-registry"
 import { SessionExecutionAttempt } from "../../session/execution-attempt"
 import { SessionStore } from "../../session/store"
@@ -250,7 +250,7 @@ load: () => import("../session"),
 deps: [
     ToolRegistry.node,
     SessionComponentRegistry.node,
-    PermissionV2.node,
+    Access.node,
     SessionStore.node,
     SessionExecutionAttempt.node,
   ],

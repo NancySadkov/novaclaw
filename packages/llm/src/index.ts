@@ -1,6 +1,6 @@
 export { LLMClient } from "./route/client"
 export { RejectedParameters } from "./rejected-parameters"
-export { EffortFloor } from "./effort-floor"
+export { EffortAcceptance } from "./effort-acceptance"
 export { Auth } from "./route/auth"
 export {
   classify,
@@ -16,7 +16,7 @@ export {
   isReasoningEffortUnsupported,
   mediaLimitFailure,
   promptTokensFrom,
-  reasoningEffortFloorFrom,
+  acceptedReasoningEffortsFrom,
 } from "./provider-error"
 export type {
   RouteModelInput,

@@ -44,7 +44,7 @@ describe("SessionQualityCheck", () => {
         sessionID: "ses_b",
         label: "test",
         command: "bun test",
-        outcome: "refused",
+        outcome: "errored",
         at,
       })
       const rows = yield* SessionQualityCheck.forSession(db, "ses_b")
@@ -54,19 +54,19 @@ describe("SessionQualityCheck", () => {
     }),
   )
 
-  it.effect("a refusal is its OWN outcome, not a failure", () =>
+  it.effect("an error is its OWN outcome, not a failure", () =>
     Effect.gen(function* () {
       const { db } = yield* Database.Service
-      for (const outcome of ["passed", "failed", "refused", "errored"] as const)
+      for (const outcome of ["passed", "failed", "errored"] as const)
         yield* SessionQualityCheck.record(db, {
           sessionID: "ses_c",
           label: outcome,
           command: `cmd ${outcome}`,
           outcome,
-          at: at + ["passed", "failed", "refused", "errored"].indexOf(outcome),
+          at: at + ["passed", "failed", "errored"].indexOf(outcome),
         })
       const rows = yield* SessionQualityCheck.forSession(db, "ses_c")
-      expect(rows.map((row) => row.outcome).sort()).toEqual(["errored", "failed", "passed", "refused"])
+      expect(rows.map((row) => row.outcome).sort()).toEqual(["errored", "failed", "passed"])
     }),
   )
 

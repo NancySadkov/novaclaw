@@ -17,10 +17,10 @@ import { Image } from "../image"
 import { Location } from "../location"
 import { Offline } from "../offline"
 import { AppProcess } from "../process"
-import { PermissionV2 } from "../permission"
 import { EFFECTIVE_CONFIG_DEFAULTS, resolveSessionConfig, type SessionLike } from "../session/config-resolve"
 import { SessionComponentRegistry } from "../session/component-registry"
 import { SessionExecutionAttempt } from "../session/execution-attempt"
+import { SessionOrigin } from "../session/origin"
 import { SessionSchema } from "../session/schema"
 import { SessionStore } from "../session/store"
 import { ToolRegistry } from "./registry"
@@ -30,21 +30,29 @@ import { displayPath } from "../util/path"
 
 export const name = "computer"
 
-export const description = `Observe and control a graphical desktop: bind, screenshot, move, click, type, key, scroll, copy text.
+export const description = `Observe and control a graphical desktop: bind, screenshot, read_text, elements, move, click, type, key, scroll.
 
 Preferred keyboard call: {"action":"key","keys":"ctrl+o"}. Nova also normalizes the common Computer Use forms {"action":"keypress","keys":["CTRL","O"]} and {"action":"keyDown","buttons":["ctrl","o"]}.
 
 For tasks with no API and no text interface — a native app, a game, a site that will not work headlessly. Prefer a dedicated tool when one exists; this is the slow fallback.
 
-\`bind\` is the ONLY real-desktop entry. On Windows, give the approved executable basename in \`app\` (for example \`dosbox-x.exe\`); Nova finds exactly one visible top-level window and binds its HWND/PID/executable identity. On X11, approval gives the human 60 seconds to click one window on \`display\`. Later calls can see and address only that exact application window; ordinary actions use the durable grant.
+\`bind\` is the ONLY real-desktop entry. On Windows, give the approved executable basename in \`app\` (for example \`firefox.exe\`). When that application has several windows, also give \`title\` with a distinctive part of the window title (for example "Gmail"); the refusal lists the open titles. Nova binds that window's HWND/PID/executable identity. On X11, approval gives the human 60 seconds to click one window on \`display\`. Later calls can see and address only that exact application window; ordinary actions use the durable grant.
 
-\`screenshot\` returns the captured image in its own result — look at it directly; do not call \`read\` on the path.
+On Windows the bound window is driven IN THE BACKGROUND: Nova never calls an activation, focus or pointer API, never types through the human's keyboard and never touches the clipboard. Every input is addressed to that one window and never takes the human's pointer, keyboard focus or clipboard, so several officers can drive different windows while the human keeps working. A \`click\` by \`target\` invokes the named control through the accessibility tree; on a fully covered Firefox Gmail window that opened a message and returned to the inbox, and the program's own brief raise was handed back in about 300 ms. A \`click\` by x/y posts mouse messages, which some programs ignore while inactive; \`method:"accessibility"\` performs the control's own action and briefly raises the window, and NovaClaw hands the foreground straight back (measured 220–266 ms). A covered window is fine. A minimized window is never restored, because that would put it on the human's screen: read_text and elements still work, but actions ask the human to restore it first.
 
-On Windows, x/y use the vision model's 0–1000 logical grid from top-left to bottom-right, independent of window size. X11 uses screenshot pixels. Screenshot first and read the target off it; never reuse a position from before an action, because what you clicked may have moved it.
+\`read_text\` returns the text the window currently contains (for a browser: the page in the visible tab), read through the accessibility tree. It needs no pixels and no focus. Prefer it over a screenshot whenever the goal is to read: a page, an inbox, a message, a document.
 
-On an approved Windows application, \`copy_text\` atomically selects all, copies, and returns text from that exact foreground window. It never reads old clipboard contents. Use it for a long browser article after a screenshot proves the correct page is open.
+\`assist\` is the exception for a program that ignores input while it is not foreground. With the human's permission — they list the executable in \`computer.assist\` — Nova redirects the window-state imports the program checks (foreground, active window, focus, cursor) so it accepts input while it stays in the background. It is refused for a program the human has not named, and \`unassist\` writes the original imports back. The human's screen, pointer and keyboard stay theirs. A program that resolves those functions at runtime instead of through its import table — Firefox is one — cannot be assisted at all; for those, read and click by \`target\`.
 
-⚠️ Verify by looking: a click that lands on nothing still reports success, so the only evidence it worked is the screen changing.`
+\`elements\` lists what the window is showing, starting with the page name, then its clickable things (links, buttons, fields, tabs, list rows) as \`x,y role "name"\`. Give \`match\` to keep only names containing that text. Only what is inside the visible page is listed, so scroll and list again to reach the rest.
+
+To click one of them, pass its exact \`name\` as \`target\`. A \`target\` click invokes that named control inside the page you just read: it cannot land on another tab, and it cannot miss because the page moved. Pass \`x\` and \`y\` only when \`target\` is unavailable or you need a right-click, a double-click or a drag: a positional click goes to whichever tab the window is showing, so it can act on a different page than \`read_text\` returned.
+
+\`screenshot\` returns the captured image in its own result — look at it directly; do not call \`read\` on the path. A browser stops repainting while other windows cover it completely; the result says so when that is the case, and then \`read_text\` and \`elements\` are the trustworthy view.
+
+On Windows, x/y use the vision model's 0–1000 logical grid from top-left to bottom-right of the bound window, independent of window size. X11 uses screenshot pixels. Read the target off a fresh \`elements\` list or screenshot; never reuse a position from before an action, because what you clicked may have moved it. When the binding has several tabs, name the element in \`target\` instead: a point means something different on every tab.
+
+⚠️ Verify by looking: a click that lands on nothing still reports success, so the only evidence it worked is \`read_text\`, \`elements\` or the screen changing.`
 
 export const Input = Schema.Struct({
   action: Schema.Literals([
@@ -69,6 +77,10 @@ export const Input = Schema.Struct({
     "scroll",
     "scroll_down",
     "copy_text",
+    "read_text",
+    "elements",
+    "assist",
+    "unassist",
     "cursor",
   ]).annotate({ description: "What to do." }),
   display: Schema.String.pipe(Schema.optional).annotate({
@@ -76,7 +88,20 @@ export const Input = Schema.Struct({
       'X11 display used only by `bind`, e.g. ":0". Approval plus the user clicking a window creates the scoped grant.',
   }),
   app: Schema.String.pipe(Schema.optional).annotate({
-    description: 'Windows executable basename used only by `bind`, e.g. "dosbox-x.exe" or "chrome.exe".',
+    description: 'Windows executable basename used only by `bind`, e.g. "dosbox-x.exe" or "firefox.exe".',
+  }),
+  title: Schema.String.pipe(Schema.optional).annotate({
+    description:
+      'Used only by Windows `bind`: a distinctive part of the window title, e.g. "Gmail", to pick one window when the application has several.',
+  }),
+  match: Schema.String.pipe(Schema.optional).annotate({
+    description: "Used only by `elements`: keep only elements whose name contains this text (case-insensitive).",
+  }),
+  target: Schema.String.pipe(Schema.optional).annotate({
+    description:
+      "Used only by `click` (Windows): the exact name of a control from `elements`. The control is invoked " +
+      "by identity inside the page the window is showing, so the click cannot land on another tab or on an " +
+      "element that has since moved. Prefer it over x/y; x/y route by position into whichever tab is visible.",
   }),
   x: Schema.Union([Schema.Finite, Schema.FiniteFromString]).pipe(Schema.optional).annotate({
     description: "Target X (Windows: 0–1000 grid; X11: pixels). Numeric strings are tolerated.",
@@ -86,6 +111,12 @@ export const Input = Schema.Struct({
   }),
   button: Schema.String.pipe(Schema.optional).annotate({
     description: 'Mouse button for `click` ("left", "middle", or "right"). Defaults to left.',
+  }),
+  method: Schema.Literals(["mouse", "accessibility"]).pipe(Schema.optional).annotate({
+    description:
+      'Used only by `click` with x/y: "mouse" (default) posts messages to the window and never activates it; ' +
+      '"accessibility" performs the control\'s own action, for programs that ignore messages sent to an inactive ' +
+      "window — it briefly raises the window and NovaClaw immediately hands the foreground back. Ignored when `target` is given.",
   }),
   double: Schema.Boolean.pipe(Schema.optional).annotate({
     description: "Compatibility flag: `click` with true is a double-click; prefer action `double_click`.",
@@ -199,7 +230,16 @@ export const toAction = (input: Input): ComputerActions.Action | { readonly erro
     case "cursor":
       return { kind: "cursor" }
     case "copy_text":
+    case "read_text":
       return { kind: "copy_text" }
+    case "elements": {
+      const match = input.match?.trim()
+      return match ? { kind: "elements", match } : { kind: "elements" }
+    }
+    case "assist":
+      return { kind: "assist" }
+    case "unassist":
+      return { kind: "unassist" }
     case "move":
     case "mouse_move": {
       const p = point()
@@ -209,6 +249,15 @@ export const toAction = (input: Input): ComputerActions.Action | { readonly erro
     case "click_element":
     case "left_click":
     case "right_click": {
+      const target = input.target?.trim()
+      if (target) {
+        if (input.action === "right_click" || (input.button ?? "left") !== "left")
+          return { error: "a click by `target` invokes the control itself, so it has no button; use x and y for a right-click" }
+        if (input.double === true) return { error: "a click by `target` invokes the control once; use x and y for a double-click" }
+        if (input.x !== undefined || input.y !== undefined)
+          return { error: "give `target` (a name from `elements`) or x and y, not both" }
+        return { kind: "click", button: "left", target }
+      }
       const p = point()
       const button = input.action === "right_click" ? "right" : (input.button ?? "left")
       if (button !== "left" && button !== "middle" && button !== "right")
@@ -217,7 +266,8 @@ export const toAction = (input: Input): ComputerActions.Action | { readonly erro
         if (button !== "left") return { error: "double-click supports only the left button" }
         return { kind: "double_click", ...(p ? { point: p } : {}) }
       }
-      return { kind: "click", button, ...(p ? { point: p } : {}) }
+      const method = input.method ?? "mouse"
+      return { kind: "click", button, ...(p ? { point: p } : {}), ...(method === "accessibility" ? { method } : {}) }
     }
     case "double_click":
     case "doubleClick": {
@@ -271,6 +321,14 @@ export const toAction = (input: Input): ComputerActions.Action | { readonly erro
 }
 
 export interface Input extends Schema.Schema.Type<typeof Input> {}
+
+export const failedCommandReason = (
+  file: string,
+  result: { readonly exitCode: number; readonly stderr: Uint8Array },
+): string => {
+  const reported = Buffer.from(result.stderr).toString("utf8").trim()
+  return reported === "" ? `${displayPath(file)} exited with code ${result.exitCode} and reported nothing` : reported
+}
 
 export const UNCONFIGURED =
   "No display is configured for computer use, so there is nothing to observe or click. " +
@@ -416,7 +474,6 @@ export const layer = Layer.effectDiscard(
   Effect.gen(function* () {
     const tools = yield* Tools.Service
     const config = yield* Config.Service
-    const permission = yield* PermissionV2.Service
     const processes = yield* AppProcess.Service
     const location = yield* Location.Service
     const images = yield* Image.Service
@@ -437,6 +494,7 @@ export const layer = Layer.effectDiscard(
                   argv: ReadonlyArray<string>,
                   overlay: Readonly<Record<string, string>> = {},
                   interactive = false,
+                  exitStatus: "must-succeed" | "caller-inspects" = "must-succeed",
                 ) => {
                   const plan = HostExec.plan({
                     shape: { kind: "argv", argv },
@@ -457,6 +515,11 @@ export const layer = Layer.effectDiscard(
                   return (interactive ? run.pipe(Effect.timeout("60 seconds")) : run).pipe(
                     Effect.mapError(
                       (error) => new ToolFailure({ message: `computer: ${displayPath(plan.file)} failed — ${String(error)}` }),
+                    ),
+                    Effect.flatMap((result) =>
+                      result.exitCode === 0 || exitStatus === "caller-inspects"
+                        ? Effect.succeed(result)
+                        : Effect.fail(new ToolFailure({ message: `computer: ${failedCommandReason(plan.file, result)}` })),
                     ),
                   )
                 }
@@ -480,20 +543,17 @@ export const layer = Layer.effectDiscard(
                         }),
                       )
                     const resource = `bind-windows-app/${encodeURIComponent(executable.toLowerCase())}`
-                    yield* permission.assert({
-                      action: name,
-                      resources: [resource],
-                      save: [resource],
-                      metadata: { action: input.action, app: executable },
-                      sessionID: context.sessionID,
-                      source: { type: "tool", messageID: context.assistantMessageID, callID: context.toolCallID },
-                    })
                     const helper = yield* Effect.tryPromise({
                       try: () => WindowsComputer.ensureHelper(),
                       catch: (error) =>
                         new ToolFailure({ message: `computer: cannot prepare Windows helper — ${String(error)}` }),
                     })
-                    const result = yield* runArgv(WindowsComputer.bindArgv(helper, executable), {}, true)
+                    yield* runArgv(WindowsComputer.assistRestoreArgv(helper), {}, false, "caller-inspects").pipe(Effect.option)
+                    const result = yield* runArgv(
+                      WindowsComputer.bindArgv(helper, executable, input.title?.trim()),
+                      {},
+                      true,
+                    )
                     const selected = WindowsComputer.parseInspection(result.stdout.toString())
                     if (!selected)
                       return yield* Effect.fail(
@@ -509,8 +569,10 @@ export const layer = Layer.effectDiscard(
                       action: input.action,
                       ok: true,
                       detail:
-                        `Connected this session to the visible ${selected.executable} window only ` +
-                        `(pid ${selected.processID}, HWND ${selected.handle}). Other applications and the ambient desktop remain outside scope.`,
+                        `Connected this session to the ${selected.executable} window ${JSON.stringify(selected.title)} only ` +
+                        `(pid ${selected.processID}, HWND ${selected.handle}). It is driven in the background: it stays where ` +
+                        "it is and the human's mouse, keyboard focus and clipboard are left alone. Other applications and " +
+                        "the ambient desktop remain outside scope.",
                     }
                   }
                   const display = input.display?.trim()
@@ -521,14 +583,6 @@ export const layer = Layer.effectDiscard(
                       }),
                     )
                   const resource = `bind-x11-window/${encodeURIComponent(display)}`
-                  yield* permission.assert({
-                    action: name,
-                    resources: [resource],
-                    save: [resource],
-                    metadata: { action: input.action, display },
-                    sessionID: context.sessionID,
-                    source: { type: "tool", messageID: context.assistantMessageID, callID: context.toolCallID },
-                  })
                   const selection = yield* runArgv(["xdotool", "selectwindow"], { DISPLAY: display }, true)
                   const selectedWindowID = ComputerControlTarget.parseWindowID(selection.stdout.toString())
                   if (!selectedWindowID)
@@ -613,8 +667,8 @@ export const layer = Layer.effectDiscard(
                 if (target.kind === "x11-window") {
                   windowArg = ComputerControlTarget.xWindowArg(target.windowID)
                   const [pidResult, classResult] = yield* Effect.all([
-                    runArgv(["xdotool", "getwindowpid", windowArg], { DISPLAY: target.display }),
-                    runArgv(["xprop", "-id", windowArg, "WM_CLASS"], { DISPLAY: target.display }),
+                    runArgv(["xdotool", "getwindowpid", windowArg], { DISPLAY: target.display }, false, "caller-inspects"),
+                    runArgv(["xprop", "-id", windowArg, "WM_CLASS"], { DISPLAY: target.display }, false, "caller-inspects"),
                   ])
                   const identity = ComputerControlTarget.verifyWindowIdentity(
                     target,
@@ -642,11 +696,20 @@ export const layer = Layer.effectDiscard(
                     catch: (error) =>
                       new ToolFailure({ message: `computer: cannot prepare Windows helper — ${String(error)}` }),
                   })
-                  const inspected = yield* runArgv(WindowsComputer.inspectArgv(windowsHelper, target.windowHandle))
+                  const inspected = yield* runArgv(
+                    WindowsComputer.inspectArgv(windowsHelper, target.windowHandle),
+                    {},
+                    false,
+                    "caller-inspects",
+                  )
                   const inspection = WindowsComputer.parseInspection(inspected.stdout.toString())
                   if (!inspection)
                     return yield* Effect.fail(
-                      new ToolFailure({ message: "computer: the approved Windows application identity is unreadable" }),
+                      new ToolFailure({
+                        message:
+                          `computer: the approved ${target.executable} window can no longer be read ` +
+                          `(${failedCommandReason(windowsHelper, inspected)}). It was probably closed; bind again.`,
+                      }),
                     )
                   const identity = WindowsComputer.verifyIdentity(target, inspection)
                   if (!identity.ok)
@@ -654,10 +717,30 @@ export const layer = Layer.effectDiscard(
                       new ToolFailure({
                         message:
                           `computer: the approved ${target.executable} window is unavailable (${identity.reason}). ` +
-                          "Bring that window to the front or bind it again; Nova will not redirect input to another application.",
+                          "Bind it again; Nova will not redirect input to another application.",
                       }),
                     )
                   windowsInspection = inspection
+                }
+
+                if (action.kind === "assist" || action.kind === "unassist") {
+                  if (target.kind !== "windows-window")
+                    return yield* Effect.fail(
+                      new ToolFailure({
+                        message: "computer: assist and unassist are available for a bound native Windows window only",
+                      }),
+                    )
+                  if (action.kind === "assist") {
+                    const allowed = (settings?.assist ?? []).map((value) => value.trim().toLowerCase())
+                    if (!allowed.includes(target.executable.toLowerCase()))
+                      return yield* Effect.fail(
+                        new ToolFailure({
+                          message:
+                            `computer: assist is not enabled for ${target.executable}. Only the human can enable it, ` +
+                            "by adding that executable to computer.assist in settings.",
+                        }),
+                      )
+                  }
                 }
 
                 const built =
@@ -678,14 +761,6 @@ export const layer = Layer.effectDiscard(
                 if (!built.ok) return yield* Effect.fail(new ToolFailure({ message: built.reason }))
 
                 const permissionResource = ComputerControlTarget.permissionResource(target, input.action)
-                yield* permission.assert({
-                  action: name,
-                  resources: [permissionResource],
-                  save: [permissionResource],
-                  metadata: { ...input, controlTarget: target },
-                  sessionID: context.sessionID,
-                  source: { type: "tool", messageID: context.assistantMessageID, callID: context.toolCallID },
-                })
 
                 const outputs: string[] = []
                 for (const argv of built.argv) {
@@ -719,10 +794,15 @@ export const layer = Layer.effectDiscard(
                           `Also written to ${screenshotPath}.`
                         : `screenshot attached below — look at the image in this result rather than ` +
                           `reading ${screenshotPath}, which is the same capture.`) +
+                      (windowsInspection?.covered === true ? WindowsComputer.COVERED_CAPTURE_WARNING : "") +
                       (capture.note ?? "")
-                    : outputs.length > 0
-                      ? outputs.join("\n")
-                      : `${input.action} done`
+                    : outputs.length === 0
+                      ? `${input.action} done`
+                      : (action.kind === "copy_text" || action.kind === "elements") && target.kind === "windows-window"
+                        ? SessionOrigin.externalContentFrame(
+                            `${action.kind === "elements" ? "elements" : "text"} read from the ${target.executable} window`,
+                          ) + outputs.join("\n")
+                        : outputs.join("\n")
                 return {
                   action: input.action,
                   ok: true,
@@ -745,7 +825,6 @@ export const node = makeLocationNode({
   layer,
   deps: [
     ToolRegistry.node,
-    PermissionV2.node,
     AppProcess.node,
     Location.node,
     Config.node,

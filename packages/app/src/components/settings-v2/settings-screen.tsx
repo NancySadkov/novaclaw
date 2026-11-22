@@ -19,12 +19,13 @@ import { SettingsServersV2 } from "./servers"
 import { SettingsComputerV2 } from "./computer"
 import { SettingsRecoveryV2 } from "./recovery"
 import { SettingsWebSearchV2 } from "./web-search"
+import { SettingsNovaGarbV2 } from "./novagarb"
 
 const TAB_LEVELS: Record<string, ExpertiseLevel> = {
   computer: "advanced",
   "web-search": "advanced",
 }
-const SETTINGS_TABS = new Set(["general", "appearance", "shortcuts", "servers", "computer", "web-search", "usage", "storage", "trash", "recovery", "about"])
+const SETTINGS_TABS = new Set(["general", "appearance", "shortcuts", "servers", "computer", "web-search", "novagarb", "usage", "storage", "trash", "recovery", "about"])
 
 export const SettingsScreen: Component<{
   defaultTab?: string
@@ -137,6 +138,10 @@ export const SettingsScreen: Component<{
                     {language.t("settings.webSearch.title")}
                   </TabsV2.Trigger>
                 </Show>
+                <TabsV2.Trigger value="novagarb">
+                  <Icon name="waveform" size="large" />
+                  {language.t("settings.novagarb.title")}
+                </TabsV2.Trigger>
                 <TabsV2.SectionTitle>{language.t("settings.section.safety")}</TabsV2.SectionTitle>
                 <TabsV2.Trigger value="usage">
                   <Icon name="bullet-list" size="large" />
@@ -189,6 +194,11 @@ export const SettingsScreen: Component<{
                   <SettingsWebSearchV2 />
                 </TabsV2.Content>
               </Show>
+              <TabsV2.Content value="novagarb" class="settings-v2-panel">
+                <Show when={tab() === "novagarb"}>
+                  <SettingsNovaGarbV2 />
+                </Show>
+              </TabsV2.Content>
               <TabsV2.Content value="usage" class="settings-v2-panel">
                 <SettingsUsageV2 />
               </TabsV2.Content>

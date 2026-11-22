@@ -33,9 +33,16 @@ void mock.module("./store", () => ({
   },
 }))
 
-const { createStandaloneServer, bundledServerBinary, readPublishedFault, timeoutAction } = await import(
+const { createStandaloneServer, bundledServerBinary, readPublishedFault, timeoutAction, nodeWorkerArgs } = await import(
   "./standalone-server"
 )
+
+test("🔴 the bundled server is told to run session workers on this app's Node, from the packaged worker script", () => {
+  expect(nodeWorkerArgs("C:/Nova/resources/app.asar", "C:/Nova/NovaClaw.exe")).toEqual([
+    "--worker-runtime=C:/Nova/NovaClaw.exe",
+    `--worker-entry=${join("C:/Nova/resources/app.asar", "out", "main", "server-runtime", "novaclaw-session-worker.js")}`,
+  ])
+})
 
 const roots: string[] = []
 const spawned: number[] = []

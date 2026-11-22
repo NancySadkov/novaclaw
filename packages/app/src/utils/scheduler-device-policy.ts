@@ -51,7 +51,7 @@ export const devicePolicyDraft = (
   concurrency: entry?.concurrency === undefined ? "" : String(entry.concurrency),
   minRunSeconds:
     entry?.minRunMs === undefined
-      ? fallbackMinRunMs === undefined
+      ? fallbackMinRunMs === undefined || fallbackMinRunMs <= 0
         ? ""
         : String(Math.round(fallbackMinRunMs / 1000))
       : String(Math.round(entry.minRunMs / 1000)),

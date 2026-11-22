@@ -298,3 +298,104 @@ it.effect("validates a compaction prefix once, then again only when a prefix row
     expect(SessionHistory.prefixReadCount()).toBeGreaterThan(afterEdit)
   }),
 )
+
+it.effect("a prefix fingerprint keeps the exact sum past the last integer a number can hold", () =>
+  Effect.gen(function* () {
+    const { db } = yield* Database.Service
+    const id = SessionSchema.ID.make("ses_compaction_prefix_overflow")
+    yield* db
+      .insert(SessionTable)
+      .values({ id, slug: "test", directory: "/project", title: "test", version: "test" })
+      .run()
+      .pipe(Effect.orDie)
+    const timestamp = 1_793_000_000_001
+    const total = 5_301
+    for (let start = 1; start <= total; start += 100) {
+      const batch = Array.from({ length: Math.min(100, total - start + 1) }, (_, offset) => {
+        const seq = start + offset
+        return {
+          ...row(`msg_overflow_${seq}`, seq, `message ${seq}`),
+          session_id: id,
+          time_created: timestamp,
+          time_updated: timestamp,
+        }
+      })
+      yield* db.insert(SessionMessageTable).values(batch).run().pipe(Effect.orDie)
+    }
+    const exactSum = (BigInt(timestamp) * BigInt(total)).toString()
+    expect(BigInt(exactSum) > BigInt(Number.MAX_SAFE_INTEGER)).toBe(true)
+    expect(yield* SessionHistory.prefixFingerprint(db, id, total)).toBe(`${total}:${exactSum}:${timestamp}`)
+    const prefixHash = yield* SessionHistory.prefixHash(db, id, total)
+    yield* db
+      .insert(SessionCompactionTable)
+      .values({
+        id: SessionMessage.ID.make("msg_overflow_overlay"),
+        session_id: id,
+        seq: total + 1,
+        prefix_seq: total,
+        prefix_hash: prefixHash,
+        reason: "auto",
+        summary: "a long conversation",
+        recent: "",
+        time_created: timestamp + 1,
+      })
+      .run()
+      .pipe(Effect.orDie)
+    expect((yield* SessionHistory.latestCompaction(db, id))?.prefix_hash).toBe(prefixHash)
+    yield* db
+      .update(SessionMessageTable)
+      .set({ data: { ...row("msg_overflow_7", 7, "edited").data } })
+      .where(eq(SessionMessageTable.id, SessionMessage.ID.make("msg_overflow_7")))
+      .run()
+      .pipe(Effect.orDie)
+    expect(yield* SessionHistory.latestCompaction(db, id)).toBeUndefined()
+  }),
+)
+
+it.effect("a fingerprint the driver refuses costs a hash, never the session", () =>
+  Effect.gen(function* () {
+    const { db } = yield* Database.Service
+    const id = SessionSchema.ID.make("ses_compaction_fingerprint_refused")
+    yield* db
+      .insert(SessionTable)
+      .values({ id, slug: "test", directory: "/project", title: "test", version: "test" })
+      .run()
+      .pipe(Effect.orDie)
+    yield* db
+      .insert(SessionMessageTable)
+      .values([
+        { ...row("msg_refused_1", 1, "first"), session_id: id },
+        { ...row("msg_refused_2", 2, "second"), session_id: id },
+      ])
+      .run()
+      .pipe(Effect.orDie)
+    const prefixHash = yield* SessionHistory.prefixHash(db, id, 1)
+    yield* db
+      .insert(SessionCompactionTable)
+      .values({
+        id: SessionMessage.ID.make("msg_refused_overlay"),
+        session_id: id,
+        seq: 3,
+        prefix_seq: 1,
+        prefix_hash: prefixHash,
+        reason: "auto",
+        summary: "first",
+        recent: "",
+        time_created: 2,
+      })
+      .run()
+      .pipe(Effect.orDie)
+
+    const refusing = Object.assign(Object.create(db) as typeof db, {
+      select: (fields?: unknown) => {
+        if (fields !== undefined && fields !== null && typeof fields === "object" && "updatedSum" in fields)
+          throw new Error("Value is too large to be represented as a JavaScript number")
+        return (db.select as (input?: unknown) => unknown)(fields)
+      },
+    })
+
+    expect(yield* SessionHistory.prefixFingerprint(refusing, id, 1)).toBeUndefined()
+    expect((yield* SessionHistory.latestCompaction(refusing, id))?.prefix_hash).toBe(prefixHash)
+    expect((yield* SessionHistory.latestCompaction(db, id))?.prefix_hash).toBe(prefixHash)
+  }),
+)

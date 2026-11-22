@@ -1,5 +1,6 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, mock, test } from "bun:test"
 import type { AsyncStorage } from "@solid-primitives/storage"
+import { memoryStorage } from "@/utils/server-storage"
 import { createMemo, createResource, createRoot } from "solid-js"
 import { createStore } from "solid-js/store"
 
@@ -12,7 +13,7 @@ afterEach(() => {
   active = false
 })
 
-let mode: { platform: string; storage?: (name?: string) => AsyncStorage } = { platform: "web" }
+let mode: { platform: string; storage?: (name?: string) => AsyncStorage } = { platform: "web", storage: memoryStorage() }
 
 beforeAll(async () => {
   mock.module("@/context/platform", () => ({
@@ -25,15 +26,16 @@ beforeAll(async () => {
 beforeEach(() => {
   active = true
   localStorage.clear()
-  mode = { platform: "web" }
+  mode = { platform: "web", storage: memoryStorage() }
 })
 
 describe("persisted readiness contract (P1)", () => {
-  test("sync (web) store: ready() true immediately and ready.promise is ALWAYS a resolving Promise", async () => {
-    const [, , , ready] = createRoot(() => persisted("p1-sync", createStore({ v: 1 })))
-    expect(ready()).toBe(true)
+  test("an empty server-kept store: ready.promise is ALWAYS a resolving Promise, and ready() is true once it has", async () => {
+    const [state, , , ready] = createRoot(() => persisted("p1-empty", createStore({ v: 1 })))
     expect(ready.promise).toBeInstanceOf(Promise)
-    await expect(ready.promise).resolves.toBeDefined()
+    await ready.promise
+    expect(ready()).toBe(true)
+    expect(state.v).toBe(1)
   })
 
   test("a resource over ready.promise resolves on a WARM store (the autofocus failure mode)", async () => {

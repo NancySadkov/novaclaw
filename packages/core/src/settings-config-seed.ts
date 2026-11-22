@@ -57,10 +57,6 @@ export function settingsInfoFromStore(values: Record<string, unknown>): Settings
       kept[key] = value
       continue
     }
-    if (key === "permissions") {
-      kept[key] = salvagePermissions(value, skipped)
-      continue
-    }
     skipped.push({ key, source: STORE_SOURCE, reason: decodeFailureReason(one.cause) })
   }
 
@@ -79,36 +75,12 @@ export function settingsInfoFromStore(values: Record<string, unknown>): Settings
   return { info, skipped }
 }
 
-function salvagePermissions(value: unknown, skipped: SkippedConfigKey[]): readonly unknown[] {
-  const rules: unknown[] = Array.isArray(value) ? value : []
-  const usable = rules.filter((rule) =>
-    Exit.isSuccess(Schema.decodeUnknownExit(Config.Info)({ permissions: [rule] }, DECODE_OPTIONS)),
-  )
-  const lost = rules.length - usable.length
-  const what = Array.isArray(value)
-    ? `${lost} of ${rules.length} permission rule${rules.length === 1 ? "" : "s"} failed validation`
-    : "the stored value is not a list of permission rules"
-  skipped.push({
-    key: "permissions",
-    source: STORE_SOURCE,
-    reason:
-      `${what} — the readable rules were KEPT and a fail-closed catch-all "ask" rule was prepended, ` +
-      `so anything the unreadable rules may have denied now asks you instead of running unchecked`,
-  })
-  return [PERMISSIONS_BACKSTOP, ...usable]
-}
-
 const seedFromInfos = (infos: readonly Config.Info[]) =>
   Effect.gen(function* () {
     const store = yield* SettingsConfigStore.Service
     const encodeInfo = Schema.encodeSync(Config.Info)
     const plains = infos.map((info) => encodeInfo(info) as Record<string, unknown>)
     for (const key of settingsKeys()) {
-      if (key === "permissions") {
-        const rules = plains.flatMap((info) => (info.permissions as unknown[] | undefined) ?? [])
-        if (rules.length > 0) yield* store.set(key, rules)
-        continue
-      }
       if (key === "experimental") {
         const values = plains
           .map((info) => info.experimental)

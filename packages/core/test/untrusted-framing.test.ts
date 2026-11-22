@@ -10,7 +10,8 @@ import { LocationMutation } from "@novaclaw/core/location-mutation"
 import { MessengerDrivers } from "@novaclaw/core/messenger/drivers"
 import { MessengerGatewayHandle } from "@novaclaw/core/messenger/gateway-handle"
 import { MessengerStore } from "@novaclaw/core/messenger/store"
-import { PermissionV2 } from "@novaclaw/core/permission"
+import { Access } from "@novaclaw/core/access"
+import { recording } from "./lib/access"
 import { AbsolutePath } from "@novaclaw/core/schema"
 import { SessionOrigin } from "@novaclaw/core/session/origin"
 import { SessionV2 } from "@novaclaw/core/session"
@@ -143,13 +144,8 @@ describe("the MCP adapter frames a third party's server output", () => {
 const sessionID = SessionV2.ID.make("ses_untrusted_framing")
 let searchFails = false
 
-const permissionMock = Layer.succeed(
-  PermissionV2.Service,
-  PermissionV2.Service.of({
-    assert: () => Effect.void,
-    ask: () => Effect.die("unused"),
-  }),
-)
+const permissionMockAccess = recording()
+const permissionMock = permissionMockAccess.layer
 
 const searchMock = Layer.succeed(
   WebSearch.Service,
@@ -169,7 +165,7 @@ const searchMock = Layer.succeed(
 
 const websearch = testEffect(
   AppNodeBuilder.build(LayerNode.group([ToolRegistry.node, ToolRegistry.toolsNode, WebSearchTool.node]), [
-    [PermissionV2.node, permissionMock],
+    [Access.node, permissionMock],
     [WebSearch.node, searchMock],
     [ToolOutputStore.node, ToolOutputStore.nodeWithoutConfig],
     [ToolPolicyGate.node, bypassedPolicyGate],
@@ -248,7 +244,7 @@ const messenger = testEffect(
   AppNodeBuilder.build(LayerNode.group([ToolRegistry.node, ToolRegistry.toolsNode, MessengerTool.node]), [
     [ToolOutputStore.node, ToolOutputStore.nodeWithoutConfig],
     [ToolPolicyGate.node, bypassedPolicyGate],
-    [PermissionV2.node, permissionMock],
+    [Access.node, permissionMock],
     [
       Location.node,
       Layer.succeed(Location.Service, Location.Service.of(location({ directory: AbsolutePath.make(process.cwd()) }))),
@@ -475,10 +471,14 @@ const toolSources = collect(TOOL_DIR, TOOL_DIR, [])
 const { framed } = classify(toolSources)
 
 const FRAMED = [
+  "browser.ts",
+  "computer.ts",
   "community.ts",
   "db-registry.ts",
+  "device.ts",
   "log.ts",
   "mcp-external.ts",
+  "media-shared.ts",
   "messenger.ts",
   "session.ts",
   "tool-search.ts",
@@ -489,14 +489,18 @@ const FRAMED = [
 const UNFRAMED_DEBT: ReadonlyArray<string> = []
 
 const NO_EXTERNAL = [
+  "deferred/browser.gen.ts",
   "deferred/community.gen.ts",
   "deferred/computer.gen.ts",
   "deferred/configure.gen.ts",
   "deferred/db-registry.gen.ts",
+  "deferred/device.gen.ts",
   "deferred/log.gen.ts",
+  "deferred/media-create.gen.ts",
+  "deferred/media-listen.gen.ts",
+  "deferred/media-train.gen.ts",
   "deferred/messenger.gen.ts",
   "deferred/nudge.gen.ts",
-  "deferred/permission.gen.ts",
   "deferred/profile.gen.ts",
   "deferred/quality-provision.gen.ts",
   "deferred/read-hex.gen.ts",
@@ -509,6 +513,10 @@ const NO_EXTERNAL = [
   "deferred/trash.gen.ts",
   "deferred/write-hex.gen.ts",
   "lazy-builtin.ts",
+  "media-availability.ts",
+  "media-create.ts",
+  "media-listen.ts",
+  "media-train.ts",
   "profile-availability.ts",
   "application-tools.ts",
   "apply-patch.ts",
@@ -519,7 +527,6 @@ const NO_EXTERNAL = [
   "builtins.ts",
   "colleague.ts",
   "coordination.ts",
-  "computer.ts",
   "configure.ts",
   "define-tool.ts",
   "docs-index.ts",
@@ -530,6 +537,7 @@ const NO_EXTERNAL = [
   "edit-match.ts",
   "edit.ts",
   "exit.ts",
+  "exit-answer.ts",
   "external-tool-source.ts",
   "glob.ts",
   "grep.ts",
@@ -540,7 +548,6 @@ const NO_EXTERNAL = [
   "js.ts",
   "nudge.ts",
   "plugin-tools.ts",
-  "permission.ts",
   "profile.ts",
   "projects.ts",
   "quality-provision.ts",

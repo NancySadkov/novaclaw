@@ -11,15 +11,21 @@ import { diffLines } from "diff"
 // Nothing here rewrites the prefix, so a cheap announcement is the whole point.
 
 const CHANGED =
-  "Your system prompt changed while this conversation was running. Only the lines below differ from the copy in your system message; every other line there still applies."
+  "Your system prompt changed while this conversation was running. Only the lines below differ from the copy in your system message; every other line there still applies. A removed line ending in an ellipsis is quoted only up to that point - the full previous line is still in your system message."
 
 const REPLACED = "Your system prompt changed while this conversation was running, and mostly not line by line. It now reads:"
+
+const REMOVED_ECHO = 160
 
 const mark = (part: { readonly value: string; readonly added?: boolean; readonly removed?: boolean }): string =>
   part.value
     .split("\n")
     .filter((line) => line.length > 0)
-    .map((line) => `${part.added === true ? "+" : "-"} ${line}`)
+    .map((line) => {
+      if (part.added === true) return `+ ${line}`
+      const shown = line.length <= REMOVED_ECHO ? line : `${line.slice(0, REMOVED_ECHO).trimEnd()}…`
+      return `- ${shown}`
+    })
     .join("\n")
 
 export const render = (previous: string, current: string): string => {

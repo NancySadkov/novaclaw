@@ -1,6 +1,8 @@
 export * as FinishAudit from "./finish-audit"
 
+import type { LLMRequest } from "@novaclaw/llm"
 import { SessionMessage } from "../message"
+import { PostfixPrompt } from "./postfix-prompt"
 
 export const CONTINUE_NUDGE =
   "Your exit request was reviewed and the requested work is not finished. Continue now with one concrete " +
@@ -41,26 +43,46 @@ export const exitRequest = (context: readonly SessionMessage.Message[]): ExitReq
   return undefined
 }
 
+export const REVIEW_MAX_TOKENS = 512
+
+export const REVIEW_MARKER = "This is a review of your exit request"
+
+const REVIEW_FRAME =
+  `${REVIEW_MARKER}, not a turn of work. No tools can be called now and any tool call ` +
+  "is ignored: checking the work with tools is your superior's job. Judge only from the work and tool " +
+  "results already shown above whether the exit was meant and its result is satisfactory, or whether exit " +
+  "was called by mistake or too early."
+
+const REVIEW_VERDICT =
+  "Reply in plain text. Answer YES or NO on your last line and nothing after it. YES means every material " +
+  "part is done and the work above shows it; NO means work remains, the evidence above does not show it " +
+  "done, or completion is uncertain."
+
 export const prompt = (request: ExitRequest, goal?: string): string => {
   const durable = goal?.trim()
-  const verdict =
-    "Answer YES or NO on your last line and nothing after it. YES means every material part is done " +
-    "and the work above shows it; NO means work remains, the evidence above does not show it done, or " +
-    "completion is uncertain."
   const exits = `You have requested exit with this result: ${clip(request.result, 500) || "(empty result)"}`
   return durable
     ? [
-        "Before this session ends, decide whether your durable goal is fully achieved, judging only from the work shown above.",
+        REVIEW_FRAME,
+        "Decide whether your durable goal is fully achieved.",
         `Your durable goal: ${clip(durable, 1000)}`,
         exits,
-        verdict,
+        REVIEW_VERDICT,
       ].join("\n\n")
-    : [
-        "Before this session ends, decide whether the assigned work shown above is actually complete.",
-        exits,
-        verdict,
-      ].join("\n\n")
+    : [REVIEW_FRAME, "Decide whether the assigned work shown above is actually complete.", exits, REVIEW_VERDICT].join(
+        "\n\n",
+      )
 }
+
+export const reviewRequest = (input: {
+  readonly prefix: LLMRequest
+  readonly request: ExitRequest
+  readonly goal?: string
+}): LLMRequest =>
+  PostfixPrompt.append(input.prefix, prompt(input.request, input.goal), {
+    maxTokens: REVIEW_MAX_TOKENS,
+    disableTools: true,
+  })
 
 export type Verdict = "yes" | "no" | "unknown"
 

@@ -10,7 +10,6 @@ import { DatabaseMigration } from "@novaclaw/core/database/migration"
 import { WebGovernor } from "@novaclaw/core/web/governor"
 import { WebSearchEngine } from "@novaclaw/core/websearch/engine"
 import { WebSearch } from "@novaclaw/core/websearch/service"
-import { PermissionV2 } from "@novaclaw/core/permission"
 import { SessionV2 } from "@novaclaw/core/session"
 import { ToolRegistry } from "@novaclaw/core/tool/registry"
 import { ToolOutputStore } from "@novaclaw/core/tool-output-store"
@@ -418,18 +417,8 @@ describe("WebSearchTool rendering", () => {
 
 
 const sessionID = SessionV2.ID.make("ses_websearch_test")
-const assertions: PermissionV2.AssertInput[] = []
 const queries: Array<{ readonly query: string; readonly limit?: number; readonly sessionID?: string }> = []
-let verdict: PermissionV2.Error | SessionV2.NotFoundError | undefined
 
-const permissionMock = Layer.succeed(
-  PermissionV2.Service,
-  PermissionV2.Service.of({
-    assert: (input) =>
-      Effect.sync(() => assertions.push(input)).pipe(Effect.andThen(verdict ? Effect.fail(verdict) : Effect.void)),
-    ask: () => Effect.die("unused"),
-  }),
-)
 
 const searchMock = Layer.succeed(
   WebSearch.Service,
@@ -452,7 +441,6 @@ const searchMock = Layer.succeed(
 
 const gated = testEffect(
   AppNodeBuilder.build(LayerNode.group([ToolRegistry.node, ToolRegistry.toolsNode, WebSearchTool.node]), [
-    [PermissionV2.node, permissionMock],
     [WebSearch.node, searchMock],
     [ToolOutputStore.node, ToolOutputStore.nodeWithoutConfig],
     [ToolPolicyGate.node, bypassedPolicyGate],
@@ -460,9 +448,7 @@ const gated = testEffect(
 )
 
 const reset = () => {
-  assertions.length = 0
   queries.length = 0
-  verdict = undefined
 }
 
 const call = (input: typeof WebSearchTool.Input.Type, id = "call-websearch") => ({
@@ -471,65 +457,15 @@ const call = (input: typeof WebSearchTool.Input.Type, id = "call-websearch") => 
   call: { type: "tool-call" as const, id, name: "websearch", input },
 })
 
-describe("WebSearchTool is permission-gated", () => {
-  gated.effect("asserts `websearch` on the query, in webfetch's exact shape", () =>
+describe("WebSearchTool hands the query to the engine", () => {
+  gated.effect("passes the query, the result limit and the session through", () =>
     Effect.gen(function* () {
       reset()
       const registry = yield* ToolRegistry.Service
       expect(yield* executeTool(registry, call({ query: "effect schema", numResults: 3 }))).toMatchObject({
         type: "text",
       })
-      expect(assertions).toMatchObject([
-        {
-          sessionID,
-          action: "websearch",
-          resources: ["effect schema"],
-          save: ["*"],
-          metadata: { query: "effect schema", numResults: 3 },
-          source: { type: "tool" },
-        },
-      ])
       expect(queries).toEqual([{ query: "effect schema", limit: 3, sessionID }])
-    }),
-  )
-
-  gated.effect("a DENIED search never reaches an engine — the gate is before the egress, not beside it", () =>
-    Effect.gen(function* () {
-      reset()
-      verdict = new PermissionV2.DeniedError({ rules: [{ action: "websearch", resource: "*", effect: "deny" }] })
-      const registry = yield* ToolRegistry.Service
-      expect((yield* executeTool(registry, call({ query: "secret query" }))).type).toBe("error")
-      expect(queries).toEqual([])
-      expect(assertions).toHaveLength(1)
-    }),
-  )
-
-  gated.effect("the denial reaches the MODEL as the denial, not as a search failure", () =>
-    Effect.gen(function* () {
-      reset()
-      verdict = new PermissionV2.DeniedError({
-        rules: [{ action: "websearch", resource: "*", effect: "deny" }],
-        reason: "unattended-unanswerable",
-      })
-      const registry = yield* ToolRegistry.Service
-      const result = yield* executeTool(registry, call({ query: "current events" }))
-      expect(result).toEqual({ type: "error", value: PermissionV2.denialMessage(verdict)! })
-      expect(result.value).toContain("websearch")
-      expect(result.value).toContain("UNATTENDED")
-      expect(result.value).not.toBe("Unable to search the web for current events")
-    }),
-  )
-
-  gated.effect("a NON-permission failure still gets the plain fallback", () =>
-    Effect.gen(function* () {
-      reset()
-      verdict = new SessionV2.NotFoundError({ sessionID })
-      const registry = yield* ToolRegistry.Service
-      expect(yield* executeTool(registry, call({ query: "orphaned" }))).toEqual({
-        type: "error",
-        value: "Unable to search the web for orphaned",
-      })
-      expect(queries).toEqual([])
     }),
   )
 })

@@ -83,14 +83,27 @@ describe("SessionOrigin.badge (transcript sender chip)", () => {
     })
     expect(SessionOrigin.badge({ via: "agent", sessionID: "ses_x", label: "plan" })).toEqual({
       label: "plan delegated",
-      detail: "ses_x",
       tone: "agent",
     })
     expect(SessionOrigin.badge({ via: "agent", sessionID: "ses_x", label: "aris", relation: "peer" })).toEqual({
       label: "aris asked",
-      detail: "ses_x",
       tone: "agent",
     })
+  })
+
+  test("names an agent sender by its current name, never its id or session id", () => {
+    const origin = {
+      via: "agent" as const,
+      sessionID: "ses_xenia",
+      label: "xenia",
+      relation: "peer" as const,
+      names: { xenia: "Xenia" },
+    }
+    expect(SessionOrigin.badge(origin)?.label).toBe("Xenia asked")
+    expect(SessionOrigin.badge(origin, (id) => (id === "xenia" ? "Elara" : undefined))?.label).toBe("Elara asked")
+    expect(JSON.stringify(SessionOrigin.badge(origin, () => "Elara"))).not.toContain("ses_")
+    expect(SessionOrigin.modelHeader(origin)).toContain("from your colleague Xenia")
+    expect(SessionOrigin.modelHeader(origin)).not.toContain("xenia")
   })
 })
 

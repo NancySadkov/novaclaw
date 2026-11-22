@@ -35,25 +35,25 @@ describe("an in-instance config write cannot move an officer the owner holds", (
   it.effect("refuses the takeover and the hand-to-owner; the operator keeps their own right", () =>
     Effect.gen(function* () {
       const store = yield* AgentConfigStore.Service
-      yield* ConfigStoreWrite.apply(decodeInfo({ agents: { lacedaemon: { superior: "owner" } } }), {
+      yield* ConfigStoreWrite.apply(decodeInfo({ agents: { agt_00000000000000e1: { superior: "owner" } } }), {
         writer: "operator",
       })
 
       const taken = yield* ConfigStoreWrite.apply(
-        decodeInfo({ agents: { lacedaemon: { superior: "nova" } } }),
+        decodeInfo({ agents: { agt_00000000000000e1: { superior: "nova" } } }),
       ).pipe(Effect.exit)
       expect(Exit.isFailure(taken)).toBe(true)
-      expect(yield* superiorOf(store, "lacedaemon")).toBe("owner")
+      expect(yield* superiorOf(store, "agt_00000000000000e1")).toBe("owner")
 
       const handed = yield* ConfigStoreWrite.apply(
         decodeInfo({ agents: { probe: { superior: "owner" } } }),
       ).pipe(Effect.exit)
       expect(Exit.isFailure(handed)).toBe(true)
 
-      yield* ConfigStoreWrite.apply(decodeInfo({ agents: { lacedaemon: { superior: "nova" } } }), {
+      yield* ConfigStoreWrite.apply(decodeInfo({ agents: { agt_00000000000000e1: { superior: "nova" } } }), {
         writer: "operator",
       })
-      expect(yield* superiorOf(store, "lacedaemon")).toBe("nova")
+      expect(yield* superiorOf(store, "agt_00000000000000e1")).toBe("nova")
     }),
   )
 })

@@ -34,7 +34,33 @@ export const protectedRefusedKeys = (fragment: Record<string, unknown>, writer: 
 
 export const mayStaff = (agentID: string | undefined): boolean => agentID === NOVA_ID
 
-export const hasFullAuthority = (agentID: string | undefined): boolean => agentID === NOVA_ID
+type Named = { readonly id: string; readonly name?: string | undefined }
+
+const folded = (text: string): string => text.trim().toLowerCase()
+
+export const mintID = (): ID => ID.make(`agt_${crypto.randomUUID().replaceAll("-", "").slice(0, 16)}`)
+
+export const nameOf = (id: string, roster: ReadonlyArray<Named>): string =>
+  roster.find((agent) => String(agent.id) === id)?.name?.trim() || id
+
+export const findByAddress = <A extends Named>(roster: ReadonlyArray<A>, address: string): A | undefined => {
+  const wanted = folded(address)
+  if (wanted === "") return undefined
+  return (
+    roster.find((agent) => folded(agent.name ?? "") === wanted) ??
+    roster.find((agent) => folded(String(agent.id)) === wanted)
+  )
+}
+
+export const idOf = (roster: ReadonlyArray<Named>, address: string): string =>
+  String(findByAddress(roster, address)?.id ?? address.trim())
+
+export const nameTakenBy = (roster: ReadonlyArray<Named>, name: string, exceptID: string): Named | undefined => {
+  const wanted = folded(name)
+  if (wanted === "") return undefined
+  return roster.find((agent) => String(agent.id) !== exceptID && folded(agent.name ?? "") === wanted)
+}
+
 
 export const resolveSuperior = <
   T extends {
@@ -45,7 +71,6 @@ export const resolveSuperior = <
     readonly service?: boolean | undefined
     readonly paused?: boolean | undefined
     readonly kind?: Kind | undefined
-    readonly shortChat?: boolean | undefined
   },
 >(
   selfID: string,
@@ -100,7 +125,6 @@ export const isOfficer = (agent: {
   readonly hidden?: boolean
   readonly service?: boolean | undefined
   readonly kind?: Kind | undefined
-  readonly shortChat?: boolean | undefined
 }): boolean => isColleague(agent) && kindOf(agent) === "agent"
 
 export const directReports = (id: string, roster: readonly Info[]): Info[] =>
@@ -150,7 +174,6 @@ type StoredPauseLayer = {
   readonly mode?: string | undefined
   readonly hidden?: boolean | undefined
   readonly kind?: Kind | undefined
-  readonly shortChat?: boolean | undefined
 }
 
 export const rosterFromStored = (stored: Readonly<Record<string, readonly StoredPauseLayer[]>>) => {
@@ -163,7 +186,6 @@ export const rosterFromStored = (stored: Readonly<Record<string, readonly Stored
       ...(folded.mode === undefined ? {} : { mode: folded.mode }),
       ...(folded.hidden === undefined ? {} : { hidden: folded.hidden }),
       ...(folded.kind === undefined ? {} : { kind: folded.kind }),
-      ...(folded.shortChat === undefined ? {} : { shortChat: folded.shortChat }),
     }
   })
   if (!nodes.some((node) => node.id === NOVA_ID)) nodes.push({ id: NOVA_ID, superior: OWNER_ID, paused: undefined })
@@ -182,7 +204,6 @@ export const subtreeOf = <
     readonly hidden?: boolean
     readonly service?: boolean | undefined
     readonly kind?: Kind | undefined
-    readonly shortChat?: boolean | undefined
   },
 >(
   root: string,
@@ -218,10 +239,9 @@ export const reportsToOwner = (
 
 export type Kind = "agent" | "chat" | "human"
 
-export const kindOf = (info: { readonly kind?: Kind | undefined; readonly shortChat?: boolean } | undefined): Kind => {
-  if (info?.kind !== undefined) return info.kind
-  const legacyChat = info?.shortChat
-  return legacyChat === true ? "chat" : "agent"
+export const kindOf = (info: { readonly kind?: unknown } | undefined): Kind => {
+  const declared = info?.kind
+  return declared === "chat" || declared === "human" ? declared : "agent"
 }
 
 export const isHuman = (info: Parameters<typeof kindOf>[0]): boolean => kindOf(info) === "human"

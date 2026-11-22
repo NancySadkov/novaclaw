@@ -20,14 +20,12 @@ const targetLabel = (target: string | undefined): string => (target === undefine
 export const formatContextFinding = (finding: SessionMessageContext["findings"][number]): string => {
   if (finding.kind === "budget-overrun") {
     const over = formatContextTokens(finding.afterTokens - finding.limitTokens)
-    return `The request is about ${over} tokens over this model's limit even after dropping ${finding.droppedMessages} older message(s): the newest message, the newest exchange and the original task are never dropped.`
+    return `The request is about ${over} tokens over this model's limit, so NovaClaw summarizes the conversation before sending it. No message is dropped.`
   }
   if (finding.kind === "duplicate-tool-output") {
     const subject = `${finding.tool} output${targetLabel(finding.target)}`
     const repeated = `about ${formatContextTokens(finding.repeatedTokens)} repeated tokens`
-    return finding.elided
-      ? `${subject} appeared ${finding.occurrences} times; NovaClaw folded the repeats, saving ${repeated}.`
-      : `${subject} appears ${finding.occurrences} times and contains ${repeated}.`
+    return `${subject} appears ${finding.occurrences} times and contains ${repeated}.`
   }
   if (finding.kind === "category-budget") {
     const label =

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import { Effect, Schema } from "effect"
-import { EffortFloor, LLM, RejectedParameters, reasoningEffortFloorFrom } from "../src"
+import { EffortAcceptance, LLM, RejectedParameters, acceptedReasoningEffortsFrom, type ReasoningEffort } from "../src"
 import { Auth, LLMClient } from "../src/route"
 import * as OpenAICompatibleChat from "../src/protocols/openai-compatible-chat"
 import { it } from "./lib/effect"
@@ -14,7 +14,10 @@ const REFUSAL =
 
 const routed = (
   provider: string,
-  compatibility?: { readonly rejectedParameters?: readonly string[]; readonly reasoningEffortFloor?: "minimal" },
+  compatibility?: {
+    readonly rejectedParameters?: readonly string[]
+    readonly reasoningEfforts?: readonly ReasoningEffort[]
+  },
 ) =>
   OpenAICompatibleChat.route
     .with({ provider, endpoint: { baseURL: "https://hosted.test/v1/" }, auth: Auth.bearer("k") })
@@ -34,7 +37,7 @@ const answered = sseEvents(
 
 afterEach(() => {
   RejectedParameters.clear()
-  EffortFloor.clear()
+  EffortAcceptance.clear()
 })
 
 describe("naming the parameter a provider refused", () => {
@@ -42,7 +45,7 @@ describe("naming the parameter a provider refused", () => {
     expect(RejectedParameters.detect(REFUSAL)).toEqual(["chattemplatekwargs"])
   })
 
-  test("a refused VALUE of reasoning effort is left to the effort floor, not stripped", () => {
+  test("a refused VALUE of reasoning effort is left to effort acceptance, not stripped", () => {
     const value =
       'Provider request failed with HTTP 400: {"error":{"param":"reasoning.effort","message":"reasoning_effort \'none\' is not supported for model x. Supported values: [minimal, low, medium]"}}'
     expect(RejectedParameters.detect(value)).toEqual([])
@@ -146,35 +149,54 @@ const ONLY_MAX =
 const noReasoning = (model: ReturnType<typeof routed>) =>
   LLM.request({ model, prompt: "hi", providerOptions: { openai: { reasoningEffort: "none" } } })
 
-describe("the lowest reasoning effort a model accepts", () => {
-  test("'only supports max' means the floor is max, not a guess", () => {
-    expect(reasoningEffortFloorFrom(ONLY_MAX)).toBe("max")
+const effortOf = (model: ReturnType<typeof routed>, reasoningEffort: ReasoningEffort) =>
+  LLM.request({ model, prompt: "hi", providerOptions: { openai: { reasoningEffort } } })
+
+const TEMPLATE_REFUSAL =
+  '{"error":{"message":"Unexpected reasoning effort high. Supported types are xhigh (default), medium, and low.","type":"BadRequestError","param":null,"code":400}}'
+
+describe("the reasoning efforts a model accepts", () => {
+  test("'only supports max' means the set is max alone, not a guess", () => {
+    expect(acceptedReasoningEffortsFrom(ONLY_MAX, "none")).toEqual(["max"])
   })
 
-  test("a list yields its LOWEST effort, whatever order it is written in", () => {
+  test("a list is read in rank order, whatever order it is written in", () => {
     expect(
-      reasoningEffortFloorFrom("reasoning_effort 'none' is not supported. Supported values: [high, low, medium]"),
-    ).toBe("low")
+      acceptedReasoningEffortsFrom("reasoning_effort 'none' is not supported. Supported values: [high, low, medium]", "none"),
+    ).toEqual(["low", "medium", "high"])
   })
 
-  test("a floor only ever rises, so a wrong guess can be corrected and the climb terminates", () => {
+  test("a refused effort goes to the nearest accepted one, preferring the higher", () => {
+    const model = { provider: "hosted", id: "qwen", compatibility: { reasoningEfforts: ["none", "low", "medium", "xhigh"] as const } }
+    expect(EffortAcceptance.fit(model, "high")).toBe("xhigh")
+    expect(EffortAcceptance.fit(model, "minimal")).toBe("low")
+    expect(EffortAcceptance.fit(model, "max")).toBe("xhigh")
+    expect(EffortAcceptance.fit(model, "medium")).toBe("medium")
+    expect(EffortAcceptance.fit(model, "none")).toBe("none")
+  })
+
+  test("knowledge only narrows, so the climb terminates; a set that contradicts all of it replaces it", () => {
     const model = { provider: "hosted", id: "cat" }
-    expect(EffortFloor.learn(model, "minimal")).toBe(true)
-    expect(EffortFloor.learn(model, "minimal")).toBe(false)
-    expect(EffortFloor.learn(model, "max")).toBe(true)
-    expect(EffortFloor.learn(model, "low")).toBe(false)
-    expect(EffortFloor.raise(model, "none")).toBe("max")
-    expect(EffortFloor.raise({ provider: "hosted", id: "other" }, "none")).toBe("none")
+    expect(EffortAcceptance.learn(model, ["minimal", "low", "medium", "high", "xhigh", "max"])).toBe(true)
+    expect(EffortAcceptance.learn(model, ["minimal", "low", "medium", "high", "xhigh", "max"])).toBe(false)
+    expect(EffortAcceptance.learn(model, ["max"])).toBe(true)
+    expect(EffortAcceptance.fit(model, "none")).toBe("max")
+    expect(EffortAcceptance.learn(model, ["low"])).toBe(true)
+    expect(EffortAcceptance.acceptedFor(model)).toEqual(["low"])
+    expect(EffortAcceptance.fit({ provider: "hosted", id: "other" }, "none")).toBe("none")
   })
 })
 
-describe("a refused reasoning effort is raised inside the same call", () => {
-  it.effect("a stale persisted floor of minimal climbs to max on the provider's word, and the call succeeds", () =>
+describe("a refused reasoning effort is refit inside the same call", () => {
+  it.effect("a stale persisted set climbs to max on the provider's word, and the call succeeds", () =>
     Effect.gen(function* () {
       const sent: unknown[] = []
       const heard: string[] = []
-      const stop = EffortFloor.onLearned((model, floor) => heard.push(`${model.provider}/${model.id}:${floor}`))
-      const response = yield* LLMClient.generate(noReasoning(routed("hosted", { reasoningEffortFloor: "minimal" }))).pipe(
+      const stop = EffortAcceptance.onLearned((model, accepted) =>
+        heard.push(`${model.provider}/${model.id}:${accepted.join(",")}`),
+      )
+      const stale: readonly ReasoningEffort[] = ["minimal", "low", "medium", "high", "xhigh", "max"]
+      const response = yield* LLMClient.generate(noReasoning(routed("hosted", { reasoningEfforts: stale }))).pipe(
         Effect.provide(
           dynamicResponse((input) =>
             Effect.sync(() => {
@@ -194,9 +216,48 @@ describe("a refused reasoning effort is raised inside the same call", () => {
     }),
   )
 
-  it.effect("a refusal that names no higher floor than what was sent is surfaced, not retried", () =>
+  it.effect("🔴 high refused by a template that takes xhigh, medium, low is resent as xhigh, and the call succeeds", () =>
     Effect.gen(function* () {
-      EffortFloor.learn({ provider: "hosted", id: "longcat" }, "max")
+      const sent: unknown[] = []
+      const heard: string[] = []
+      const stop = EffortAcceptance.onLearned((model, accepted) =>
+        heard.push(`${model.provider}/${model.id}:${accepted.join(",")}`),
+      )
+      const response = yield* LLMClient.generate(effortOf(routed("spark"), "high")).pipe(
+        Effect.provide(
+          dynamicResponse((input) =>
+            Effect.sync(() => {
+              const effort = (decodeJson(input.text) as Record<string, unknown>).reasoning_effort
+              sent.push(effort)
+              return effort === "high"
+                ? input.respond(TEMPLATE_REFUSAL, { status: 400 })
+                : input.respond(answered, { headers: { "content-type": "text/event-stream" } })
+            }),
+          ),
+        ),
+        Effect.ensuring(Effect.sync(stop)),
+      )
+      expect(response.text).toBe("ok")
+      expect(sent).toEqual(["high", "xhigh"])
+      expect(heard).toEqual(["spark/longcat:none,low,medium,xhigh"])
+      const short = yield* LLMClient.generate(noReasoning(routed("spark"))).pipe(
+        Effect.provide(
+          dynamicResponse((input) =>
+            Effect.sync(() => {
+              sent.push((decodeJson(input.text) as Record<string, unknown>).reasoning_effort)
+              return input.respond(answered, { headers: { "content-type": "text/event-stream" } })
+            }),
+          ),
+        ),
+      )
+      expect(short.text).toBe("ok")
+      expect(sent.at(-1)).toBe("none")
+    }),
+  )
+
+  it.effect("a refusal whose accepted set already holds what was sent is surfaced, not retried", () =>
+    Effect.gen(function* () {
+      EffortAcceptance.learn({ provider: "hosted", id: "longcat" }, ["max"])
       let calls = 0
       yield* LLMClient.generate(noReasoning(routed("hosted"))).pipe(
         Effect.provide(

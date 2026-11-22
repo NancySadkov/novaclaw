@@ -152,7 +152,15 @@ const CUSTOM_READERS: Record<string, string> = {
   "utils/diagnostic-export.ts":
     "Bounded text read for Export logs. An absent body THROWS; the one caller degrades to " +
     "\"exporting desktop records only\", so no file claims an instance section it never received.",
+  "utils/emotion-faces.ts":
+    "Reads an agent's emotion set as a zip Blob to save: an empty one is saved as an empty file the user sees. " +
+    "Reads an agent's avatar and its emotion pictures as image Blobs for object URLs. An empty avatar " +
+    "fails to decode and THROWS, so no emotion set is drawn from nothing; an empty emotion picture is " +
+    "an image that does not load, and the capsule shows the emotion as a word.",
   "utils/recipe-api.ts": "Refuses an empty or non-ZIP body outright — the tests above.",
+  "utils/novagarb-api.ts":
+    "Reads the speech for a chat reply as a WAV Blob. An empty body THROWS (`readSpeech`), so nothing " +
+    "silent is ever played as if it were the reply.",
 }
 
 describe("no second reader may quietly decide that no body means empty", () => {

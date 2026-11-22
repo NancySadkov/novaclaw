@@ -8,7 +8,7 @@ import { EventV2 } from "@novaclaw/core/event"
 import { Effect } from "effect"
 import { SessionScheduler } from "@novaclaw/core/session/scheduler"
 import { SessionWorkerDeviceBridge } from "./device-bridge"
-import { PermissionV2 } from "@novaclaw/core/permission"
+import { Access } from "@novaclaw/core/access"
 import { SessionWorkerInteractionBridge } from "./interaction-bridge"
 import { SessionWorkerExecutionBridge } from "./execution-bridge"
 import type { SessionExecutionAttempt } from "@novaclaw/core/session/execution-attempt"
@@ -439,12 +439,12 @@ test("production worker handlers thread the supervisor lifetime signal into ever
   expect(source.match(/\{\s*signal,?\s*\}/g)?.length).toBeGreaterThanOrEqual(handlers.length)
 })
 
-test("permission assertions execute in host-owned services", async () => {
+test("access checks execute in host-owned services", async () => {
   const handled: string[] = []
-  const permission = {
-    ask: () => Effect.die("unused"),
-    assert: () => Effect.void,
-  } as PermissionV2.Interface
+  const access = {
+    check: () => Effect.void,
+    fullAccess: () => Effect.die("unused"),
+  } as Access.Interface
   const worker = spawn({
     command: [process.execPath, fixture, "interaction"],
     lease,
@@ -456,7 +456,7 @@ test("permission assertions execute in host-owned services", async () => {
       handled.push(message.type)
       return Effect.runPromise(
         SessionWorkerInteractionBridge.handle({
-          permission,
+          access,
           colleague: {
             deliver: () => Effect.die("unused"),
             deliverGroup: () => Effect.die("unused"),
@@ -471,7 +471,7 @@ test("permission assertions execute in host-owned services", async () => {
     },
   })
   expect(await worker.result).toEqual({ type: "settled" })
-  expect(handled).toEqual(["permission-assert"])
+  expect(handled).toEqual(["access-check"])
 })
 
 test("the standard worker entrypoint publishes through the host and settles", async () => {
@@ -892,4 +892,25 @@ test("🔴 a reaped worker leaves its last stage mark, stderr tail and outside r
   } finally {
     await fs.rm(directory, { recursive: true, force: true })
   }
+})
+
+test("🔴 a request the worker cancels is interrupted on the host and never answered", async () => {
+  let aborted = false
+  const worker = spawn({
+    command: [process.execPath, fixture, "revocation-cancel"],
+    lease,
+    directory: process.cwd(),
+    force: false,
+    startupTimeoutMs: 8_000,
+    heartbeatTimeoutMs: 4_000,
+    onDeviceRequest: (_message, signal) =>
+      new Promise((_resolve, reject) => {
+        signal.addEventListener("abort", () => {
+          aborted = true
+          reject(new Error("interrupted"))
+        })
+      }),
+  })
+  expect(await worker.result).toEqual({ type: "settled" })
+  expect(aborted).toBe(true)
 })

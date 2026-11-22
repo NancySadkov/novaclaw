@@ -68,6 +68,12 @@ input.on("line", (line) => {
       }, 420)
       return
     }
+    if (mode === "revocation-cancel") {
+      emit({ ...identity, type: "device-await-revocation", requestID: "rpc_wait", deviceKey: "gpu" })
+      setTimeout(() => emit({ ...identity!, type: "rpc-cancel", requestID: "rpc_wait" }), 50)
+      setTimeout(() => emit({ ...identity!, type: "settled" }), 400)
+      return
+    }
     if (mode === "settle") {
       emit({ ...identity, type: "settled" })
       return
@@ -202,9 +208,9 @@ input.on("line", (line) => {
     if (mode === "interaction") {
       emit({
         ...identity,
-        type: "permission-assert",
+        type: "access-check",
         requestID: "rpc_permission",
-        input: { sessionID: message.sessionID, action: "read", resources: ["README.md"] },
+        input: { sessionID: message.sessionID, need: "read", subjects: ["README.md"] },
       })
       return
     }
@@ -213,9 +219,9 @@ input.on("line", (line) => {
     if (mode === "blocking-interaction") {
       emit({
         ...identity,
-        type: "permission-assert",
+        type: "access-check",
         requestID: "rpc_permission",
-        input: { sessionID: message.sessionID, action: "read", resources: ["README.md"] },
+        input: { sessionID: message.sessionID, need: "read", subjects: ["README.md"] },
       })
       emit({
         ...identity,
@@ -232,8 +238,12 @@ input.on("line", (line) => {
     return
   }
   if (!identity) process.exit(65)
+  if (mode === "revocation-cancel" && "requestID" in message && message.requestID === "rpc_wait") {
+    emit({ ...identity, type: "failed", classification: "worker-failure", detail: `cancelled request answered with ${message.type}` })
+    return
+  }
   if (mode === "blocking-interaction") {
-    if (message.type === "permission-result") blockingPermissionAnswered = true
+    if (message.type === "access-result") blockingPermissionAnswered = true
     if (message.type === "event-published" || message.type === "event-rejected") blockingPublishAnswered = true
     if (blockingPermissionAnswered && blockingPublishAnswered) emit({ ...identity, type: "settled" })
     return
@@ -285,7 +295,7 @@ input.on("line", (line) => {
     revocationAnswered = true
     if (generationReleased) emit({ ...identity, type: "settled" })
   }
-  if (message.type === "permission-result" && message.outcome === "allowed") {
+  if (message.type === "access-result" && message.outcome === "allowed") {
     emit({ ...identity, type: "settled" })
   }
 })

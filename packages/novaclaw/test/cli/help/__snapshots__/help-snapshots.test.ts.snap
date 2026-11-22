@@ -127,27 +127,31 @@ exports[`novaclaw CLI help-text snapshots every documented command emits stable 
 starts a headless novaclaw server
 
 Options:
-  -h, --help         show help                                                             [boolean]
-  -v, --version      show version number                                                   [boolean]
-      --print-logs   print logs to stderr                                                  [boolean]
-      --log-level    log level                  [string] [choices: "DEBUG", "INFO", "WARN", "ERROR"]
-      --pure         run without external plugins                                          [boolean]
-      --home         instance home directory — config, data, state and cache all live here
-                     (NOVACLAW_HOME)                                                        [string]
-      --port         port to listen on                                         [number] [default: 0]
-      --hostname     hostname to listen on                           [string] [default: "127.0.0.1"]
-      --mdns         enable mDNS service discovery (defaults hostname to 0.0.0.0)
+  -h, --help            show help                                                          [boolean]
+  -v, --version         show version number                                                [boolean]
+      --print-logs      print logs to stderr                                               [boolean]
+      --log-level       log level               [string] [choices: "DEBUG", "INFO", "WARN", "ERROR"]
+      --pure            run without external plugins                                       [boolean]
+      --home            instance home directory — config, data, state and cache all live here
+                        (NOVACLAW_HOME)                                                     [string]
+      --port            port to listen on                                      [number] [default: 0]
+      --hostname        hostname to listen on                        [string] [default: "127.0.0.1"]
+      --mdns            enable mDNS service discovery (defaults hostname to 0.0.0.0)
                                                                           [boolean] [default: false]
-      --mdns-domain  custom domain name for mDNS service (default: novaclaw.local)
+      --mdns-domain     custom domain name for mDNS service (default: novaclaw.local)
                                                                 [string] [default: "novaclaw.local"]
-      --cors         additional domains to allow for CORS                      [array] [default: []]
-      --password     incoming API token for this instance (HTTP Basic password). Unset = the stored
-                     server.password, else an open server                                   [string]
-      --username     HTTP Basic username to require alongside --password                    [string]
-      --supervise    restart the server automatically if it crashes (--no-supervise runs it bare)
+      --cors            additional domains to allow for CORS                   [array] [default: []]
+      --password        incoming API token for this instance (HTTP Basic password). Unset = the
+                        stored server.password, else an open server                         [string]
+      --username        HTTP Basic username to require alongside --password                 [string]
+      --supervise       restart the server automatically if it crashes (--no-supervise runs it bare)
                                                                            [boolean] [default: true]
-      --max-uptime   restart the server after this long regardless of health, to bound an unfound
-                     leak (e.g. 24h, 90m, 7d; a bare number is milliseconds; 'off' disables)
+      --worker-runtime  run session workers under this Node-compatible executable (the desktop
+                        passes its own Electron binary, run as Node); requires --worker-entry
+                                                                                            [string]
+      --worker-entry    the Node session worker script that --worker-runtime runs           [string]
+      --max-uptime      restart the server after this long regardless of health, to bound an unfound
+                        leak (e.g. 24h, 90m, 7d; a bare number is milliseconds; 'off' disables)
                                                                            [string] [default: "24h"]"
 `;
 

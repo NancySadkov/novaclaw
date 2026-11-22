@@ -8,6 +8,7 @@ export const BashJobTable = sqliteTable(
     command: text().notNull(),
     status: text().$type<"running" | "done" | "interrupted">().notNull(),
     exit: integer(),
+    survivors: text({ mode: "json" }).$type<number[]>(),
     output: text().notNull().default(""),
     truncated: integer({ mode: "boolean" }).notNull().default(false),
     time_started: integer().notNull(),

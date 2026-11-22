@@ -106,7 +106,7 @@ export function NewAgentBar() {
   const agentOptions = createMemo(() =>
     roster(agents() ?? []).map((view) => {
       const row = (agents() ?? []).find((item: AgentLike) => item.id === view.id)
-      const shortChat = row?.config?.["shortChat"] === true
+      const shortChat = AgentV2.kindOf(row?.config) !== "agent"
       const configured = shortChat ? undefined : row?.config?.["directory"]
       const folder = typeof configured === "string" && configured.trim() !== "" ? configured : undefined
       return {
@@ -130,7 +130,7 @@ export function NewAgentBar() {
     const id = officer().id
     if (id === undefined) return undefined
     const row = (agents() ?? []).find((entry: AgentLike) => entry.id === id)
-    const configured = row?.config?.["shortChat"] === true ? undefined : row?.config?.["directory"]
+    const configured = AgentV2.kindOf(row?.config) !== "agent" ? undefined : row?.config?.["directory"]
     if (typeof configured === "string" && configured.trim() !== "") return configured
     const workspace = row?.workspace?.trim()
     return workspace ? workspace : undefined

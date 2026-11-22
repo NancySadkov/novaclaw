@@ -69,7 +69,6 @@ describe("who may organize reporting lines", () => {
       id: AgentV2.ID.make(id),
       mode: "primary",
       hidden: false,
-      permissions: [],
       ...(superior === undefined ? {} : { superior: AgentV2.ID.make(superior) }),
     })
 
@@ -182,7 +181,6 @@ describe("the instance-wide officer ceiling bounds a hire", () => {
       id: AgentV2.ID.make(id),
       mode: "primary",
       hidden: false,
-      permissions: [],
     })
 
   const attempt = (roster: ReadonlyArray<AgentV2.Info>, max: number) => {
@@ -228,8 +226,6 @@ describe("the instance-wide officer ceiling bounds a hire", () => {
         mode: "primary",
         hidden: false,
         kind: "chat",
-        shortChat: true,
-        permissions: [],
       }),
     ]
     const { outcome } = await attempt(roster, 3)

@@ -8,8 +8,6 @@ const decode = Schema.decodeUnknownSync(SessionMessage.Context)
 const base = {
   window: 32_000,
   estimatedTokens: 12_000,
-  droppedMessages: 0,
-  elidedOutputs: 0,
   findings: [],
 }
 

@@ -26,6 +26,12 @@ describe("foldNoticeRuns", () => {
     expect(run.key).toBe("n:n1")
   })
 
+  test("a felt touch is never folded into a notice run", () => {
+    const hug = "Oh... I feel Nancy just hugged me gently..."
+    const rows = folded([notice("msg_felt_1", hug), notice("msg_felt_2", hug)])
+    expect(rows.map((row) => row.kind)).toEqual(["message", "message"])
+  })
+
   test("a lone notice keeps the render it has always had", () => {
     const rows = folded([notice("n1")])
     expect(rows.map((row) => row.kind)).toEqual(["message"])

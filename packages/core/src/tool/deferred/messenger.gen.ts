@@ -6,7 +6,7 @@ import { Location } from "../../location"
 import { LocationMutation } from "../../location-mutation"
 import { MessengerDrivers } from "../../messenger/drivers"
 import { MessengerStore } from "../../messenger/store"
-import { PermissionV2 } from "../../permission"
+import { Access } from "../../access"
 import { SessionStore } from "../../session/store"
 import { ToolRegistry } from ".././registry"
 
@@ -478,9 +478,9 @@ deps: [
     ToolRegistry.node,
     MessengerStore.node,
     MessengerDrivers.node,
-    PermissionV2.node,
     Location.node,
     LocationMutation.node,
     SessionStore.node,
+    Access.node,
   ],
 })

@@ -26,6 +26,7 @@ import { AppGroup } from "./groups/app"
 import { WorkProjectGroup } from "./groups/work-project"
 import { ConfigGroup } from "./groups/config"
 import { LogGroup } from "./groups/log"
+import { NovaGarbGroup } from "./groups/novagarb"
 
 const makeApiFromGroup = <
   const Group extends HttpApiGroup.Any,
@@ -83,6 +84,7 @@ const makeApiFromGroup = <
     // Instance-wide for the same reason: the log directory is `Global.Path.log`, one per instance.
     // A location would be the wrong axis — there is one log, not one per workspace.
     .add(LogGroup)
+    .add(NovaGarbGroup)
     .annotateMerge(
       OpenApi.annotations({
         title: "novaclaw HttpApi",
@@ -142,7 +144,8 @@ type ApiFromGroup<
       | typeof PtyInstanceGroup
       | HttpApiGroup.AddMiddleware<typeof ReferenceGroup, LocationId>
       | typeof ConfigGroup
-      | typeof LogGroup,
+      | typeof LogGroup
+      | typeof NovaGarbGroup,
       Authorization
     >,
     SchemaErrorMiddleware

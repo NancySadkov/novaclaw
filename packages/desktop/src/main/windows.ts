@@ -1,3 +1,4 @@
+import { rendererPermissionAllowed, type PermissionDetails } from "./renderer-permissions"
 import windowState from "electron-window-state"
 import { resolveThemeVariant } from "@novaclaw/ui/theme/resolve"
 import type { DesktopTheme } from "@novaclaw/ui/theme/types"
@@ -20,8 +21,7 @@ import {
   RENDERER_PROTOCOL,
 } from "./navigation"
 import { resolveRendererDevUrl } from "./renderer-url"
-import { getStore } from "./store"
-import { PINCH_ZOOM_ENABLED_KEY } from "./store-keys"
+let pinchZoomSetting = false
 import { createUnresponsiveSampler } from "./unresponsive"
 import { createRendererWatchdog } from "./renderer-watchdog"
 import { preloadFailureRecovery } from "./preload-recovery"
@@ -37,9 +37,6 @@ const root = mainRuntimeDirectory({
 const rendererRoot = join(root, "../renderer")
 const rendererProtocol = RENDERER_PROTOCOL
 const rendererHost = RENDERER_HOST
-const clipboardWritePermission = "clipboard-sanitized-write"
-const notificationPermission = "notifications"
-const rendererPermissions = new Set([clipboardWritePermission, notificationPermission])
 const novaTheme = novaThemeJson as DesktopTheme
 const novaBackground = {
   light: resolveThemeVariant(novaTheme.light, false)["background-base"],
@@ -123,7 +120,7 @@ export function updateTitlebar(win: BrowserWindow) {
 }
 
 export function setPinchZoomEnabled(enabled: boolean) {
-  getStore().set(PINCH_ZOOM_ENABLED_KEY, enabled)
+  pinchZoomSetting = enabled
   for (const win of BrowserWindow.getAllWindows()) {
     pinchZoomEnabled.set(win, enabled)
     win.webContents.send("pinch-zoom-enabled-changed", enabled)
@@ -133,7 +130,7 @@ export function setPinchZoomEnabled(enabled: boolean) {
 }
 
 export function getPinchZoomEnabled() {
-  return getStore().get(PINCH_ZOOM_ENABLED_KEY) === true
+  return pinchZoomSetting
 }
 
 export function setDockIcon() {
@@ -478,13 +475,13 @@ function allowRendererPermissions(win: BrowserWindow) {
 
   win.webContents.session.setPermissionRequestHandler((webContents, permission, callback, details) => {
     callback(
-      rendererPermissions.has(permission) &&
+      rendererPermissionAllowed(permission, details as PermissionDetails) &&
         isTrustedRendererUrl(details.requestingUrl) &&
         webContents.id === webContentsId,
     )
   })
   win.webContents.session.setPermissionCheckHandler((webContents, permission, requestingOrigin, details) => {
-    if (!rendererPermissions.has(permission)) return false
+    if (!rendererPermissionAllowed(permission, details as PermissionDetails)) return false
     if (webContents && webContents.id !== webContentsId) return false
     return isTrustedRendererUrl(details.requestingUrl) || isTrustedRendererUrl(requestingOrigin)
   })

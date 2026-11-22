@@ -86,4 +86,67 @@ describe("pollUntilHealthy", () => {
     expect(result).toBe("cancelled")
     expect(probes).toBe(0)
   })
+
+  test("a subject still reporting progress is given more time, up to the ceiling", async () => {
+    const clock = { at: 0 }
+    let progressedAt: number | undefined
+    let probes = 0
+    const outcome = pollUntilHealthy({
+      probe: async () => {
+        probes++
+        clock.at += 1_000
+        if (clock.at <= 150_000 && clock.at % 30_000 === 0) progressedAt = clock.at
+        return clock.at >= 170_000
+      },
+      cancelled: () => false,
+      intervalMs: 1_000,
+      timeoutMs: 60_000,
+      ceilingMs: 30 * 60_000,
+      progressedAt: () => progressedAt,
+      now: () => clock.at,
+      sleep: async () => undefined,
+    })
+    expect(await outcome).toBe("healthy")
+    expect(probes).toBe(170)
+  })
+
+  test("progress stops extending the wait once it goes quiet for the timeout", async () => {
+    const clock = { at: 0 }
+    await expect(
+      pollUntilHealthy({
+        probe: async () => {
+          clock.at += 1_000
+          return false
+        },
+        cancelled: () => false,
+        intervalMs: 1_000,
+        timeoutMs: 60_000,
+        ceilingMs: 30 * 60_000,
+        progressedAt: () => 50_000,
+        now: () => clock.at,
+        sleep: async () => undefined,
+      }),
+    ).rejects.toThrow("of the last sign of progress")
+    expect(clock.at).toBe(110_000)
+  })
+
+  test("endless progress is still bounded by the ceiling", async () => {
+    const clock = { at: 0 }
+    await expect(
+      pollUntilHealthy({
+        probe: async () => {
+          clock.at += 10_000
+          return false
+        },
+        cancelled: () => false,
+        intervalMs: 10_000,
+        timeoutMs: 60_000,
+        ceilingMs: 300_000,
+        progressedAt: () => clock.at,
+        now: () => clock.at,
+        sleep: async () => undefined,
+      }),
+    ).rejects.toThrow("the most startup work may take")
+    expect(clock.at).toBe(300_000)
+  })
 })

@@ -23,7 +23,6 @@ const FEATURES: readonly ComposerFeature[] = [
   "affective",
   "thinkingBudget",
   "surgicalEdits",
-  "askBeforeChanges",
   "safeMode",
   "contextBudget",
   "shortChat",

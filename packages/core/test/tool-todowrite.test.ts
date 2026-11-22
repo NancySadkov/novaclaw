@@ -4,7 +4,6 @@ import { Database } from "@novaclaw/core/database/database"
 import { AppNodeBuilder } from "@novaclaw/core/effect/app-node-builder"
 import { LayerNode } from "@novaclaw/core/effect/layer-node"
 import { EventV2 } from "@novaclaw/core/event"
-import { PermissionV2 } from "@novaclaw/core/permission"
 import { Project } from "@novaclaw/core/project"
 import { AbsolutePath } from "@novaclaw/core/schema"
 import { SessionV2 } from "@novaclaw/core/session"
@@ -18,20 +17,7 @@ import { bypassedPolicyGate, toolIdentity, executeTool, settleTool, toolDefiniti
 import { ToolPolicyGate } from "@novaclaw/core/tool-policy-gate"
 
 const sessionID = SessionV2.ID.make("ses_todowrite_tool_test")
-const assertions: PermissionV2.AssertInput[] = []
-let assertFailure: PermissionV2.Error | SessionV2.NotFoundError | undefined
 
-const permission = Layer.succeed(
-  PermissionV2.Service,
-  PermissionV2.Service.of({
-    assert: (input) =>
-      Effect.gen(function* () {
-        assertions.push(input)
-        if (assertFailure) yield* Effect.fail(assertFailure)
-      }),
-    ask: () => Effect.die("unused"),
-  }),
-)
 const it = testEffect(
   AppNodeBuilder.build(
     LayerNode.group([
@@ -43,7 +29,6 @@ const it = testEffect(
       TodoWriteTool.node,
     ]),
     [
-      [PermissionV2.node, permission],
       [ToolOutputStore.node, ToolOutputStore.nodeWithoutConfig],
       [ToolPolicyGate.node, bypassedPolicyGate],
     ],
@@ -51,8 +36,6 @@ const it = testEffect(
 )
 
 const setup = Effect.gen(function* () {
-  assertions.length = 0
-  assertFailure = undefined
   const { db } = yield* Database.Service
   yield* db
     .insert(SessionTable)
@@ -74,7 +57,7 @@ const call = (todos: ReadonlyArray<SessionTodo.Info>, id = "call-todowrite") => 
 })
 
 describe("TodoWriteTool", () => {
-  it.effect("registers, approves the wildcard resource, persists todos, and returns typed output", () =>
+  it.effect("registers, persists todos, and returns typed output", () =>
     Effect.gen(function* () {
       yield* setup
       const registry = yield* ToolRegistry.Service
@@ -91,62 +74,7 @@ describe("TodoWriteTool", () => {
           content: [{ type: "text", text: JSON.stringify(todoList, null, 2) }],
         },
       })
-      expect(assertions).toMatchObject([{ sessionID, action: "todowrite", resources: ["*"], save: ["*"] }])
       expect(yield* service.get(sessionID)).toEqual(todoList)
-    }),
-  )
-
-  const denialCases = [
-    {
-      kind: "a policy denial",
-      failure: new PermissionV2.DeniedError({ rules: [{ action: "todowrite", resource: "*", effect: "deny" }] }),
-      contains: "todowrite",
-    },
-    {
-      kind: "a deny-fast refusal with no answerer",
-      failure: new PermissionV2.DeniedError({
-        rules: [{ action: "todowrite", resource: "*", effect: "deny" }],
-        reason: "unattended-unanswerable",
-      }),
-      contains: "UNATTENDED",
-    },
-  ] as const
-
-  for (const { kind, failure, contains } of denialCases)
-    it.effect(`${kind} keeps its own text instead of collapsing into the todo fallback`, () =>
-      Effect.gen(function* () {
-        yield* setup
-        const registry = yield* ToolRegistry.Service
-        const service = yield* SessionTodo.Service
-        yield* service.update({ sessionID, todos: [{ content: "keep", status: "pending", priority: "low" }] })
-        assertFailure = failure
-
-        const expected = PermissionV2.denialMessage(failure)
-        expect(typeof expected).toBe("string")
-        expect(expected).not.toBe("Unable to update todos")
-        expect(expected).toContain(contains)
-
-        expect(
-          yield* executeTool(registry, call([{ content: "blocked", status: "completed", priority: "high" }])),
-        ).toEqual({ type: "error", value: expected })
-        expect(yield* service.get(sessionID)).toEqual([{ content: "keep", status: "pending", priority: "low" }])
-        expect(assertions).toMatchObject([{ sessionID, action: "todowrite", resources: ["*"], save: ["*"] }])
-      }),
-    )
-
-  it.effect("NEGATIVE CONTROL: a non-permission failure still gets the todo fallback", () =>
-    Effect.gen(function* () {
-      yield* setup
-      const registry = yield* ToolRegistry.Service
-      const service = yield* SessionTodo.Service
-      yield* service.update({ sessionID, todos: [{ content: "keep", status: "pending", priority: "low" }] })
-      assertFailure = new SessionV2.NotFoundError({ sessionID })
-
-      expect(PermissionV2.denialMessage(assertFailure)).toBeUndefined()
-      expect(
-        yield* executeTool(registry, call([{ content: "blocked", status: "completed", priority: "high" }])),
-      ).toEqual({ type: "error", value: "Unable to update todos" })
-      expect(yield* service.get(sessionID)).toEqual([{ content: "keep", status: "pending", priority: "low" }])
     }),
   )
 })

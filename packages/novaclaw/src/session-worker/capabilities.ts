@@ -1,6 +1,6 @@
 export * as SessionWorkerCapabilities from "./capabilities"
 
-import type { PermissionV2 } from "@novaclaw/core/permission"
+import type { AccessRequest } from "@novaclaw/core/access-request"
 import type { SessionExecutionAttempt } from "@novaclaw/core/session/execution-attempt"
 import type { SessionScheduler } from "@novaclaw/core/session/scheduler"
 import { SessionWorkerProtocol } from "@novaclaw/core/session/execution/worker-protocol"
@@ -10,32 +10,40 @@ import type { Client, Reply } from "./client"
 import type { WorkProject } from "@novaclaw/schema/work-project"
 
 export interface Capabilities {
-  readonly projects: (input: WorkProject.Command) => Promise<Extract<Reply, { readonly type: "project-result" }>>
+  readonly projects: (input: WorkProject.Command, signal?: AbortSignal) => Promise<Extract<Reply, { readonly type: "project-result" }>>
   readonly publishEvent: (
     eventType: string,
     data: unknown,
     metadata?: Readonly<Record<string, unknown>>,
   ) => Promise<Extract<Reply, { readonly type: "event-published" }>>
-  readonly admitDevice: (input: Omit<SessionScheduler.AdmitInput, "sessionID">) => Promise<SessionScheduler.Admission>
-  readonly releaseDevice: (input: Omit<SessionScheduler.ReleaseInput, "sessionID">) => Promise<void>
-  readonly awaitDeviceRevocation: (input: Omit<SessionScheduler.ReleaseInput, "sessionID">) => Promise<boolean>
-  readonly deviceSliceHeld: (input: Omit<SessionScheduler.ReleaseInput, "sessionID">) => Promise<boolean>
-  readonly refreshDevices: () => Promise<void>
-  readonly reportDevice: (input: Omit<SessionScheduler.ReportInput, "sessionID">) => Promise<void>
-  readonly assertPermission: (
-    input: PermissionV2.AssertInput,
-  ) => Promise<Extract<Reply, { readonly type: "permission-result" }>>
+  readonly admitDevice: (input: Omit<SessionScheduler.AdmitInput, "sessionID">, signal?: AbortSignal) => Promise<SessionScheduler.Admission>
+  readonly releaseDevice: (input: Omit<SessionScheduler.ReleaseInput, "sessionID">, signal?: AbortSignal) => Promise<void>
+  readonly awaitDeviceRevocation: (input: Omit<SessionScheduler.ReleaseInput, "sessionID">, signal?: AbortSignal) => Promise<boolean>
+  readonly deviceSliceHeld: (input: Omit<SessionScheduler.ReleaseInput, "sessionID">, signal?: AbortSignal) => Promise<boolean>
+  readonly refreshDevices: (signal?: AbortSignal) => Promise<void>
+  readonly reportDevice: (input: Omit<SessionScheduler.ReportInput, "sessionID">, signal?: AbortSignal) => Promise<void>
+  readonly checkAccess: (
+    input: AccessRequest.Request,
+    signal?: AbortSignal,
+  ) => Promise<Extract<Reply, { readonly type: "access-result" }>>
   readonly colleague: (
     input: SessionWorkerProtocol.ColleagueRequestInput,
+    signal?: AbortSignal,
   ) => Promise<Extract<Reply, { readonly type: "colleague-result" }>>
   readonly localModel: (
     op: SessionWorkerProtocol.LocalModelOp,
     args: ReadonlyArray<unknown>,
+    signal?: AbortSignal,
   ) => Promise<Extract<Reply, { readonly type: "local-model-result" }>>
   readonly driveState: (
     op: SessionWorkerProtocol.DriveStateOp,
     args: ReadonlyArray<unknown>,
   ) => Promise<Extract<Reply, { readonly type: "drive-state-result" }>>
+  readonly link: (
+    op: SessionWorkerProtocol.LinkOp,
+    args: ReadonlyArray<unknown>,
+    signal?: AbortSignal,
+  ) => Promise<Extract<Reply, { readonly type: "link-result" }>>
   readonly execution: SessionExecutionAttempt.CurrentInterface
 }
 
@@ -56,8 +64,8 @@ export function make(input: {
     if (reply.type === "event-rejected" || reply.type === "device-rejected") throw new Error(reply.error)
     return reply
   }
-  const execution = async (message: SessionWorkerProtocol.ExecutionRequest) => {
-    const reply = await input.client.request(message)
+  const execution = async (message: SessionWorkerProtocol.ExecutionRequest, signal?: AbortSignal) => {
+    const reply = await input.client.request(message, signal)
     if (reply.type !== "execution-result") throw new Error(`unexpected ${reply.type} reply to execution request`)
     if (reply.outcome === "rejected") throw new Error(reply.error ?? "execution request rejected")
     return reply
@@ -78,9 +86,9 @@ export function make(input: {
       if (reply.type !== "event-published") throw new Error(`unexpected ${reply.type} reply to event publication`)
       return reply
     },
-    admitDevice: async (request) => {
+    admitDevice: async (request, signal) => {
       const reply = rejected(
-        await input.client.request({
+        await input.client.requestWith(signal)({
           ...identity,
           type: "device-admit",
           requestID: requestID(),
@@ -97,9 +105,9 @@ export function make(input: {
       if (reply.type !== "device-admitted") throw new Error(`unexpected ${reply.type} reply to device admission`)
       return reply.admission
     },
-    releaseDevice: async (request) => {
+    releaseDevice: async (request, signal) => {
       const reply = rejected(
-        await input.client.request({
+        await input.client.requestWith(signal)({
           ...identity,
           type: "device-release",
           requestID: requestID(),
@@ -110,9 +118,9 @@ export function make(input: {
       )
       if (reply.type !== "device-released") throw new Error(`unexpected ${reply.type} reply to device release`)
     },
-    awaitDeviceRevocation: async (request) => {
+    awaitDeviceRevocation: async (request, signal) => {
       const reply = rejected(
-        await input.client.request({
+        await input.client.requestWith(signal)({
           ...identity,
           type: "device-await-revocation",
           requestID: requestID(),
@@ -122,9 +130,9 @@ export function make(input: {
       if (reply.type !== "device-revoked") throw new Error(`unexpected ${reply.type} reply to device revocation wait`)
       return reply.revoked
     },
-    deviceSliceHeld: async (request) => {
+    deviceSliceHeld: async (request, signal) => {
       const reply = rejected(
-        await input.client.request({
+        await input.client.requestWith(signal)({
           ...identity,
           type: "device-slice-held",
           requestID: requestID(),
@@ -135,9 +143,9 @@ export function make(input: {
         throw new Error(`unexpected ${reply.type} reply to device slice query`)
       return reply.held
     },
-    refreshDevices: async () => {
+    refreshDevices: async (signal) => {
       const reply = rejected(
-        await input.client.request({
+        await input.client.requestWith(signal)({
           ...identity,
           type: "device-refresh",
           requestID: requestID(),
@@ -146,9 +154,9 @@ export function make(input: {
       )
       if (reply.type !== "device-refreshed") throw new Error(`unexpected ${reply.type} reply to device refresh`)
     },
-    reportDevice: async (request) => {
+    reportDevice: async (request, signal) => {
       const reply = rejected(
-        await input.client.request({
+        await input.client.requestWith(signal)({
           ...identity,
           type: "device-report",
           requestID: requestID(),
@@ -159,18 +167,18 @@ export function make(input: {
       )
       if (reply.type !== "device-reported") throw new Error(`unexpected ${reply.type} reply to device report`)
     },
-    assertPermission: async (request) => {
-      const reply = await input.client.request({
+    checkAccess: async (request, signal) => {
+      const reply = await input.client.requestWith(signal)({
         ...identity,
-        type: "permission-assert",
+        type: "access-check",
         requestID: requestID(),
         input: { ...request, sessionID: input.lease.sessionID },
       })
-      if (reply.type !== "permission-result") throw new Error(`unexpected ${reply.type} reply to permission assertion`)
+      if (reply.type !== "access-result") throw new Error(`unexpected ${reply.type} reply to an access check`)
       return reply
     },
-    localModel: async (op, args) => {
-      const reply = await input.client.request({
+    localModel: async (op, args, signal) => {
+      const reply = await input.client.requestWith(signal)({
         ...identity,
         type: "local-model-request",
         requestID: requestID(),
@@ -191,13 +199,24 @@ export function make(input: {
       if (reply.type !== "drive-state-result") throw new Error(`unexpected ${reply.type} reply to drive-state-request`)
       return reply
     },
-    projects: async (request) => {
-      const reply = rejected(await input.client.request({ ...identity, type: "project-request", requestID: requestID(), input: request }))
+    link: async (op, args, signal) => {
+      const reply = await input.client.requestWith(signal)({
+        ...identity,
+        type: "link-request",
+        requestID: requestID(),
+        op,
+        args,
+      })
+      if (reply.type !== "link-result") throw new Error(`unexpected ${reply.type} reply to link-request`)
+      return reply
+    },
+    projects: async (request, signal) => {
+      const reply = rejected(await input.client.requestWith(signal)({ ...identity, type: "project-request", requestID: requestID(), input: request }))
       if (reply.type !== "project-result") throw new Error(`unexpected ${reply.type} reply to project-request`)
       return reply
     },
-    colleague: async (request) => {
-      const reply = await input.client.request(
+    colleague: async (request, signal) => {
+      const reply = await input.client.requestWith(signal)(
         { ...identity, type: "colleague-request", requestID: requestID(), input: request },
       )
       if (reply.type !== "colleague-result") throw new Error(`unexpected ${reply.type} reply to colleague-request`)
@@ -206,7 +225,7 @@ export function make(input: {
     execution: {
       fence: { attemptID: input.lease.attemptID, generation: input.lease.generation },
       cooperate: () =>
-        Effect.promise(() => execution({ ...identity, type: "execution-cooperate", requestID: requestID() })).pipe(
+        Effect.promise((signal) => execution({ ...identity, type: "execution-cooperate", requestID: requestID() }, signal)).pipe(
           Effect.flatMap((reply) => {
             if (reply.outcome !== "yield") return Effect.void
             if (!input.onYield) return Effect.die(new Error("Worker yield handler is unavailable"))

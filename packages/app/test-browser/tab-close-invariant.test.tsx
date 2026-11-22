@@ -1,3 +1,4 @@
+import { testPlatform } from "./lib/test-platform"
 import { afterEach, describe, expect, mock, test } from "bun:test"
 import { render } from "solid-js/web"
 import { MemoryRouter, Route, useLocation } from "@solidjs/router"
@@ -126,7 +127,7 @@ const mount = () => {
     () => (
       <MemoryRouter
         root={(props) => (
-          <PlatformProvider value={{ platform: "web" } as never}>
+          <PlatformProvider value={testPlatform()}>
             <ServerContext.Provider value={server}>
               <TabsProvider value={serverCtx}>{props.children}</TabsProvider>
             </ServerContext.Provider>

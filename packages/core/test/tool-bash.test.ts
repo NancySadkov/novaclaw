@@ -15,7 +15,7 @@ import { AppNodeBuilder } from "@novaclaw/core/effect/app-node-builder"
 import { LayerNode } from "@novaclaw/core/effect/layer-node"
 import { Location } from "@novaclaw/core/location"
 import { LocationMutation } from "@novaclaw/core/location-mutation"
-import { PermissionV2 } from "@novaclaw/core/permission"
+import { Access } from "@novaclaw/core/access"
 import { AppProcess } from "@novaclaw/core/process"
 import { AbsolutePath } from "@novaclaw/core/schema"
 import { SessionV2 } from "@novaclaw/core/session"
@@ -29,7 +29,6 @@ import { testEffect } from "./lib/effect"
 import { toolIdentity, executeTool, settleTool, toolDefinitions } from "./lib/tool"
 
 const sessionID = SessionV2.ID.make("ses_bash_tool_test")
-const assertions: PermissionV2.AssertInput[] = []
 const runs: Array<{
   readonly command: string
   readonly cwd?: string
@@ -38,8 +37,6 @@ const runs: Array<{
   readonly extendEnv?: boolean
   readonly env?: Record<string, string | undefined>
 }> = []
-let denyAction: string | undefined
-let denyResource: string | undefined
 let result: AppProcess.RunResult = {
   command: "mock",
   exitCode: 0,
@@ -51,21 +48,32 @@ let result: AppProcess.RunResult = {
   stderrTruncated: false,
 }
 let hang = false
-let afterPermission = (_input: PermissionV2.AssertInput): Effect.Effect<void> => Effect.void
+let afterCheck = (_request: Access.Request): Effect.Effect<void> => Effect.void
 
+const checks: Access.Request[] = []
+let refuse = false
 const permission = Layer.succeed(
-  PermissionV2.Service,
-  PermissionV2.Service.of({
-    assert: (input) =>
-      Effect.sync(() => assertions.push(input)).pipe(
-        Effect.andThen(Effect.suspend(() => afterPermission(input))),
+  Access.Service,
+  Access.Service.of({
+    check: (request) =>
+      Effect.sync(() => {
+        checks.push(request)
+      }).pipe(
+        Effect.andThen(afterCheck(request)),
         Effect.andThen(
-          input.action === denyAction || input.resources.includes(denyResource ?? "\0")
-            ? Effect.fail(new PermissionV2.DeniedError({ rules: [] }))
+          refuse
+            ? Effect.fail(
+                new Access.DeniedError({
+                  need: request.need,
+                  subjects: request.subjects,
+                  reason: "outside-folders",
+                  folders: ["/project"],
+                }),
+              )
             : Effect.void,
         ),
       ),
-    ask: () => Effect.die("unused"),
+    fullAccess: () => Effect.succeed(false),
   }),
 )
 const appProcess = Layer.succeed(
@@ -118,12 +126,11 @@ const config = Layer.succeed(
 
 const reset = () => {
   configEntries = undefined
-  assertions.length = 0
+  checks.length = 0
   runs.length = 0
-  denyAction = undefined
-  denyResource = undefined
+  refuse = false
   hang = false
-  afterPermission = () => Effect.void
+  afterCheck = () => Effect.void
   result = {
     command: "mock",
     exitCode: 0,
@@ -160,7 +167,7 @@ const withTool = <A, E, R>(
         ]),
         [
           [Location.node, activeLocation],
-          [PermissionV2.node, permission],
+          [Access.node, permission],
           [AppProcess.node, processLayer],
           [Config.node, config],
           [ToolOutputStore.node, ToolOutputStore.nodeWithoutConfig],
@@ -268,7 +275,7 @@ describe("BashTool", () => {
             expect(definitions[0]?.outputSchema).not.toHaveProperty("properties.output")
             expect(definitions[0]?.outputSchema).not.toHaveProperty("properties.command")
             expect(definitions[0]?.outputSchema).not.toHaveProperty("properties.cwd")
-            expect(yield* toolDefinitions(registry, [{ action: "bash", resource: "*", effect: "deny" }])).toEqual([])
+            expect(yield* toolDefinitions(registry, (name) => name !== "bash")).toEqual([])
             expect(yield* settleTool(registry, call({ command: "pwd" }))).toEqual({
               result: {
                 type: "content",
@@ -292,7 +299,7 @@ describe("BashTool", () => {
             expect(runs[0]?.command).toContain("pwd")
             if (shippedAgentShellAvailable) expect(runs[0]?.command).toEndWith("\npwd")
             expect(runs[0]?.cwd).toBe(realpathSync(tmp.path))
-            expect(assertions).toMatchObject([{ sessionID, action: "bash", resources: ["pwd"], save: ["pwd"] }])
+            expect(checks).toMatchObject([{ sessionID, need: "write", subjects: [realpathSync(tmp.path)] }])
           }),
         )
       },
@@ -318,19 +325,17 @@ describe("BashTool", () => {
     ),
   )
 
-  it.live("rejects a workdir that stops being a directory during approval", () =>
+  it.live("rejects a workdir that stops being a directory during the access check", () =>
     Effect.acquireUseRelease(
       Effect.promise(() => tmpdir()),
       (tmp) => {
         reset()
         const workdir = path.join(tmp.path, "src")
-        afterPermission = (input) =>
-          input.action === "bash"
-            ? Effect.promise(async () => {
-                await fs.rm(workdir, { recursive: true })
-                await fs.writeFile(workdir, "not a directory")
-              }).pipe(Effect.orDie)
-            : Effect.void
+        afterCheck = () =>
+          Effect.promise(async () => {
+            await fs.rm(workdir, { recursive: true })
+            await fs.writeFile(workdir, "not a directory")
+          }).pipe(Effect.orDie)
         return Effect.promise(() => fs.mkdir(workdir)).pipe(
           Effect.andThen(
             withTool(tmp.path, (registry) => executeTool(registry, call({ command: "pwd", workdir: "src" }))),
@@ -338,7 +343,7 @@ describe("BashTool", () => {
           Effect.andThen(
             Effect.sync(() => {
               expect(runs).toEqual([])
-              expect(assertions.map((input) => input.action)).toEqual(["bash"])
+              expect(checks.map((request) => request.need)).toEqual(["write"])
             }),
           ),
         )
@@ -380,93 +385,7 @@ describe("BashTool", () => {
     )
   }
 
-  it.live("judges every parsed chain segment before starting one process", () =>
-    Effect.acquireUseRelease(
-      Effect.promise(() => tmpdir()),
-      (tmp) => {
-        reset()
-        return withTool(tmp.path, (registry) =>
-          executeTool(registry, call({ command: "git status && rm -rf build" })),
-        ).pipe(
-          Effect.andThen(
-            Effect.sync(() => {
-              expect(assertions.map((item) => item.resources)).toEqual([["git status"], ["rm -rf build"]])
-              expect(runs).toHaveLength(1)
-            }),
-          ),
-        )
-      },
-      (tmp) => Effect.promise(() => tmp[Symbol.asyncDispose]()),
-    ),
-  )
-
-  it.live("a denied tail segment prevents the whole chain from starting", () =>
-    Effect.acquireUseRelease(
-      Effect.promise(() => tmpdir()),
-      (tmp) => {
-        reset()
-        denyResource = "rm -rf /"
-        return withTool(tmp.path, (registry) => executeTool(registry, call({ command: "ls && rm -rf /" }))).pipe(
-          Effect.andThen(
-            Effect.sync(() => {
-              expect(assertions.map((item) => item.resources)).toEqual([["ls"], ["rm -rf /"]])
-              expect(runs).toEqual([])
-            }),
-          ),
-        )
-      },
-      (tmp) => Effect.promise(() => tmp[Symbol.asyncDispose]()),
-    ),
-  )
-
-  it.live("judges nested shell substitutions as their own segments", () =>
-    Effect.acquireUseRelease(
-      Effect.promise(() => tmpdir()),
-      (tmp) => {
-        reset()
-        return withTool(tmp.path, (registry) =>
-          executeTool(registry, call({ command: "echo $(git status && rm -rf build)" })),
-        ).pipe(
-          Effect.andThen(
-            Effect.sync(() => {
-              expect(assertions.map((item) => item.resources)).toEqual([
-                ["echo $(git status && rm -rf build)"],
-                ["git status"],
-                ["rm -rf build"],
-              ])
-              expect(runs).toHaveLength(1)
-            }),
-          ),
-        )
-      },
-      (tmp) => Effect.promise(() => tmp[Symbol.asyncDispose]()),
-    ),
-  )
-
-  it.live("forces dynamic redirect syntax to ask instead of guessing", () =>
-    Effect.acquireUseRelease(
-      Effect.promise(() => tmpdir()),
-      (tmp) => {
-        reset()
-        return withTool(tmp.path, (registry) => executeTool(registry, call({ command: "echo hi > $TARGET" }))).pipe(
-          Effect.andThen(
-            Effect.sync(() => {
-              expect(assertions).toHaveLength(1)
-              expect(assertions[0]).toMatchObject({
-                action: "bash",
-                resources: ["echo hi > $TARGET"],
-                minimumEffect: "ask",
-                metadata: { approvalReduction: "dynamic-redirect-target" },
-              })
-            }),
-          ),
-        )
-      },
-      (tmp) => Effect.promise(() => tmp[Symbol.asyncDispose]()),
-    ),
-  )
-
-  it.live("routes an existing redirect target through an exact write ask", () =>
+  it.live("checks an existing redirect target as a write", () =>
     Effect.acquireUseRelease(
       Effect.promise(() => tmpdir()),
       (tmp) => {
@@ -477,12 +396,8 @@ describe("BashTool", () => {
           ),
           Effect.andThen(
             Effect.sync(() => {
-              expect(assertions.map((item) => item.action)).toEqual(["bash", "write"])
-              expect(assertions[1]).toMatchObject({
-                resources: ["result.txt"],
-                minimumEffect: "ask",
-                metadata: { shellRedirect: true, append: false },
-              })
+              expect(checks.map((request) => request.need)).toEqual(["write", "write"])
+              expect(checks[1]?.subjects).toEqual([realpathSync(path.join(tmp.path, "result.txt"))])
               expect(runs).toHaveLength(1)
             }),
           ),
@@ -492,7 +407,7 @@ describe("BashTool", () => {
     ),
   )
 
-  it.live("routes an external redirect through directory approval and the exact write ask", () =>
+  it.live("checks an external redirect target by its real path", () =>
     Effect.acquireUseRelease(
       Effect.promise(() => Promise.all([tmpdir(), tmpdir()])),
       ([active, outside]) => {
@@ -504,8 +419,8 @@ describe("BashTool", () => {
           ),
           Effect.andThen(
             Effect.sync(() => {
-              expect(assertions.map((item) => item.action)).toEqual(["bash", "external_directory_write", "write"])
-              expect(assertions[2]?.resources).toEqual([realpathSync(target).replaceAll("\\", "/")])
+              expect(checks.map((request) => request.need)).toEqual(["write", "write"])
+              expect(checks[1]?.subjects).toEqual([realpathSync(target)])
               expect(runs).toHaveLength(1)
             }),
           ),
@@ -518,32 +433,7 @@ describe("BashTool", () => {
     ),
   )
 
-  it.live("refuses when a new redirect target appears during approval", () =>
-    Effect.acquireUseRelease(
-      Effect.promise(() => tmpdir()),
-      (tmp) => {
-        reset()
-        const target = path.join(tmp.path, "appeared.txt")
-        afterPermission = (input) =>
-          input.action === "create"
-            ? Effect.promise(() => fs.writeFile(target, "raced")).pipe(Effect.orDie)
-            : Effect.void
-        return withTool(tmp.path, (registry) =>
-          executeTool(registry, call({ command: "echo after > appeared.txt" })),
-        ).pipe(
-          Effect.andThen(
-            Effect.sync(() => {
-              expect(assertions.map((item) => item.action)).toEqual(["bash", "create"])
-              expect(runs).toEqual([])
-            }),
-          ),
-        )
-      },
-      (tmp) => Effect.promise(() => tmp[Symbol.asyncDispose]()),
-    ),
-  )
-
-  it.live("approves an explicit external workdir before bash execution", () =>
+  it.live("checks an explicit external workdir before bash execution", () =>
     Effect.acquireUseRelease(
       Effect.promise(() => Promise.all([tmpdir(), tmpdir()])),
       ([active, outside]) => {
@@ -553,13 +443,7 @@ describe("BashTool", () => {
         ).pipe(
           Effect.andThen(
             Effect.sync(() => {
-              expect(assertions.map((item) => item.action)).toEqual(["external_directory_write", "bash"])
-              const root = realpathSync(outside.path).replaceAll("\\", "/")
-              expect(assertions[0]).toMatchObject({
-                resources: [root],
-                save: [`${root}/*`],
-                metadata: { targets: [root] },
-              })
+              expect(checks).toMatchObject([{ need: "write", subjects: [realpathSync(outside.path)] }])
               expect(runs).toHaveLength(1)
             }),
           ),
@@ -572,23 +456,17 @@ describe("BashTool", () => {
     ),
   )
 
-  it.live("does not execute after external-directory or bash denial", () =>
+  it.live("does not execute when the workdir is refused", () =>
     Effect.acquireUseRelease(
       Effect.promise(() => Promise.all([tmpdir(), tmpdir()])),
       ([active, outside]) =>
         Effect.gen(function* () {
           reset()
-          denyAction = "external_directory_write"
+          refuse = true
           yield* withTool(active.path, (registry) =>
             executeTool(registry, call({ command: "pwd", workdir: outside.path })),
           )
-          expect(assertions.map((item) => item.action)).toEqual(["external_directory_write"])
-          expect(runs).toEqual([])
-
-          reset()
-          denyAction = "bash"
-          yield* withTool(active.path, (registry) => executeTool(registry, call({ command: "pwd" })))
-          expect(assertions.map((item) => item.action)).toEqual(["bash"])
+          expect(checks.map((request) => request.need)).toEqual(["write"])
           expect(runs).toEqual([])
         }),
       ([active, outside]) =>
@@ -598,17 +476,16 @@ describe("BashTool", () => {
     ),
   )
 
-  it.live("reports external command arguments as advisory warnings without enforcing approval", () =>
+  it.live("reports external command arguments as advisory warnings without checking them", () =>
     Effect.acquireUseRelease(
       Effect.promise(() => Promise.all([tmpdir(), tmpdir()])),
       ([active, outside]) => {
         reset()
-        denyAction = "external_directory"
         const target = path.join(outside.path, "secret.txt")
         return withTool(active.path, (registry) => settleTool(registry, call({ command: `cat ${target}` }))).pipe(
           Effect.andThen((settled) =>
             Effect.sync(() => {
-              expect(assertions.map((item) => item.action)).toEqual(["bash"])
+              expect(checks.map((request) => request.subjects)).toEqual([[realpathSync(active.path)]])
               expect(runs).toHaveLength(1)
               expect(settled.output?.structured).toMatchObject({
                 truncated: false,
@@ -748,7 +625,7 @@ describe("BashTool", () => {
 
             const settled = yield* settleTool(registry, call({ command: "pwd" }))
             const backend = AgentJail.probe()
-            expect(assertions.map((input) => input.action)).toEqual(["bash"])
+            expect(checks.map((request) => request.need)).toEqual(["write"])
             expect(runs.length).toBe(1)
             expect((settled.result as { readonly type?: unknown }).type).not.toBe("error")
             const spawned = runs[0]!
@@ -756,37 +633,6 @@ describe("BashTool", () => {
             if (!(backend.fs && backend.net)) {
               expect(spawned.shell).toBeTruthy()
             }
-          }),
-        )
-      },
-      (tmp) => Effect.promise(() => tmp[Symbol.asyncDispose]()),
-    ),
-  )
-
-  it.live("an ATTENDED session still asks first, exactly where it always did", () =>
-    Effect.acquireUseRelease(
-      Effect.promise(() => tmpdir()),
-      (tmp) => {
-        reset()
-        return withTool(tmp.path, (registry) =>
-          Effect.gen(function* () {
-            const { db } = yield* Database.Service
-            yield* db
-              .insert(SessionTable)
-              .values({
-                id: sessionID,
-                slug: "bash-attended",
-                directory: tmp.path,
-                title: "bash-attended",
-                version: "test",
-                type: "interactive",
-              })
-              .onConflictDoNothing()
-              .run()
-              .pipe(Effect.orDie)
-            yield* executeTool(registry, call({ command: "pwd" }))
-            expect(assertions.map((input) => input.action)).toEqual(["bash"])
-            expect(runs.length).toBe(1)
           }),
         )
       },

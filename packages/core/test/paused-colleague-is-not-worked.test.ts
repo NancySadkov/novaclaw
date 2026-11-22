@@ -16,8 +16,8 @@ describe("the model-facing roster", () => {
       "nova",
     )
     expect(roster).toContain("PAUSED")
-    expect(roster).toContain("edda")
-    expect(roster).toContain("wren")
+    expect(roster).toContain("Edda")
+    expect(roster).toContain("Wren")
   })
 
   test("an active colleague carries no marking", () => {

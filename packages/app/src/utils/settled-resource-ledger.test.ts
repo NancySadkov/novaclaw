@@ -20,7 +20,6 @@ const LEDGER: { resources: Record<string, number>; folds: Record<string, number>
   resources: {
     "app.tsx": 2,
     "components/dialog-select-directory-v2.tsx": 2,
-    "components/dialog-select-server.tsx": 1,
     "components/settings-v2/appearance.tsx": 1,
     "components/settings-v2/computer.tsx": 1,
     "components/settings-v2/general.tsx": 1,

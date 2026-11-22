@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 import { Effect } from "effect"
-import { PermissionV2 } from "@novaclaw/core/permission"
+import { Access } from "@novaclaw/core/access"
 import { SessionSchema } from "@novaclaw/core/session/schema"
 import type { ColleagueHandoff } from "@novaclaw/core/session/colleague-handoff"
 import { SessionWorkerInteractionBridge } from "./interaction-bridge"
@@ -17,10 +17,10 @@ const base = {
   attemptID: lease.attemptID,
   generation: lease.generation,
 }
-const unusedPermission = {
-  ask: () => Effect.die("unused"),
-  assert: () => Effect.void,
-} as PermissionV2.Interface
+const unusedAccess = {
+  check: () => Effect.void,
+  fullAccess: () => Effect.die("unused"),
+} as Access.Interface
 
 const colleagueStub = {
   deliver: () => Effect.die("unused"),
@@ -31,7 +31,7 @@ const colleagueStub = {
 } as ColleagueHandoff.Interface
 
 const handle = (input: {
-  readonly permission?: PermissionV2.Interface
+  readonly access?: Access.Interface
   readonly colleague?: ColleagueHandoff.Interface
   readonly projects?: { execute: (command: unknown, actor?: string) => Effect.Effect<unknown> }
   readonly projectActor?: () => Effect.Effect<string | undefined>
@@ -39,7 +39,7 @@ const handle = (input: {
 }) =>
   Effect.runPromise(
     SessionWorkerInteractionBridge.handle({
-      permission: input.permission ?? unusedPermission,
+      access: input.access ?? unusedAccess,
       colleague: input.colleague ?? colleagueStub,
       ...(input.projects === undefined ? {} : { projects: input.projects as never }),
       ...(input.projectActor === undefined ? {} : { projectActor: input.projectActor }),
@@ -69,61 +69,63 @@ test("project commands carry the host identity and reject stale worker fences", 
   expect(calls).toEqual(["manager", "nova"])
 })
 
-test("permission assertions stay in host services", async () => {
-  const permission = {
-    ...unusedPermission,
-    assert: (value: PermissionV2.AssertInput) =>
-      value.sessionID === lease.sessionID ? Effect.void : Effect.die("cross-session permission"),
+test("access checks stay in host services", async () => {
+  const access = {
+    ...unusedAccess,
+    check: (request: Access.Request) =>
+      request.sessionID === lease.sessionID ? Effect.void : Effect.die("cross-session access check"),
   }
   const allowed = await handle({
-    permission,
+    access,
     message: {
       ...base,
-      type: "permission-assert",
-      requestID: "rpc_permission",
-      input: { sessionID: lease.sessionID, action: "read", resources: ["README.md"] },
+      type: "access-check",
+      requestID: "rpc_access",
+      input: { sessionID: lease.sessionID, need: "read", subjects: ["C:/project/README.md"] },
     },
   })
-  expect(allowed).toMatchObject({ type: "permission-result", outcome: "allowed" })
+  expect(allowed).toMatchObject({ type: "access-result", outcome: "allowed" })
 })
 
-test("permission denial details survive while stale and cross-session requests fail closed", async () => {
-  const deniedPermission = {
-    ...unusedPermission,
-    assert: () =>
+test("denial details survive while stale and cross-session requests fail closed", async () => {
+  const refusing = {
+    ...unusedAccess,
+    check: (request: Access.Request) =>
       Effect.fail(
-        new PermissionV2.DeniedError({
-          rules: [{ action: "write", resource: "outside", effect: "deny" }],
-          reason: "unattended-confined",
+        new Access.DeniedError({
+          need: request.need,
+          subjects: request.subjects,
+          reason: "outside-folders",
+          folders: ["C:/project"],
         }),
       ),
-  } as PermissionV2.Interface
+  } as Access.Interface
   const denied = await handle({
-    permission: deniedPermission,
+    access: refusing,
     message: {
       ...base,
-      type: "permission-assert",
+      type: "access-check",
       requestID: "rpc_denied",
-      input: { sessionID: lease.sessionID, action: "write", resources: ["outside"] },
+      input: { sessionID: lease.sessionID, need: "write", subjects: ["C:/outside/file.txt"] },
     },
   })
   expect(denied).toMatchObject({
-    type: "permission-result",
+    type: "access-result",
     outcome: "denied",
-    reason: "unattended-confined",
+    denial: { reason: "outside-folders", subjects: ["C:/outside/file.txt"], folders: ["C:/project"] },
   })
 
   const stale = await handle({
-    permission: deniedPermission,
+    access: refusing,
     message: {
       ...base,
       generation: lease.generation - 1,
-      type: "permission-assert",
+      type: "access-check",
       requestID: "rpc_stale",
-      input: { sessionID: lease.sessionID, action: "read", resources: ["README.md"] },
+      input: { sessionID: lease.sessionID, need: "read", subjects: ["C:/project/README.md"] },
     },
   })
-  expect(stale).toMatchObject({ type: "permission-result", outcome: "rejected" })
+  expect(stale).toMatchObject({ type: "access-result", outcome: "rejected" })
 })
 
 test("a colleague request the bridge cannot satisfy is rejected, not silently passed through", async () => {

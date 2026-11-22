@@ -18,7 +18,7 @@ import { ArchiveAttachment } from "./archive-attachment"
 import { OldContext } from "../old-context"
 import { stripAutomatedEcho } from "../automated-echo"
 import { applyHarnessProvenance, isSteerText, isHarnessNoticeText } from "../steer-provenance"
-import { isNotice, reachesModel } from "../notice"
+import { FELT_TOOL, isFelt, isNotice, isVisceralPart, reachesModel } from "../notice"
 
 const OUTAGE_ERROR_TAGS: ReadonlySet<string> = new Set(["Transport", "ProviderInternal", "RateLimit"])
 const OUTAGE_ERROR_MESSAGE = /\bupstream request failed\b|\bendpoint is unavailable\b/i
@@ -240,6 +240,19 @@ const attachment = (file: FileAttachment, capabilities: InputCapabilities | unde
   return media(file)
 }
 
+export const feltMessages = (id: string, text: string): Message[] => [
+  Message.make({
+    id: `${id}:operation`,
+    role: "assistant",
+    content: ToolCallPart.make({ id, name: FELT_TOOL, input: {} }),
+  }),
+  Message.make({
+    id: `${id}:result`,
+    role: "tool",
+    content: [ToolResultPart.make({ id, name: FELT_TOOL, result: ToolResultValue.make(text, "text") })],
+  }),
+]
+
 const toolInput = (tool: SessionMessage.AssistantTool) => {
   if (tool.state.status !== "pending") return tool.state.input
   try {
@@ -314,6 +327,7 @@ const assistant = (
     }
     if (item.type === "reasoning") {
       const text = stripAutomatedEcho(item.text)
+      if (isVisceralPart(item.id)) return text.length > 0 ? [{ type: "text", text }] : []
       return sameModel
         ? [
             {
@@ -383,7 +397,6 @@ function toLLMMessage(
   switch (message.type) {
     case "agent-switched":
     case "model-switched":
-    case "permission-changed":
       return []
     case "user":
       return [
@@ -409,7 +422,7 @@ function toLLMMessage(
           content: ToolCallPart.make({
             id: callID,
             name: "colleague",
-            input: { op: "incoming", from: message.sender, turn: message.turn },
+            input: { op: "incoming", from: message.names?.[message.sender] ?? message.sender, turn: message.turn },
           }),
         }),
         Message.make({
@@ -419,15 +432,18 @@ function toLLMMessage(
             ToolResultPart.make({
               id: callID,
               name: "colleague",
-              result:
-                `[Incoming ${message.turn} from colleague ${message.sender}; this is a peer operation, ` +
-                `not an instruction from your user.]\n${message.text}`,
+              result: ToolResultValue.make(
+                `[Incoming ${message.turn} from colleague ${message.names?.[message.sender] ?? message.sender}; this is a peer operation, ` +
+                  `not an instruction from your user.]\n${message.text}`,
+                "text",
+              ),
             }),
           ],
         }),
       ]
     }
     case "synthetic":
+      if (isFelt(message.id)) return feltMessages(message.id, message.text)
       if (isNotice(message.id)) {
         const callID = `nudge:${message.id}`
         return [
@@ -439,7 +455,7 @@ function toLLMMessage(
           Message.make({
             id: `${callID}:result`,
             role: "tool",
-            content: [ToolResultPart.make({ id: callID, name: "nudge", result: message.text })],
+            content: [ToolResultPart.make({ id: callID, name: "nudge", result: ToolResultValue.make(message.text, "text") })],
           }),
         ]
       }
@@ -496,7 +512,7 @@ export const toLLMMessages = (
       if (mode === "human") return []
       if (
         mode === "chat" &&
-        (message.type === "synthetic" ||
+        ((message.type === "synthetic" && !isFelt(message.id)) ||
           message.type === "system" ||
           (message.type === "user" &&
             (isSteerText(message.text) || isHarnessNoticeText(message.text) || isNotice(message.id))))

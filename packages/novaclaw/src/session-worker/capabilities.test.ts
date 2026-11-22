@@ -12,7 +12,7 @@ const lease = {
 const identity = { version: 1 as const, ...lease }
 
 test("stamps the fenced session identity onto interaction requests", async () => {  let client!: ReturnType<typeof SessionWorkerClient.make>
-  let sent: SessionWorkerClient.Request | undefined
+  let sent: SessionWorkerClient.Request | SessionWorkerClient.Cancel | undefined
   client = SessionWorkerClient.make({
     lease,
     send: (message) => {
@@ -20,7 +20,7 @@ test("stamps the fenced session identity onto interaction requests", async () =>
       queueMicrotask(() => {
         client.accept({
           ...identity,
-          type: "permission-result",
+          type: "access-result",
           requestID: message.requestID,
           outcome: "allowed",
         })
@@ -29,15 +29,15 @@ test("stamps the fenced session identity onto interaction requests", async () =>
   })
   const capabilities = SessionWorkerCapabilities.make({ lease, client })
   expect(capabilities.execution.fence).toEqual({ attemptID: lease.attemptID, generation: lease.generation })
-  const reply = await capabilities.assertPermission({
+  const reply = await capabilities.checkAccess({
     sessionID: SessionSchema.ID.make("ses_forged"),
-    action: "read",
-    resources: ["README.md"],
+    need: "read",
+    subjects: ["C:/project/README.md"],
   })
   expect(reply.outcome).toBe("allowed")
   expect(sent?.sessionID).toBe(lease.sessionID)
-  expect(sent?.type).toBe("permission-assert")
-  if (sent?.type === "permission-assert") expect(sent.input.sessionID).toBe(lease.sessionID)
+  expect(sent?.type).toBe("access-check")
+  if (sent?.type === "access-check") expect(sent.input.sessionID).toBe(lease.sessionID)
 })
 
 test("turns host rejection into a worker-visible error", async () => {
@@ -59,7 +59,7 @@ test("turns host rejection into a worker-visible error", async () => {
 })
 
 test("device refresh crosses to the host without worker-supplied capacity", async () => {
-  let sent: SessionWorkerClient.Request | undefined
+  let sent: SessionWorkerClient.Request | SessionWorkerClient.Cancel | undefined
   const client = SessionWorkerClient.make({
     lease,
     send: (message) => {
@@ -77,7 +77,7 @@ test("device refresh crosses to the host without worker-supplied capacity", asyn
 })
 
 test("a scheduler object cannot overwrite the fenced session identity", async () => {
-  let sent: SessionWorkerClient.Request | undefined
+  let sent: SessionWorkerClient.Request | SessionWorkerClient.Cancel | undefined
   const client = SessionWorkerClient.make({
     lease,
     send: (message) => {
@@ -95,7 +95,7 @@ test("a scheduler object cannot overwrite the fenced session identity", async ()
 })
 
 test("device scheduling facts cross the worker protocol intact", async () => {
-  let sent: SessionWorkerClient.Request | undefined
+  let sent: SessionWorkerClient.Request | SessionWorkerClient.Cancel | undefined
   const client = SessionWorkerClient.make({
     lease,
     send: (message) => {
@@ -114,7 +114,7 @@ test("device scheduling facts cross the worker protocol intact", async () => {
 
 test("a prompt-processing credit is put on the wire, not silently dropped", async () => {
   let client!: ReturnType<typeof SessionWorkerClient.make>
-  const sent: SessionWorkerClient.Request[] = []
+  const sent: Array<SessionWorkerClient.Request | SessionWorkerClient.Cancel> = []
   client = SessionWorkerClient.make({
     lease,
     send: (message) => {

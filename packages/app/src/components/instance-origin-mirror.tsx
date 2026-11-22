@@ -4,6 +4,7 @@ import { useGlobal } from "@/context/global"
 import { useLanguage } from "@/context/language"
 import { useServer } from "@/context/server"
 import { TICKET_REQUEST_HEADER, TICKET_REQUEST_HEADER_VALUE } from "@novaclaw/schema/ticket"
+import { setAgentFilePlayerLabels } from "@/apps/agent-file-link"
 import {
   setInstanceBase,
   setInstanceFileReader,
@@ -45,6 +46,7 @@ export const InstanceOriginMirror: Component = () => {
 
   createEffect(() => {
     setInstanceMediaNote(language.t("ui.fileMedia.state.unavailable", { kind: language.t("ui.fileMedia.kind.image") }))
+    setAgentFilePlayerLabels({ save: language.t("session.media.save") })
   })
 
   return null

@@ -9,25 +9,22 @@ import { displayPath } from "../util/path"
 export const folderFor = (input: {
   readonly agentID: string
   readonly directory: string | undefined
-  readonly shortChat?: boolean | undefined
+  readonly kind: "agent" | "chat" | "human"
 }): string => {
-  const configured = input.shortChat ? undefined : input.directory?.trim()
+  const configured = input.kind === "agent" ? input.directory?.trim() : undefined
   return configured ? configured : Scratch.forAgent(input.agentID)
 }
 
-export const isOwnScratch = (input: {
-  readonly agentID: string
-  readonly directory: string | undefined
-  readonly shortChat?: boolean | undefined
-}): boolean => folderFor(input) === Scratch.forAgent(input.agentID)
+export const isOwnScratch = (input: { readonly agentID: string; readonly directory: string | undefined }): boolean =>
+  folderFor({ ...input, kind: "agent" }) === Scratch.forAgent(input.agentID)
 
 export const moved = (input: {
   readonly agentID: string
   readonly from: string | undefined
   readonly to: string | undefined
 }): boolean =>
-  folderFor({ agentID: input.agentID, directory: input.from }) !==
-  folderFor({ agentID: input.agentID, directory: input.to })
+  folderFor({ agentID: input.agentID, directory: input.from, kind: "agent" }) !==
+  folderFor({ agentID: input.agentID, directory: input.to, kind: "agent" })
 
 export const hasModelOutput = (messages: readonly SessionMessage.Message[]): boolean =>
   messages.some(

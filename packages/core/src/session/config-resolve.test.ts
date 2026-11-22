@@ -4,7 +4,6 @@ import path from "node:path"
 import { Effect } from "effect"
 import {
   attendedRoot,
-  moreRestrictive,
   narrowRootType,
   ownerAgentOf,
   resolveConfig,
@@ -14,10 +13,7 @@ import {
   rootAttendance,
   rootSessionType,
   SESSION_CONFIG_FIELDS,
-  UNATTENDED_CONFINED_RULES,
-  unattendedStanceRules,
   type EffectiveConfig,
-  type PermissionMode,
   type RootType,
   type SessionConfig,
   type SessionLike,
@@ -29,7 +25,6 @@ const DEFAULTS: EffectiveConfig = {
   type: "interactive",
   priority: 0,
   responder: "nova",
-  permissionMode: "ask",
 }
 
 describe("resolveConfig — simple fields (undefined = inherit)", () => {
@@ -140,35 +135,6 @@ describe("resolveConfig — simple fields (undefined = inherit)", () => {
   })
 })
 
-describe("resolveConfig — permission MODE narrowing (the safety invariant)", () => {
-  test("root sets its mode freely (even more permissive than the default)", () =>
-    expect(resolveConfig(DEFAULTS, [{ permissionMode: "yolo" }]).permissionMode).toBe("yolo"))
-
-  test("a child CANNOT escalate past its parent", () =>
-    expect(resolveConfig(DEFAULTS, [{ permissionMode: "ask" }, { permissionMode: "yolo" }]).permissionMode).toBe("ask"))
-
-  test("a child CAN restrict below its parent (privilege self-revocation)", () =>
-    expect(resolveConfig(DEFAULTS, [{ permissionMode: "bypass" }, { permissionMode: "plan" }]).permissionMode).toBe(
-      "plan",
-    ))
-
-  test("a child with no mode inherits the parent's", () =>
-    expect(resolveConfig(DEFAULTS, [{ permissionMode: "surgical" }, {}]).permissionMode).toBe("surgical"))
-
-  test("narrowing is monotonic down a deep chain (yolo grandchild stays clamped)", () =>
-    expect(
-      resolveConfig(DEFAULTS, [{ permissionMode: "bypass" }, { permissionMode: "ask" }, { permissionMode: "yolo" }])
-        .permissionMode,
-    ).toBe("ask"))
-
-  test("moreRestrictive picks the lower-capability mode", () => {
-    expect(moreRestrictive("plan", "yolo")).toBe("plan")
-    expect(moreRestrictive("bypass", "surgical")).toBe("surgical")
-    expect(moreRestrictive("ask", "ask")).toBe("ask")
-  })
-})
-
-
 describe("resolveSessionConfig — the effectful parentID walk", () => {
   const runWalk = (sessionID: string, sessions: Record<string, SessionLike>) =>
     Effect.runSync(resolveSessionConfig(DEFAULTS, sessionID, (id: string) => Effect.succeed(sessions[id])))
@@ -201,7 +167,7 @@ describe("resolveSessionConfig — the effectful parentID walk", () => {
     expect(runWalk("child", { child: { id: "child", parentID: "ghost", agent: "x" } }).agent).toBe("x"))
 
   test("a cyclic parentID chain terminates (guarded, does not hang)", () =>
-    expect(runWalk("a", { a: { id: "a", parentID: "b" }, b: { id: "b", parentID: "a" } }).permissionMode).toBe("ask"))
+    expect(runWalk("a", { a: { id: "a", parentID: "b" }, b: { id: "b", parentID: "a" } }).responder).toBe("nova"))
 
 })
 
@@ -258,12 +224,12 @@ describe("rootAttendance — the chain ROOT's thread type (Agent Jail P0b)", () 
 })
 
 describe("the unreadable chain reaches the confinement DECISION, not just the report", () => {
-  const decide = (sid: string, sessions: Record<string, SessionLike>, mode: PermissionMode = "bypass") => {
+  const decide = (sid: string, sessions: Record<string, SessionLike>) => {
     const root = Effect.runSync(rootAttendance(sid, (id) => Effect.succeed(sessions[id])))
-    return { root, attended: attendedRoot(root), stance: unattendedStanceRules(root, mode) }
+    return { root, attended: attendedRoot(root) }
   }
 
-  test("each unreadable chain is not attended and DOES get the stance", () => {
+  test("each unreadable chain is not attended", () => {
     for (const [label, sid, sessions] of [
       ["dangling parent", "child", { child: { id: "child", parentID: "ghost", type: "sub-agent" } }],
       ["dangling parent, untyped", "child", { child: { id: "child", parentID: "ghost" } }],
@@ -277,26 +243,21 @@ describe("the unreadable chain reaches the confinement DECISION, not just the re
         },
       ],
     ] as const) {
-      const { root, attended, stance } = decide(sid, sessions as Record<string, SessionLike>)
+      const { root, attended } = decide(sid, sessions as Record<string, SessionLike>)
       expect(root, label).toBe("unknown")
       expect(attended, label).toBe(false)
-      expect(stance, label).toEqual(UNATTENDED_CONFINED_RULES)
     }
   })
 
-  test("NEGATIVE CONTROL: a healthy attended chain is untouched — still attended, still no stance", () => {
+  test("NEGATIVE CONTROL: a healthy attended chain is still attended", () => {
     const healthy = decide("child", {
       root: { id: "root", type: "interactive" },
       child: { id: "child", parentID: "root", type: "sub-agent" },
     })
-    expect(healthy).toEqual({ root: "interactive", attended: true, stance: [] })
+    expect(healthy).toEqual({ root: "interactive", attended: true })
     expect(attendedRoot("interactive")).toBe(true)
     expect(attendedRoot("sub-agent")).toBe(true)
-    expect(unattendedStanceRules("interactive", "bypass")).toEqual([])
   })
-
-  test("an unreadable chain under yolo still opts out — the escape hatch is unchanged", () =>
-    expect(unattendedStanceRules("unknown", "yolo")).toEqual([]))
 })
 
 describe("narrowRootType — the ONE collapse point for the root tri-state", () => {
@@ -310,7 +271,6 @@ describe("narrowRootType — the ONE collapse point for the root tri-state", () 
     const narrowed = narrowRootType("unknown")
     expect(KNOWN).toContain(narrowed)
     expect(attendedRoot(narrowed)).toBe(false)
-    expect(unattendedStanceRules(narrowed, "bypass")).toEqual(UNATTENDED_CONFINED_RULES)
   })
 
   test("attendedRoot and the narrowing can never disagree — there is no second collapse", () => {
@@ -368,29 +328,12 @@ describe("the root tri-state has ONE collapse point (shrink-only ledger)", () =>
         "`rootSessionType` is the adapter that carries the contained answer to the `SessionType`-only " +
         "consumers (HostExec / AgentJail).",
     ],
-    [
-      "permission.ts",
-      "The one consumer entitled to NAME the fault: it reads the tri-state so a stance denial can " +
-        "report `chain-unreadable` instead of claiming the session is unattended (ruling 2). It " +
-        "decides containment through `unattendedStanceRules`/`attendedRoot` and never folds the " +
-        "value itself.",
-    ],
-    [
-      "tool/permission.ts",
-      "Auto mode's tool, and it READS the tri-state without folding it: `attendedRoot(rootType)` " +
-        'decides whether a self-grant is capped at `bypass`, and `"unknown"` takes the restrictive ' +
-        "arm through that same helper. Entitled because the alternative is worse — a self-managing " +
-        "agent on a chain we could not read is exactly the case that must NOT reach `yolo`, and a " +
-        "two-valued read here would answer `attended` for an unreadable chain (the dangling-parent " +
-        "shape `rootSessionType` was fixed for). It never calls `narrowRootType`; the collapse stays " +
-        "in `config-resolve.ts`.",
-    ],
   ])
 
   test("the sweep actually has the package to look at", () => {
     expect(sources.length).toBeGreaterThan(200)
     const names = new Set(sources.map((file) => file.name))
-    for (const name of ["session/config-resolve.ts", "permission.ts", "tool/bash.ts", "session/runner/llm.ts"])
+    for (const name of ["session/config-resolve.ts", "access.ts", "tool/bash.ts", "session/runner/llm.ts"])
       expect(names, `${name} is not in the sweep`).toContain(name)
   })
 
@@ -469,81 +412,6 @@ describe("resolveConfig — thread type + priority (K1)", () => {
     const resolved = Effect.runSync(resolveSessionConfig(DEFAULTS, "child", (id) => Effect.succeed(sessions[id])))
     expect(resolved).toMatchObject({ type: "goal-oriented", priority: 7 })
   })
-})
-
-describe("unattendedStanceRules — the unattended confinement stance", () => {
-  const ATTENDED: SessionType[] = ["interactive", "sub-agent"]
-  const UNATTENDED: SessionType[] = ["goal-oriented"]
-  const BELOW_YOLO: PermissionMode[] = ["plan", "ask", "surgical", "bypass"]
-
-  test("attendedRoot: only interactive + sub-agent have someone to answer", () => {
-    for (const type of ATTENDED) expect(attendedRoot(type)).toBe(true)
-    for (const type of UNATTENDED) expect(attendedRoot(type)).toBe(false)
-  })
-
-  test("an ATTENDED root never gets the stance — asks still reach the human, in every mode", () => {
-    for (const type of ATTENDED)
-      for (const mode of [...BELOW_YOLO, "yolo" as const]) expect(unattendedStanceRules(type, mode)).toEqual([])
-  })
-
-  test("an UNATTENDED root below yolo hard-denies only the WRITE class", () => {
-    for (const type of UNATTENDED)
-      for (const mode of BELOW_YOLO) expect(unattendedStanceRules(type, mode)).toEqual(UNATTENDED_CONFINED_RULES)
-    expect(UNATTENDED_CONFINED_RULES).toEqual([{ action: "external_directory_write", resource: "*", effect: "deny" }])
-  })
-
-  test("the stance names NOTHING inside the folder — in-folder work is untouched", () => {
-    const actions = UNATTENDED_CONFINED_RULES.map((rule) => rule.action)
-    for (const action of ["read", "edit", "write", "create", "trash", "bash"]) expect(actions).not.toContain(action)
-  })
-
-  test("yolo is the one way out of the external-write stance", () => {
-    for (const type of UNATTENDED) expect(unattendedStanceRules(type, "yolo")).toEqual([])
-  })
-
-  test("a spawned child cannot escape the stance: root type wins and yolo is clamped away", () => {
-    const sessions: Record<string, SessionLike> = {
-      root: { id: "root", type: "goal-oriented", permissionMode: "bypass" },
-      child: { id: "child", parentID: "root", type: "interactive", permissionMode: "yolo" },
-    }
-    const get = (id: string) => Effect.succeed(sessions[id])
-    const rootType = Effect.runSync(rootSessionType("child", get))
-    const mode = Effect.runSync(resolveSessionConfig(DEFAULTS, "child", get)).permissionMode
-    expect(rootType).toBe("goal-oriented")
-    expect(mode).toBe("bypass")
-    expect(unattendedStanceRules(rootType, mode)).toEqual(UNATTENDED_CONFINED_RULES)
-  })
-
-  test("a ROOT that explicitly chooses yolo opts its whole subtree out (and a child stays out)", () => {
-    const sessions: Record<string, SessionLike> = {
-      root: { id: "root", type: "goal-oriented", permissionMode: "yolo" },
-      child: { id: "child", parentID: "root" },
-    }
-    const get = (id: string) => Effect.succeed(sessions[id])
-    const rootType = Effect.runSync(rootSessionType("child", get))
-    const mode = Effect.runSync(resolveSessionConfig(DEFAULTS, "child", get)).permissionMode
-    expect(unattendedStanceRules(rootType, mode)).toEqual([])
-  })
-
-  test("a child under a yolo root that narrows itself falls BACK INTO the stance", () => {
-    const sessions: Record<string, SessionLike> = {
-      root: { id: "root", type: "goal-oriented", permissionMode: "yolo" },
-      child: { id: "child", parentID: "root", permissionMode: "bypass" },
-    }
-    const get = (id: string) => Effect.succeed(sessions[id])
-    const mode = Effect.runSync(resolveSessionConfig(DEFAULTS, "child", get)).permissionMode
-    expect(mode).toBe("bypass")
-    expect(unattendedStanceRules(Effect.runSync(rootSessionType("child", get)), mode)).toEqual(
-      UNATTENDED_CONFINED_RULES,
-    )
-  })
-
-  // ⚠️ A "stance rules survive rule ACCUMULATION down the chain" claim stood here and is deleted
-  // with `SessionConfig.permissionRules`. It was the weaker of two overlapping claims and the only
-  // one that depended on the phantom field: the stance is applied by the EVALUATOR in its own HARD
-  // arm, not by the config chain, and `test/permission.test.ts` covers that end to end. What
-  // survives is the claim that actually binds — the stance is a function of the ROOT's attendance
-  // and the resolved mode, pinned by the four tests above.
 })
 
 describe("agentOf — the agent in force, not the one on the row", () => {

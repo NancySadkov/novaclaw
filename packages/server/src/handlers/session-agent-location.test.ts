@@ -47,6 +47,8 @@ const ASSIGNED_PROJECT = "C:/tmp/session-agent-location/books"
 const ASSIGNED = "daedalus"
 const UNASSIGNED = "myron"
 const PURE_CHAT = "xenia"
+const PROMOTED = "ariadne"
+const PROMOTED_PROJECT = "C:/tmp/session-agent-location/elara"
 
 
 const projects = Layer.succeed(
@@ -146,7 +148,13 @@ const seedRoster = Effect.gen(function* () {
       agent.name = "Xenia"
       agent.mode = "primary"
       agent.directory = ASSIGNED_PROJECT
-      agent.shortChat = true
+      agent.kind = "chat"
+    })
+    editor.update(AgentV2.ID.make(PROMOTED), (agent) => {
+      agent.name = "Elara"
+      agent.mode = "primary"
+      agent.kind = "agent"
+      agent.directory = PROMOTED_PROJECT
     })
   })
 })
@@ -234,9 +242,11 @@ describe("a new chat lands in the colleague's own folder", () => {
     )
 
     expect(norm(landed.assigned)).toBe(
-      norm(AgentWorkspace.folderFor({ agentID: ASSIGNED, directory: ASSIGNED_PROJECT })),
+      norm(AgentWorkspace.folderFor({ agentID: ASSIGNED, directory: ASSIGNED_PROJECT, kind: "agent" })),
     )
-    expect(norm(landed.unassigned)).toBe(norm(AgentWorkspace.folderFor({ agentID: UNASSIGNED, directory: undefined })))
+    expect(norm(landed.unassigned)).toBe(
+      norm(AgentWorkspace.folderFor({ agentID: UNASSIGNED, directory: undefined, kind: "agent" })),
+    )
   })
 
   test("the unassigned colleague's scratch folder EXISTS on disk after the create", async () => {
@@ -245,6 +255,14 @@ describe("a new chat lands in the colleague's own folder", () => {
       fs.existsSync(Scratch.forAgent(UNASSIGNED)),
       "the colleague's own workspace was named on the row and never created — the first tool call lands in a folder that is not there",
     ).toBe(true)
+  })
+
+  test("🔴 a former Chat officer made an Agent gets its project, even though it still carries the retired chat flag", async () => {
+    const landed = await withCreate((create) => createFrom(create, { agent: PROMOTED }))
+    expect(
+      norm(landed.stored),
+      "an Agent-kind officer was filed in scratch because the retired shortChat flag outranked its kind",
+    ).toBe(norm(PROMOTED_PROJECT))
   })
 
   test("a pure Chat officer ignores a stale project assignment", async () => {

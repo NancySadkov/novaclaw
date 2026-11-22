@@ -21,7 +21,6 @@ import { Context, Duration, Effect, Exit, Fiber, Layer, Option } from "effect"
 import { EffectFlock } from "@novaclaw/core/util/effect-flock"
 import { containsPath, type InstanceContext } from "../project/instance-context"
 import { Config as ConfigV2 } from "@novaclaw/core/config"
-import { ConfigPermission } from "@novaclaw/core/config/permission"
 import type { DeepMutable } from "@novaclaw/core/schema"
 import { InvalidError } from "@novaclaw/core/config/error"
 import { ConfigCommand } from "./command"
@@ -37,11 +36,7 @@ function mergeConfig(target: Info, source: Info): Info {
 }
 
 function mergeConfigConcatArrays(target: Info, source: Info): Info {
-  const merged = mergeConfig(target, source)
-  if (target.permissions && source.permissions) {
-    merged.permissions = [...target.permissions, ...source.permissions]
-  }
-  return merged
+  return mergeConfig(target, source)
 }
 
 function normalizeLoadedConfig(data: unknown) {
@@ -313,15 +308,6 @@ export const layer = Layer.effect(
           )
         }
 
-
-        if (Flag.NOVACLAW_PERMISSION) {
-          try {
-            const rules = ConfigPermission.ruleset(JSON.parse(Flag.NOVACLAW_PERMISSION))
-            if (rules?.length) result.permissions = [...(result.permissions ?? []), ...rules]
-          } catch (err) {
-            yield* Log.event("config.permission.parse.failed", { "config.cause": Log.fault(err) })
-          }
-        }
 
         if (!result.username) {
           try {

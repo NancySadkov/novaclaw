@@ -224,6 +224,18 @@ function run(db: DatabaseService, event: SessionEvent.Event) {
           return message.type === "compaction-status" ? message : undefined
         })
       },
+      getMessage(messageID) {
+        return Effect.gen(function* () {
+          const row = yield* db
+            .select()
+            .from(SessionMessageTable)
+            .where(and(eq(SessionMessageTable.id, messageID), eq(SessionMessageTable.session_id, event.data.sessionID)))
+            .get()
+            .pipe(Effect.orDie)
+          return row ? decodeRow(row) : undefined
+        })
+      },
+      updateMessage,
       updateAssistant: updateMessage,
       updateShell: updateMessage,
       updateCompaction: updateMessage,
@@ -431,6 +443,8 @@ export const layer = Layer.effectDiscard(
         .pipe(Effect.orDie),
     )
     yield* events.project(SessionEvent.ExitAccepted, (event) => run(db, event))
+    yield* events.project(SessionEvent.EmotionRead, (event) => run(db, event))
+    yield* events.project(SessionEvent.Reacted, (event) => run(db, event))
     yield* events.project(SessionEvent.Moved, (event) =>
       Effect.gen(function* () {
         yield* db
@@ -478,15 +492,6 @@ export const layer = Layer.effectDiscard(
         .run()
         .pipe(Effect.orDie, Effect.andThen(run(db, event))),
     )
-    yield* events.project(SessionEvent.ModeSwitched, (event) =>
-      db
-        .update(SessionTable)
-        .set({ permission_mode: event.data.permissionMode, time_updated: DateTime.toEpochMillis(event.data.timestamp) })
-        .where(eq(SessionTable.id, event.data.sessionID))
-        .run()
-        .pipe(Effect.orDie, Effect.andThen(run(db, event))),
-    )
-    yield* events.project(SessionEvent.PermissionChanged, (event) => run(db, event))
     yield* events.project(SessionEvent.StrictSwitched, (event) =>
       db
         .update(SessionTable)
@@ -531,9 +536,7 @@ export const layer = Layer.effectDiscard(
               ? { thinking_budget: event.data.enabled, ...stamp }
               : event.data.feature === "surgicalEdits"
                 ? { surgical_edits: event.data.enabled, ...stamp }
-                : event.data.feature === "askBeforeChanges"
-                  ? { ask_before_changes: event.data.enabled, ...stamp }
-                  : event.data.feature === "safeMode"
+                : event.data.feature === "safeMode"
                     ? { safe_mode: event.data.enabled, ...stamp }
                     : event.data.feature === "contextBudget"
                       ? { context_budget: event.data.enabled, ...stamp }
@@ -687,7 +690,7 @@ export const layer = Layer.effectDiscard(
     yield* events.project(SessionEvent.Compaction.Ended, (event) => {
       if (event.durable === undefined) return Effect.die("Durable Session event is missing aggregate sequence")
       const projection = run(db, event)
-      if (event.data.failure !== undefined) return projection
+      if (event.data.failure !== undefined || event.data.text.trim() === "") return projection
       return projection.pipe(
         Effect.andThen(
           db

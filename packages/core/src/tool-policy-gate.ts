@@ -5,7 +5,7 @@ import { Config } from "./config"
 import { Database } from "./database/database"
 import { makeLocationNode } from "./effect/app-node"
 import { Location } from "./location"
-import { PermissionV2 } from "./permission"
+import { Access } from "./access"
 import type { AgentV2 } from "./agent"
 import type { SessionSchema } from "./session/schema"
 import { SessionStore } from "./session/store"
@@ -57,7 +57,7 @@ export const layer = Layer.effect(
     const { db } = yield* Database.Service
     const config = yield* Config.Service
     const location = yield* Location.Service
-    const permission = yield* PermissionV2.Service
+    const access = yield* Access.Service
     const sessions = yield* SessionStore.Service
     const effective = yield* SessionEffectiveConfig.Service
 
@@ -241,40 +241,24 @@ export const layer = Layer.effect(
         } satisfies Screened
       }
 
-      if (decision.type === "approve") {
-        for (const approval of decision.approvals) {
-          const failure = yield* permission
-            .assert({
-              sessionID: input.sessionID,
-              action: approval.action,
-              resources: [...approval.resources],
-              ...(approval.save === undefined ? {} : { save: [...approval.save] }),
-              agent: input.agent,
-              minimumEffect: "ask",
-              metadata: {
-                policyID: approval.id,
-                policyReason: approval.reason,
-                tool: input.tool,
-              },
-            })
-            .pipe(
-              Effect.as(undefined as unknown),
-              Effect.catch((error) => Effect.succeed(error as unknown)),
-            )
-          if (failure !== undefined) {
-            const refused =
-              PermissionV2.denialMessage(failure) ??
-              `The approval requested by the policy \`${approval.id}\` was not granted, so nothing ran.`
-            yield* record({
-              sessionID: input.sessionID,
-              toolCallID: input.toolCallID,
-              tool: input.tool,
-              decision,
-              as: "deny",
-              detail: `\`${approval.id}\` asked for approval and it was not granted: ${approval.reason}`,
-            })
-            return { kind: "refuse", halt: false, message: refused } satisfies Screened
-          }
+      if (decision.type === "full-access") {
+        const permitted = yield* access
+          .fullAccess(input.sessionID as SessionSchema.ID, input.agent)
+          .pipe(Effect.orElseSucceed(() => false))
+        if (!permitted) {
+          yield* record({
+            sessionID: input.sessionID,
+            toolCallID: input.toolCallID,
+            tool: input.tool,
+            decision,
+            as: "deny",
+            detail: decision.detail,
+          })
+          return {
+            kind: "refuse",
+            halt: false,
+            message: `${decision.detail} Nothing ran. ${Access.SETTING_HINT}`,
+          } satisfies Screened
         }
       }
 
@@ -300,9 +284,8 @@ export const layer = Layer.effect(
 
 export function refusalMessage(decision: ToolPolicy.Decision) {
   const shared =
-    `${decision.detail} A pre-action policy is installed by whoever set this NovaClaw up, so no consent ` +
-    `prompt and no permission change made from inside this session can widen it, and spelling the call ` +
-    `differently will be refused the same way.`
+    `${decision.detail} A pre-action policy is installed by whoever set this NovaClaw up, so nothing done ` +
+    `from inside this session can widen it, and spelling the call differently will be refused the same way.`
   return decision.type === "halt"
     ? `${shared} This is a HALT, not a single refusal: stop working, and report what you had done and ` +
         `what was refused. Do not call another tool.`
@@ -317,7 +300,7 @@ export const node = makeLocationNode({
     Config.node,
     Database.node,
     Location.node,
-    PermissionV2.node,
+    Access.node,
     SessionStore.node,
     SessionEffectiveConfig.node,
   ],

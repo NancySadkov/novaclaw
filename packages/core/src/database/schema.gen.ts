@@ -27,6 +27,15 @@ export default {
         );
       `)
       yield* tx.run(`
+        CREATE TABLE \`client_state\` (
+          \`scope\` text NOT NULL,
+          \`key\` text NOT NULL,
+          \`value\` text NOT NULL,
+          \`time_updated\` integer NOT NULL,
+          CONSTRAINT \`client_state_pk\` PRIMARY KEY(\`scope\`, \`key\`)
+        );
+      `)
+      yield* tx.run(`
         CREATE TABLE \`community_channel\` (
           \`name\` text PRIMARY KEY,
           \`muted\` integer NOT NULL,
@@ -59,6 +68,7 @@ export default {
           \`id\` text PRIMARY KEY,
           \`peer\` text NOT NULL,
           \`direction\` text NOT NULL,
+          \`kind\` text DEFAULT 'operator' NOT NULL,
           \`body\` text NOT NULL,
           \`claimed_at\` integer NOT NULL,
           \`received_at\` integer NOT NULL,
@@ -83,6 +93,17 @@ export default {
         CREATE TABLE \`data_migration\` (
           \`name\` text PRIMARY KEY,
           \`time_completed\` integer NOT NULL
+        );
+      `)
+      yield* tx.run(`
+        CREATE TABLE \`device_consent\` (
+          \`key\` text PRIMARY KEY,
+          \`label\` text NOT NULL,
+          \`platform\` text NOT NULL,
+          \`disabled\` text NOT NULL,
+          \`disclosed_at\` integer,
+          \`time_seen\` integer NOT NULL,
+          \`time_updated\` integer NOT NULL
         );
       `)
       yield* tx.run(`
@@ -136,6 +157,12 @@ export default {
         );
       `)
       yield* tx.run(`
+        CREATE TABLE \`session_voice_hold\` (
+          \`session_id\` text PRIMARY KEY,
+          \`until\` integer NOT NULL
+        );
+      `)
+      yield* tx.run(`
         CREATE TABLE \`session_policy_decision\` (
           \`id\` text PRIMARY KEY,
           \`session_id\` text NOT NULL,
@@ -155,10 +182,20 @@ export default {
           \`command\` text NOT NULL,
           \`status\` text NOT NULL,
           \`exit\` integer,
+          \`survivors\` text,
           \`output\` text DEFAULT '' NOT NULL,
           \`truncated\` integer DEFAULT false NOT NULL,
           \`time_started\` integer NOT NULL,
           \`time_done\` integer
+        );
+      `)
+      yield* tx.run(`
+        CREATE TABLE \`session_sense\` (
+          \`id\` integer PRIMARY KEY AUTOINCREMENT,
+          \`session_id\` text NOT NULL,
+          \`source\` text NOT NULL,
+          \`text\` text NOT NULL,
+          \`at\` integer NOT NULL
         );
       `)
       yield* tx.run(`
@@ -244,6 +281,17 @@ export default {
         );
       `)
       yield* tx.run(`
+        CREATE TABLE \`community_announcement\` (
+          \`id\` text PRIMARY KEY,
+          \`key\` text NOT NULL,
+          \`claimed_at\` integer NOT NULL,
+          \`title\` text NOT NULL,
+          \`body\` text NOT NULL,
+          \`signature\` text NOT NULL,
+          \`received_at\` integer NOT NULL
+        );
+      `)
+      yield* tx.run(`
         CREATE TABLE \`community_answered\` (
           \`id\` text PRIMARY KEY,
           \`asker\` text NOT NULL,
@@ -293,6 +341,8 @@ export default {
           \`last_seen_at\` integer,
           \`source\` text DEFAULT 'px' NOT NULL,
           \`introduced_by\` text,
+          \`verified_at\` integer,
+          \`name\` text,
           \`time_created\` integer NOT NULL,
           \`time_updated\` integer NOT NULL
         );
@@ -507,15 +557,6 @@ export default {
         );
       `)
       yield* tx.run(`
-        CREATE TABLE \`session_auto_grant\` (
-          \`session_id\` text PRIMARY KEY,
-          \`mode\` text NOT NULL,
-          \`justification\` text NOT NULL,
-          \`at\` integer NOT NULL,
-          CONSTRAINT \`fk_session_auto_grant_session_id_session_id_fk\` FOREIGN KEY (\`session_id\`) REFERENCES \`session\`(\`id\`) ON DELETE CASCADE
-        );
-      `)
-      yield* tx.run(`
         CREATE TABLE \`session_compaction\` (
           \`id\` text PRIMARY KEY,
           \`session_id\` text NOT NULL,
@@ -637,14 +678,12 @@ export default {
           \`type\` text,
           \`priority\` integer,
           \`responder\` text,
-          \`permission_mode\` text,
           \`strict\` text,
           \`introspection\` integer,
           \`quality\` integer,
           \`affective\` integer,
           \`thinking_budget\` integer,
           \`surgical_edits\` integer,
-          \`ask_before_changes\` integer,
           \`safe_mode\` integer,
           \`context_budget\` integer,
           \`short_chat\` integer,
@@ -765,6 +804,8 @@ export default {
       yield* tx.run(`CREATE INDEX \`bash_job_owner_idx\` ON \`bash_job\` (\`owner\`);`)
       yield* tx.run(`CREATE INDEX \`bash_job_status_idx\` ON \`bash_job\` (\`status\`);`)
       yield* tx.run(`CREATE INDEX \`bash_job_time_started_idx\` ON \`bash_job\` (\`time_started\`);`)
+      yield* tx.run(`CREATE INDEX \`session_sense_session_idx\` ON \`session_sense\` (\`session_id\`);`)
+      yield* tx.run(`CREATE INDEX \`community_announcement_at_idx\` ON \`community_announcement\` (\`claimed_at\`);`)
       yield* tx.run(`CREATE INDEX \`community_answered_at_idx\` ON \`community_answered\` (\`at\`);`)
       yield* tx.run(
         `CREATE INDEX \`community_observation_subject_idx\` ON \`community_observation\` (\`subject\`,\`observed_at\`);`,

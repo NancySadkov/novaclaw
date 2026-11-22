@@ -8,7 +8,7 @@ import { FileSystem } from "../filesystem"
 import { FSUtil } from "../fs-util"
 import { Location } from "../location"
 import { LocationMutation } from "../location-mutation"
-import { PermissionV2 } from "../permission"
+import { Access } from "../access"
 import { Ripgrep } from "../ripgrep"
 import { RelativePath } from "../schema"
 import { displayPath } from "../util/path"
@@ -60,98 +60,74 @@ export const layer = Layer.effectDiscard(
     const fs = yield* FSUtil.Service
     const ripgrep = yield* Ripgrep.Service
     const location = yield* Location.Service
-    const permission = yield* PermissionV2.Service
+    const access = yield* Access.Service
     const mutation = yield* LocationMutation.Service
 
     yield* tools
       .register({
-        [name]: Tool.withPermission(
-          Tool.make({
-            sideEffect: "read",
-            outputPreview: "earliest",
-            description:
-              "Search file contents by regular expression within the active Location or an absolute managed tool-output file. Use a path to narrow the search, include to filter files by glob, and limit to bound the match count. Returns concise file resources, line numbers, and bounded line previews.",
-            input: Input,
-            output: Output,
-            toModelOutput: ({ output }) => [
-              {
-                type: "text",
-                text: toModelOutput({
-                  ...output,
-                  matches: output.matches.map((match) => ({
-                    ...match,
-                    entry: { ...match.entry, path: path.resolve(location.directory, match.entry.path) },
-                  })),
-                }),
-              },
-            ],
-            execute: (input, context) =>
-              Effect.gen(function* () {
-                const source = {
-                  type: "tool" as const,
-                  messageID: context.assistantMessageID,
-                  callID: context.toolCallID,
-                }
-                const resolved = yield* mutation.resolve({ path: input.path ?? ".", kind: "directory" })
-                const external = resolved.externalDirectory
-                if (external)
-                  yield* permission.assert({
-                    ...LocationMutation.externalDirectoryPermission(external, "read"),
-                    sessionID: context.sessionID,
-                    agent: context.agent,
-                    source,
-                  })
-                yield* permission.assert({
-                  action: "explore",
-                  resources: [input.pattern],
-                  save: ["*"],
-                  metadata: {
-                    root: ".",
-                    path: input.path,
-                    include: input.include,
-                    limit: input.limit,
-                  },
-                  sessionID: context.sessionID,
-                  agent: context.agent,
-                  source,
+        [name]: Tool.make({
+          sideEffect: "read",
+          outputPreview: "earliest",
+          description:
+            "Search file contents by regular expression within the active Location or an absolute managed tool-output file. Use a path to narrow the search, include to filter files by glob, and limit to bound the match count. Returns concise file resources, line numbers, and bounded line previews.",
+          input: Input,
+          output: Output,
+          toModelOutput: ({ output }) => [
+            {
+              type: "text",
+              text: toModelOutput({
+                ...output,
+                matches: output.matches.map((match) => ({
+                  ...match,
+                  entry: { ...match.entry, path: path.resolve(location.directory, match.entry.path) },
+                })),
+              }),
+            },
+          ],
+          execute: (input, context) =>
+            Effect.gen(function* () {
+              const resolved = yield* mutation.resolve({ path: input.path ?? ".", kind: "directory" })
+              yield* access.check({
+                sessionID: context.sessionID,
+                agent: context.agent,
+                need: "read",
+                subjects: [resolved.canonical],
+              })
+              const target = resolved.canonical
+              const info = yield* fs.stat(target).pipe(Effect.catch(() => Effect.succeed(undefined)))
+              const searchRoot = info?.type === "Directory" ? target : path.dirname(target)
+              return yield* ripgrep
+                .grep({
+                  cwd: info?.type === "Directory" ? target : path.dirname(target),
+                  pattern: input.pattern,
+                  file: info?.type === "File" ? path.basename(target) : undefined,
+                  include: input.include,
+                  limit: input.limit ?? Number.MAX_SAFE_INTEGER,
                 })
-                const target = resolved.canonical
-                const info = yield* fs.stat(target).pipe(Effect.catch(() => Effect.succeed(undefined)))
-                const searchRoot = info?.type === "Directory" ? target : path.dirname(target)
-                return yield* ripgrep
-                  .grep({
-                    cwd: info?.type === "Directory" ? target : path.dirname(target),
-                    pattern: input.pattern,
-                    file: info?.type === "File" ? path.basename(target) : undefined,
-                    include: input.include,
-                    limit: input.limit ?? Number.MAX_SAFE_INTEGER,
-                  })
-                  .pipe(
-                    Effect.map((result) => ({
-                      matches: result.map((match) =>
-                        FileSystem.Match.make({
-                          ...match,
-                          entry: FileSystem.Entry.make({
-                            ...match.entry,
-                            path: RelativePath.make(
-                              path.relative(location.directory, path.resolve(searchRoot, match.entry.path)),
-                            ),
-                          }),
+                .pipe(
+                  Effect.map((result) => ({
+                    matches: result.map((match) =>
+                      FileSystem.Match.make({
+                        ...match,
+                        entry: FileSystem.Entry.make({
+                          ...match.entry,
+                          path: RelativePath.make(
+                            path.relative(location.directory, path.resolve(searchRoot, match.entry.path)),
+                          ),
                         }),
-                      ),
-                      withheld: 0,
-                    })),
-                  )
-              }).pipe(
-                Effect.mapError((error) => {
-                  const denial = PermissionV2.denialMessage(error)
-                  if (denial) return new ToolFailure({ message: denial })
-                  return new ToolFailure({ message: `Unable to grep for ${input.pattern}` })
-                }),
-              ),
-          }),
-          "explore",
-        ),
+                      }),
+                    ),
+                    withheld: 0,
+                  })),
+                )
+            }).pipe(
+              Effect.mapError((error) => {
+                const denial = Access.denialMessage(error)
+                if (denial) return new ToolFailure({ message: denial })
+                return new ToolFailure({ message: `Unable to grep for ${input.pattern}` })
+              }),
+            ),
+        }),
       })
       .pipe(Effect.orDie)
   }),
@@ -160,5 +136,5 @@ export const layer = Layer.effectDiscard(
 export const node = makeLocationNode({
   name: "tool/grep",
   layer,
-  deps: [ToolRegistry.node, LocationMutation.node, FSUtil.node, Ripgrep.node, Location.node, PermissionV2.node],
+  deps: [ToolRegistry.node, LocationMutation.node, FSUtil.node, Ripgrep.node, Location.node, Access.node],
 })

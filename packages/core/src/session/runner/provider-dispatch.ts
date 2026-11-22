@@ -4,6 +4,7 @@ import { Cause, Duration, Effect, Exit, Option, Stream } from "effect"
 import {
   LLM,
   LLMEvent,
+  Message,
   type LLMClientShape,
   type LLMError,
   type LLMRequest,
@@ -20,13 +21,16 @@ import { ContextBudget } from "./context-budget"
 import { ContextPack } from "./context-pack"
 import { ProviderRetry } from "./provider-retry"
 import { ReasoningBudget } from "./reasoning-budget"
+import { CloseThinking } from "./close-thinking"
+import { VisceralStream } from "./visceral-stream"
 
-const thinkingEnabled = (request: LLMRequest): boolean => {
-  const body = request.http?.body as { chat_template_kwargs?: { enable_thinking?: boolean } } | undefined
-  return body?.chat_template_kwargs?.enable_thinking !== false
-}
+const thinkingEnabled = CloseThinking.thinkingEnabled
 
-export const withoutReasoning = (request: LLMRequest): LLMRequest => {
+export const answerNow = CloseThinking.answerNow
+export const answeringNow = CloseThinking.answeringNow
+
+export const withoutHostedReasoning = (request: LLMRequest): LLMRequest => {
+  if (CloseThinking.closable(request)) return request
   const input = LLM.requestInput(request)
   return LLM.request({
     ...input,
@@ -43,16 +47,6 @@ export const withoutReasoning = (request: LLMRequest): LLMRequest => {
         },
       },
     },
-    http: {
-      ...(input.http ?? {}),
-      body: {
-        ...(input.http?.body ?? {}),
-        chat_template_kwargs: {
-          ...((input.http?.body?.["chat_template_kwargs"] as Record<string, unknown> | undefined) ?? {}),
-          enable_thinking: false,
-        },
-      },
-    },
   })
 }
 
@@ -66,8 +60,6 @@ export interface PrepareInput {
   readonly promptCorrectionTokens?: number
   readonly promptMarginTokens?: number
   readonly minimumResponseReserveTokens?: number
-  readonly hard?: boolean
-  readonly droppedContextFile?: string
 }
 
 export const fitOutput = (request: LLMRequest, context = request.model.route.defaults.limits?.context): LLMRequest => {
@@ -90,11 +82,7 @@ export const prepare = (input: PrepareInput) => {
       openai: { ...openai, promptCacheKey: input.promptCacheKey },
     },
   })
-  const packed = ContextPack.packRequest({
-    ...input,
-    request: cacheable,
-    evict: input.hard === true,
-  })
+  const packed = ContextPack.packRequest({ ...input, request: cacheable })
   const request = packed.changed
     ? LLM.request({ ...LLM.requestInput(cacheable), system: packed.system, messages: packed.messages })
     : cacheable
@@ -106,7 +94,10 @@ interface StreamInput {
   readonly request: LLMRequest
   readonly preparedOpening?: LLMRequest
   readonly enabled: boolean
-  readonly budget: number
+  readonly budget: number | undefined
+  readonly pace?: ReasoningBudget.Pace
+  readonly viscera?: ReasoningBudget.Viscera
+  readonly firstResponseMs?: number
   readonly onProgress?: (event: import("@novaclaw/llm").LLMEvent) => Effect.Effect<void>
   readonly onProviderStep?: (step: {
     readonly request: LLMRequest
@@ -116,19 +107,23 @@ interface StreamInput {
   }) => Effect.Effect<void>
 }
 
+const budgeted = (input: Pick<StreamInput, "request" | "enabled" | "budget">): input is Pick<
+  StreamInput,
+  "request" | "enabled"
+> & { readonly budget: number } =>
+  input.enabled && input.budget !== undefined && thinkingEnabled(input.request) && CloseThinking.closable(input.request)
+
 export const openingRequest = (input: Pick<StreamInput, "request" | "enabled" | "budget">): LLMRequest =>
-  fitOutput(
-    input.enabled && input.budget > 0 && thinkingEnabled(input.request)
-      ? ReasoningBudget.openingRequest({ request: input.request, budget: input.budget })
-      : input.request,
-  )
+  fitOutput(budgeted(input) ? ReasoningBudget.openingRequest({ request: input.request, budget: input.budget }) : input.request)
 
 const build = (input: StreamInput): Stream.Stream<import("@novaclaw/llm").LLMEvent, LLMError> => {
   const source = (request: LLMRequest, observation: { readonly anchorable: boolean }) => {
+    const sent =
+      input.firstResponseMs === undefined ? request : LLM.updateRequest(request, { firstResponseMs: input.firstResponseMs })
     const stream =
       input.onProgress === undefined
-        ? input.llm.stream(request)
-        : input.llm.stream(request).pipe(Stream.tap((event) => input.onProgress!(event)))
+        ? input.llm.stream(sent)
+        : input.llm.stream(sent).pipe(Stream.tap((event) => input.onProgress!(event)))
     if (input.onProviderStep === undefined) return stream
     return stream.pipe(
       Stream.tap((event) =>
@@ -143,14 +138,19 @@ const build = (input: StreamInput): Stream.Stream<import("@novaclaw/llm").LLMEve
       ),
     )
   }
-  return input.enabled && input.budget > 0 && thinkingEnabled(input.request)
-    ? ReasoningBudget.stream({
-        request: input.request,
-        ...(input.preparedOpening === undefined ? {} : { preparedOpening: input.preparedOpening }),
-        stream: source,
-        budget: input.budget,
-      })
-    : source(input.request, { anchorable: true })
+  const pace = input.pace !== undefined && CloseThinking.closable(input.request) ? input.pace : undefined
+  const viscera = input.viscera
+  if (viscera !== undefined && !CloseThinking.closable(input.request))
+    return VisceralStream.oneWay(source(input.request, { anchorable: true }), viscera)
+  if (!budgeted(input) && pace === undefined && viscera === undefined) return source(input.request, { anchorable: true })
+  return ReasoningBudget.stream({
+    request: input.request,
+    ...(input.preparedOpening === undefined ? {} : { preparedOpening: input.preparedOpening }),
+    stream: source,
+    budget: budgeted(input) ? input.budget : Number.POSITIVE_INFINITY,
+    ...(pace === undefined ? {} : { pace }),
+    ...(viscera === undefined ? {} : { viscera }),
+  })
 }
 
 export const streamForTest = build

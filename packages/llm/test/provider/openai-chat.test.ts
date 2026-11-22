@@ -94,6 +94,46 @@ describe("OpenAI Chat route", () => {
     }),
   )
 
+  it.effect("🔴 an empty final assistant is SENT when the request continues it: that is how thinking is closed", () =>
+    Effect.gen(function* () {
+      const messages = [Message.user("Go."), Message.assistant("")]
+      const continued = yield* LLMClient.prepare<OpenAIChat.OpenAIChatBody>(
+        LLM.request({ model, messages, http: { body: { continue_final_message: true, add_generation_prompt: false } } }),
+      )
+      expect(continued.body.messages.at(-1)).toEqual({ role: "assistant", content: "" })
+    }),
+  )
+
+  it.effect("replays reasoning in the field the server streamed it in, so its template renders it", () =>
+    Effect.gen(function* () {
+      const replay = (providerMetadata?: Record<string, Record<string, unknown>>) =>
+        LLMClient.prepare<OpenAIChat.OpenAIChatBody>(
+          LLM.request({
+            model,
+            messages: [
+              Message.user("Go."),
+              Message.assistant([
+                { type: "reasoning", text: "thinking", ...(providerMetadata ? { providerMetadata } : {}) },
+                { type: "text", text: "Hello" },
+              ]),
+            ],
+          }),
+        ).pipe(Effect.map((prepared) => prepared.body.messages[1]))
+
+      expect(yield* replay(OpenAIChat.reasoningFieldMetadata("reasoning"))).toEqual({
+        role: "assistant",
+        content: "Hello",
+        reasoning: "thinking",
+      })
+      expect(yield* replay(OpenAIChat.reasoningFieldMetadata("reasoning_content"))).toEqual({
+        role: "assistant",
+        content: "Hello",
+        reasoning_content: "thinking",
+      })
+      expect(yield* replay()).toEqual({ role: "assistant", content: "Hello", reasoning_content: "thinking" })
+    }),
+  )
+
   it.effect("supplies a harness query before a colleague-style tool exchange with no user message", () =>
     Effect.gen(function* () {
       const prepared = yield* LLMClient.prepare<OpenAIChat.OpenAIChatBody>(
@@ -697,7 +737,11 @@ describe("OpenAI Chat route", () => {
       expect(response.text).toBe("Hello")
       expect(response.events).toMatchObject([
         { type: "step-start", index: 0 },
-        { type: "reasoning-start", id: "reasoning-0" },
+        {
+          type: "reasoning-start",
+          id: "reasoning-0",
+          providerMetadata: { openaiCompatible: { reasoningField: "reasoning_content" } },
+        },
         { type: "reasoning-delta", id: "reasoning-0", text: "thinking" },
         { type: "reasoning-end", id: "reasoning-0" },
         { type: "text-start", id: "text-0" },
@@ -723,7 +767,11 @@ describe("OpenAI Chat route", () => {
       expect(response.text).toBe("Hello")
       expect(response.events).toMatchObject([
         { type: "step-start", index: 0 },
-        { type: "reasoning-start", id: "reasoning-0" },
+        {
+          type: "reasoning-start",
+          id: "reasoning-0",
+          providerMetadata: { openaiCompatible: { reasoningField: "reasoning" } },
+        },
         { type: "reasoning-delta", id: "reasoning-0", text: "thinking" },
         { type: "reasoning-end", id: "reasoning-0" },
         { type: "text-start", id: "text-0" },

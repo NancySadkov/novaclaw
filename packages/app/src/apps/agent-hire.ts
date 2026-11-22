@@ -1,4 +1,5 @@
 
+import { AgentV2 } from "@novaclaw/core/agent"
 import { OfficerName } from "@novaclaw/core/agent/officer-name"
 import type { AgentLike } from "./contacts"
 
@@ -14,5 +15,5 @@ export const planHire = (input: { readonly roster: readonly AgentLike[]; readonl
     random: input.random,
   })
   const name = OfficerName.display(drawn)
-  return { id: drawn, name, fragment: { name, mode: "primary" } }
+  return { id: AgentV2.mintID(), name, fragment: { name, mode: "primary" } }
 }

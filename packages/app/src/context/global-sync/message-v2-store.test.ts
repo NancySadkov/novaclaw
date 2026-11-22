@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import type { NovaclawClient, SessionMessage, V2Event } from "@novaclaw/sdk/v2/client"
 import { createNativeMessageStore } from "./message-v2-store"
+import { getSessionContext } from "@/components/session/session-context-metrics"
 import { isOptimistic, OPTIMISTIC_METADATA_KEY } from "@novaclaw/session-ui/v2/message-fold"
 import { OPEN_TAB_LIMIT } from "@/context/tab-retention"
 
@@ -101,6 +102,107 @@ describe("createNativeMessageStore", () => {
     expect(store.messages(sessions[0]!)).toBeUndefined()
     expect(store.messages("background-session")).toBeUndefined()
     expect(reads).toEqual(sessions.slice(1))
+  })
+
+  test("🔴 a finished fold reloads the transcript, because the fold event carries no post-fold size", async () => {
+    const reads: string[] = []
+    let page = [
+      { id: "msg_1", type: "user", text: "hi", time: { created: 1 } },
+      {
+        id: "msg_2",
+        type: "assistant",
+        model: MODEL,
+        content: [],
+        cost: 0,
+        tokens: { input: 9_000, output: 10, reasoning: 0, cache: { read: 0, write: 0 } },
+        time: { created: 2, completed: 3 },
+      },
+    ] as SessionMessage[]
+    const client = {
+      v2: {
+        session: {
+          async messages({ sessionID }: { sessionID: string }) {
+            reads.push(sessionID)
+            return { data: { data: page } }
+          },
+        },
+      },
+    } as unknown as NovaclawClient
+    const store = createNativeMessageStore(client)
+    await store.load("s")
+    reads.length = 0
+    page = [
+      ...page,
+      {
+        id: "msg_c",
+        type: "compaction",
+        reason: "auto",
+        summary: "older work",
+        recent: "",
+        metadata: { "compaction.after.tokens": 4_000, "compaction.window": 262_144 },
+        time: { created: 4, completed: 5 },
+      },
+    ] as SessionMessage[]
+
+    store.apply(
+      ev("session.next.compaction.started", { timestamp: 4, sessionID: "s", messageID: "msg_c", reason: "auto" }),
+    )
+    store.apply(
+      ev("session.next.compaction.ended", {
+        timestamp: 5,
+        sessionID: "s",
+        messageID: "msg_c",
+        reason: "auto",
+        text: "older work",
+        recent: "",
+        prefixSeq: 1,
+        prefixHash: "hash",
+      }),
+    )
+    await Bun.sleep(0)
+
+    expect(reads, "the fold's own size only exists in the persisted message, so the store must read it back")
+      .toEqual(["s"])
+    expect(
+      store.messages("s")!.find((message) => message.id === "msg_c"),
+      "and the row the ring reads now knows how small the rewritten context is",
+    ).toMatchObject({ type: "compaction", metadata: { "compaction.after.tokens": 4_000 } })
+  })
+
+  test("🔴 a page that arrives newest-first lands in transcript order, so the ring reads the newest receipt", async () => {
+    const newest = {
+      id: "msg_3",
+      type: "assistant",
+      model: MODEL,
+      content: [],
+      cost: 0,
+      tokens: { input: 30_000, output: 10, reasoning: 0, cache: { read: 0, write: 0 } },
+      context: { window: 100_000, estimatedTokens: 30_000, findings: [] },
+      time: { created: 3, completed: 4 },
+    }
+    const older = {
+      id: "msg_2",
+      type: "assistant",
+      model: MODEL,
+      content: [],
+      cost: 0,
+      tokens: { input: 90_000, output: 10, reasoning: 0, cache: { read: 0, write: 0 } },
+      context: { window: 100_000, estimatedTokens: 90_000, findings: [] },
+      time: { created: 2, completed: 3 },
+    }
+    const page = [newest, older, { id: "msg_1", type: "user", text: "go", time: { created: 1 } }] as SessionMessage[]
+    const store = createNativeMessageStore(clientReturning(page))
+    await store.load("s")
+
+    expect(store.messages("s")!.map((message) => message.id), "oldest first, whichever way the page came").toEqual([
+      "msg_1",
+      "msg_2",
+      "msg_3",
+    ])
+    expect(
+      getSessionContext(store.messages("s"), [], () => undefined)?.usage,
+      "the ring reports the newest receipt (30%), never the oldest in the page (90%)",
+    ).toBe(30)
   })
 
   test("load bootstraps from the native fetch, then live apply extends it", async () => {

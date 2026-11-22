@@ -30,7 +30,11 @@ describe("public event manifest", () => {
       // reading it" becomes true; before it the audit row reads `queued`, so the transcript no longer
       // reports the instance's own admission queue as a model wait. It carries session/message ids and
       // a timestamp, and adds no reach beyond the authenticated session event stream.
-    }).toEqual({ server: 94, all: 94, latest: 94, durable: 52 })
+      // 2026-10-22: -8 with the permission system: `session.next.mode.switched` and
+      // `session.next.permission.changed` (both durable) and the legacy `permission.*` ruleset events
+      // the package index re-exported (one durable). Access is now project + scratch folders, or full
+      // access, so nothing about it is a session event.
+    }).toEqual({ server: 87, all: 87, latest: 87, durable: 49 })
     expect(SessionRecordEvent.Definitions).toEqual([
       SessionRecordEvent.Created,
       SessionRecordEvent.Updated,
@@ -53,7 +57,7 @@ describe("public event manifest", () => {
     expect(EventManifest.Definitions).toContain(SessionRecordEvent.Error)
     expect(EventManifest.Latest.get("session.next.message.recorded")).toBe(SessionEvent.MessageRecorded)
     expect(EventManifest.Durable.get("session.next.message.recorded.1")).toBe(SessionEvent.MessageRecorded)
-    expect(EventManifest.Durable.get("session.next.permission.changed.1")).toBe(SessionEvent.PermissionChanged)
+    expect(EventManifest.Durable.has("session.next.permission.changed.1")).toBe(false)
     expect(EventManifest.Durable.has("session.next.step.ended.1")).toBe(false)
     expect(EventManifest.Durable.get("session.next.step.ended.2")).toBe(SessionEvent.Step.Ended)
   })

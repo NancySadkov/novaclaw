@@ -10,6 +10,7 @@ import { applySteerProvenance, STEER_PROVENANCE_PREFIX } from "@novaclaw/core/se
 import type { SessionMessage } from "@novaclaw/core/session/message"
 import type { SessionSchema } from "@novaclaw/core/session/schema"
 import { LLM, LLMEvent, Message, Model, SystemPart, type LLMRequest } from "@novaclaw/llm"
+import { CloseThinking } from "@novaclaw/core/session/runner/close-thinking"
 import * as OpenAIChat from "@novaclaw/llm/protocols/openai-compatible-chat"
 import { Effect, Stream } from "effect"
 
@@ -138,7 +139,7 @@ test("the compaction trigger logs what it measured BEFORE it declines", async ()
   expect(source).toContain('"compaction.estimate.mode":')
   expect(source).toContain('"compaction.anchor.delta": promptEstimate.deltaTokens')
   expect(source).toContain('"compaction.anchor.low-confidence": promptEstimate.confidence === "low"')
-  expect(source).toContain('"compaction.response.reserve": maxResponse')
+  expect(source).toContain('"compaction.response.reserve": capacity.responseReserveTokens')
   expect(source).toContain('"compaction.prefix-cache.retention": input.prefixCacheRetentionTokens ?? 0')
   expect(source).toContain('"compaction.threshold": threshold')
   expect(source).toContain('"compaction.fires": estimatedWithMargin > threshold')
@@ -170,7 +171,7 @@ test("the estimate-vs-provider ratio compares one exact provider request with it
 
   expect(dispatch).toContain("LLMEvent.is.stepFinish(event)")
   expect(dispatch).toContain("providerMetadata: event.providerMetadata")
-  const callback = "onProviderStep: ({ request: providerRequest, usage, providerMetadata, anchorable, phase })"
+  const callback = "onProviderStep: ({ request: providerRequest, usage, providerMetadata, anchorable })"
   expect(runner).toContain(callback)
   expect(runner).toContain("PromptEstimate.whole(providerRequest, routeProfile.imagePatchPixels)")
   expect(runner).toContain("anchoredResidualRatios: routeProfile.promptResidualRatios")
@@ -199,12 +200,9 @@ test("overflow recovery measures the exact packed requests and resends at most o
   const openingAt = runner.indexOf("const openingRequest = ProviderDispatch.openingRequest({")
   const estimateAt = runner.indexOf("const promptEstimate = PromptEstimate.resolve({", openingAt)
   const prepareAt = runner.indexOf("const prepareInput = {", estimateAt)
-  const prepareCallAt = runner.indexOf("const preparedDispatch = yield* prepareDispatch({", prepareAt)
-  const compactionAt = runner.indexOf(
-    "attemptCompaction(prepared, harness.compaction.compactIfNeeded, {",
-    prepareCallAt,
-  )
-  const packedAt = runner.indexOf("let request = preparedDispatch.request")
+  const prepareCallAt = runner.indexOf("const preparedDispatch = ProviderDispatch.prepare(prepareInput)", prepareAt)
+  const compactionAt = runner.indexOf("compacted = yield* attemptCompaction(", prepareCallAt)
+  const packedAt = runner.indexOf("let request = preparedDispatch.request", compactionAt)
   const measuredAt = runner.indexOf("const resolveOutbound = (candidate:", packedAt)
   const authorizeAt = runner.indexOf("OverflowRecoveryPolicy.authorizeRetry({", measuredAt)
   const providerAt = runner.indexOf("ProviderDispatch.generate({", authorizeAt)
@@ -221,11 +219,12 @@ test("overflow recovery measures the exact packed requests and resends at most o
   expect(runner.slice(openingAt, estimateAt)).toContain("request: baseRequest")
   expect(runner.slice(estimateAt, prepareAt)).toContain("request: openingRequest")
   expect(runner.slice(prepareAt, packedAt)).toContain("request: openingRequest")
-  expect(runner.slice(compactionAt, packedAt)).toContain("request: preparedDispatch.request")
+  expect(runner.slice(compactionAt, packedAt)).toContain("request: cachedRequest ?? preparedDispatch.request")
   expect(runner.slice(measuredAt, authorizeAt)).toContain("PromptEstimate.resolve({")
   expect(runner.slice(measuredAt, authorizeAt)).toContain(
-    "let outboundPromptTokens = resolveOutbound(request).estimatedTokens",
+    "const outbound = resolveOutbound(request)\n      const outboundPromptTokens = outbound.estimatedTokens",
   )
+  expect(runner.slice(measuredAt, authorizeAt)).toContain("const replyReserveTokens = PromptEstimate.replyReserve({")
   expect(runner.slice(providerAt)).toContain("preparedOpening: request")
   expect(runner.slice(authorizeAt, providerAt)).toContain("compressedPromptTokens: outboundPromptTokens")
   expect(runner.slice(authorizeAt, providerAt)).toContain("Stream.succeed(overflowRecovery!.failure)")
@@ -263,7 +262,7 @@ test("one resolved route profile reaches every compaction and packing consumer",
   }
 
   expectProfileNear(runner, "const promptEstimate = PromptEstimate.resolve({", 500, false)
-  expectProfileNear(runner, "attemptCompaction(prepared, harness.compaction.compactIfNeeded, {", 1_800)
+  expectProfileNear(runner, "compacted = yield* attemptCompaction(", 1_800)
   expectProfileNear(runner, "const prepareInput = {", 1_200)
 
   expect(strictDrain.match(/ProviderDispatch\.prepare\(\{/g)).toHaveLength(2)
@@ -338,11 +337,14 @@ const driveSummary = async (attempts: readonly SummaryAttempt[], prefix?: LLMReq
     ),
   )
   const ended = published.find((event) => event.type === SessionEvent.Compaction.Ended.type)?.data as
-    | { readonly text?: string; readonly recent?: string }
+    | { readonly text?: string; readonly recent?: string; readonly failure?: string }
     | undefined
   const endedMetadata = published.find((event) => event.type === SessionEvent.Compaction.Ended.type)?.metadata
   const userPrompt = (request: LLMRequest) =>
-    request.messages.flatMap((message) => message.content.map((part) => ("text" in part ? part.text : ""))).join("\n")
+    request.messages
+      .filter((message) => message.role === "user")
+      .flatMap((message) => message.content.map((part) => ("text" in part ? part.text : "")))
+      .join("\n")
   return { compacted, requests, ended, endedMetadata, published, userPrompt }
 }
 
@@ -361,10 +363,14 @@ describe("same-session compaction prompt", () => {
 
     expect(request.system).toEqual(prefix.system)
     expect(request.tools.map((tool) => tool.name)).toEqual(["read"])
-    expect(request.messages).toHaveLength(prefix.messages.length + 1)
+    expect(request.messages).toHaveLength(prefix.messages.length + 2)
     expect(text(request.messages[0]!)).toContain("first request")
-    expect(text(request.messages.at(-1)!)).toContain("Summarize above text")
-    expect(text(request.messages.at(-1)!)).toContain("Create a new anchored summary")
+    expect(text(request.messages.at(-2)!)).toContain("Summarize above text")
+    expect(text(request.messages.at(-2)!)).toContain("Create a new anchored summary")
+    expect(request.messages.at(-1)).toMatchObject({ role: "assistant" })
+    expect(text(request.messages.at(-1)!)).toBe(`<think>\n${CloseThinking.SPENT}\n</think>\n\n`)
+    expect(request.http?.body?.["chat_template_kwargs"]).toBeUndefined()
+    expect(request.http?.body).toMatchObject({ continue_final_message: true, add_generation_prompt: false })
   })
 
   test("a committing compaction ends with the operation and its output contract", async () => {
@@ -436,12 +442,13 @@ describe("bounded compaction summaries", () => {
     expect(run.ended?.recent).toContain("new answer")
   })
 
-  test("an answer nothing can be made of still folds, with the tail restored", async () => {
+  test("an answer nothing can be made of commits nothing: the tail stays and the summary is asked again later", async () => {
     const run = await driveSummary([{ text: "## Goal\n- done", reason: "stop", outputTokens: 8, fail: true }])
 
-    expect(run.compacted).toBe(true)
+    expect(run.compacted).toBe(false)
     expect(run.ended?.text).toBe("")
-    expect(run.ended?.recent).toContain("new answer")
+    expect(run.ended?.recent).toBe("")
+    expect(run.ended?.failure).toBe("provider-error")
     expect(run.published.map((event) => event.type)).toContain(SessionEvent.Compaction.Started.type)
     expect(run.published.map((event) => event.type)).toContain(SessionEvent.Compaction.Ended.type)
   })

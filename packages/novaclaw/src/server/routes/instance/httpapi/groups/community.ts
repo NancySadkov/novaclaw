@@ -90,7 +90,34 @@ export const CommunityPaths = {
   channelHistory: "/api/community/channel/:name/history",
   channelPost: "/api/community/channel/:name/post",
   channelSync: "/api/community/channel/:name/sync",
+  instances: "/api/community/instances",
+  instanceVerify: "/api/community/instances/:networkID/verify",
+  announcements: "/api/community/announcement",
 } as const
+
+export const CommunityInstance = Schema.Struct({
+  networkID: Schema.String,
+  petname: Schema.optional(Schema.String),
+  name: Schema.optional(Schema.String),
+  source: Schema.optional(Schema.String),
+  introducedBy: Schema.optional(Schema.String),
+  routes: Schema.Array(Schema.String),
+  lastSeenAt: Schema.optional(Schema.Finite),
+  verifiedAt: Schema.optional(Schema.Finite),
+  contact: Schema.Boolean,
+  blocked: Schema.Boolean,
+  trust: Schema.optional(Schema.Finite),
+})
+
+export const CommunityAnnouncementInfo = Schema.Struct({
+  id: Schema.String,
+  key: Schema.String,
+  at: Schema.Finite,
+  title: Schema.String,
+  body: Schema.String,
+  signature: Schema.String,
+  receivedAt: Schema.Finite,
+})
 
 export const CommunityApi = HttpApi.make("community").add(
   HttpApiGroup.make("community")
@@ -201,6 +228,7 @@ export const CommunityApi = HttpApi.make("community").add(
             peers: Schema.Finite,
             seedsAsked: Schema.Boolean,
             seedsFound: Schema.Finite,
+            announcements: Schema.optional(Schema.Finite),
             refused: Schema.optional(Schema.Array(Schema.String)),
           }),
           "How many peers were learned, how many are now known, and whether the seed door answered",
@@ -329,6 +357,9 @@ export const CommunityApi = HttpApi.make("community").add(
             announce: Schema.optional(Schema.String),
             announceConfirmed: Schema.optional(Schema.Boolean),
             announceReason: Schema.optional(Schema.String),
+            name: Schema.optional(Schema.String),
+            networkID: Schema.String,
+            welcomed: Schema.Boolean,
           }),
           "Whether this instance is on the network, and every reason it is not",
         ),
@@ -397,8 +428,13 @@ export const CommunityApi = HttpApi.make("community").add(
         params: ContactParams,
         payload: Schema.Struct({ body: Schema.String }),
         success: described(
-          Schema.Struct({ sent: Schema.Boolean, reason: Schema.optional(Schema.String) }),
-          "Whether a peer took it — your own copy is kept either way",
+          Schema.Struct({
+            sent: Schema.Boolean,
+            reason: Schema.optional(Schema.String),
+            detail: Schema.optional(Schema.String),
+            agent: Schema.optional(Schema.String),
+          }),
+          "Whether their instance confirmed it with a signed receipt, and if not, why — your own copy is kept either way",
         ),
       }).annotateMerge(
         OpenApi.annotations({
@@ -416,6 +452,7 @@ export const CommunityApi = HttpApi.make("community").add(
               id: Schema.String,
               peer: Schema.String,
               direction: Schema.String,
+              kind: Schema.String,
               body: Schema.String,
               at: Schema.Finite,
               receivedAt: Schema.Finite,
@@ -481,6 +518,49 @@ export const CommunityApi = HttpApi.make("community").add(
             "Gossip only reaches whoever is online, so this local log is what makes a channel readable by someone who was away. Ordered by receive time, never by the author's own claimed timestamp. `hidden` counts what the user's own filter rules removed — reported rather than silent, because a channel that looks empty because of a forgotten rule is indistinguishable from one nobody posts in. `held` is how many the room stores in total: `messages` is ONE PAGE of at most 200, and retention keeps far more, so a caller that treats the page as the whole log will under-report a busy room.",
         }),
       ),
+      HttpApiEndpoint.get("instanceList", CommunityPaths.instances, {
+        success: described(Schema.Array(CommunityInstance), "Every instance this one knows, with what it proved"),
+      }).annotateMerge(
+        OpenApi.annotations({
+          identifier: "community.instance.list",
+          summary: "Instances this one knows",
+          description:
+            "Contacts and peers merged into one list. verifiedAt is set ONLY when the instance answered a fresh random challenge signed with its key — being heard of through peer exchange or answering an unsigned request does not count. name is what the instance calls itself, signed by it; petname is what you call it.",
+        }),
+      ),
+      HttpApiEndpoint.post("instanceVerify", CommunityPaths.instanceVerify, {
+        params: ContactParams,
+        payload: Schema.Struct({}),
+        success: described(
+          Schema.Struct({
+            verified: Schema.Boolean,
+            route: Schema.optional(Schema.String),
+            name: Schema.optional(Schema.String),
+            reason: Schema.optional(Schema.String),
+          }),
+          "Whether the instance proved its key just now, and at which address",
+        ),
+      }).annotateMerge(
+        OpenApi.annotations({
+          identifier: "community.instance.verify",
+          summary: "Check an instance's identity now",
+          description:
+            "Sends a fresh random challenge to each known address and accepts only an answer signed by that instance's key. A failure says why: nothing answered, its Swarm is off, it is busy, or something answered that could not prove the key.",
+        }),
+      ),
+      HttpApiEndpoint.get("announcementList", CommunityPaths.announcements, {
+        success: described(
+          Schema.Array(CommunityAnnouncementInfo),
+          "Official NovaClaw announcements this instance holds, newest first",
+        ),
+      }).annotateMerge(
+        OpenApi.annotations({
+          identifier: "community.announcement.list",
+          summary: "Official NovaClaw announcements",
+          description:
+            "Only posts signed by a NovaClaw project key that ships inside this build are ever stored, so everything listed here verified. They arrive from peers, not from a server, so they keep coming when the website is down.",
+        }),
+      ),
       HttpApiEndpoint.post("channelSync", CommunityPaths.channelSync, {
         params: ChannelParams,
         payload: Schema.Struct({}),
@@ -519,7 +599,25 @@ export const CommunityPeerPaths = {
   dm: "/api/community/dm",
   offer: "/api/community/offer",
   identity: "/api/community/identity",
+  announcements: "/api/community/announcements",
 } as const
+
+const PeerAnnouncement = Schema.Struct({
+  key: Schema.String,
+  at: Schema.Finite,
+  title: Schema.String,
+  body: Schema.String,
+  signature: Schema.String,
+})
+
+const PeerDmAck = Schema.Struct({
+  received: Schema.Boolean,
+  refused: Schema.optional(Schema.String),
+  agent: Schema.optional(Schema.String),
+  by: Schema.optional(Schema.String),
+  at: Schema.optional(Schema.Finite),
+  signature: Schema.optional(Schema.String),
+})
 
 const PeerMessage = Schema.Struct({
   channel: Schema.String,
@@ -557,6 +655,7 @@ const PeerSuccession = Schema.Struct({
 const PeerDirectMessage = Schema.Struct({
   to: Schema.String,
   from: Schema.String,
+  kind: Schema.Literals(["operator", "agent"]),
   at: Schema.Finite,
   sealed: Schema.Struct({ epk: Schema.String, iv: Schema.String, ct: Schema.String }),
   signature: Schema.String,
@@ -572,13 +671,13 @@ export const CommunityPeerApi = HttpApi.make("communityPeer").add(
     .add(
       HttpApiEndpoint.post("communityDirectMessage", CommunityPeerPaths.dm, {
         payload: PeerDirectMessage,
-        success: described(PeerAck, "Always true — the verdict is deliberately not disclosed"),
+        success: described(PeerDmAck, "A signed receipt, or the reason the message could not be accepted"),
       }).annotateMerge(
         OpenApi.annotations({
           identifier: "community.peer.dm",
           summary: "Accept a direct message",
           description:
-            "A message sealed to this instance's published key. Whoever carries it — including a relaying instance — holds ciphertext only; the seal is to the recipient's key, not to the hop. Answered uniformly, so a sender learns nothing about whether it was kept, and nothing about who this instance blocks.",
+            "A message sealed to this instance's published key. Whoever carries it — including a relaying instance — holds ciphertext only; the seal is to the recipient's key, not to the hop. A fault the SENDER can fix (bad signature, unreadable seal, wrong recipient, too large) is refused by name so it is never reported as delivered. Being blocked is not disclosed: a blocked sender gets the same receipt as anyone else. For an agent message, agent says whether it reached this instance's Nova.",
         }),
       ),
       HttpApiEndpoint.post("communitySearch", CommunityPeerPaths.search, {
@@ -658,6 +757,7 @@ export const CommunityPeerApi = HttpApi.make("communityPeer").add(
         success: described(
           Schema.Struct({
             networkID: Schema.String,
+            name: Schema.optional(Schema.String),
             sealingKey: Schema.optional(Schema.String),
             sealingSignature: Schema.optional(Schema.String),
             proof: Schema.optional(Schema.String),
@@ -717,6 +817,33 @@ export const CommunityPeerApi = HttpApi.make("communityPeer").add(
           summary: "Accept a community message from a peer",
           description:
             "The open door of the P2P network: any instance may hand this one a signed, work-proven message. Unauthenticated by design — a node that required a token would be a private federation, not a community. The answer is always the same so that probing reveals neither our subscriptions nor our block list.",
+        }),
+      ),
+      HttpApiEndpoint.get("communityAnnouncements", CommunityPeerPaths.announcements, {
+        success: described(
+          Schema.Struct({ announcements: Schema.Array(PeerAnnouncement) }),
+          "Official announcements this instance holds, newest first",
+        ),
+      }).annotateMerge(
+        OpenApi.annotations({
+          identifier: "community.peer.announcements",
+          summary: "Official announcements this instance carries",
+          description:
+            "Every one is signed by a NovaClaw project key, so the asker verifies each itself and trusts this instance for nothing but carrying them.",
+        }),
+      ),
+      HttpApiEndpoint.post("communityAnnouncementInbound", CommunityPeerPaths.announcements, {
+        payload: PeerAnnouncement,
+        success: described(
+          Schema.Struct({ received: Schema.Boolean, refused: Schema.optional(Schema.String) }),
+          "Whether the post verified and was new",
+        ),
+      }).annotateMerge(
+        OpenApi.annotations({
+          identifier: "community.peer.announcements.inbound",
+          summary: "Hand this instance an official announcement",
+          description:
+            "Verified against the project keys this build ships before anything is stored. A forgery is refused by name. A new post is passed on to this instance's peers, which is how announcements spread without a server.",
         }),
       ),
       HttpApiEndpoint.post("communitySyncSummary", CommunityPeerPaths.syncSummary, {

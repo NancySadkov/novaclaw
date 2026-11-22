@@ -9,7 +9,6 @@ import { makeLocationNode } from "../effect/app-node"
 import { Location } from "../location"
 import { AgentConfigStore } from "../agent-config-store"
 import { ConfigAgent } from "../config/agent"
-import { PermissionV2 } from "../permission"
 import { AppProcess } from "../process"
 import type { Commands } from "../session/runner/quality"
 import { QualityProvision } from "../session/runner/quality-provision"
@@ -83,7 +82,6 @@ export const metadata = { description, input: Input, output: Output } as const
 export const layer = Layer.effectDiscard(
   Effect.gen(function* () {
     const tools = yield* Tools.Service
-    const permission = yield* PermissionV2.Service
     const location = yield* Location.Service
     const appProcess = yield* AppProcess.Service
     const agents = yield* AgentConfigStore.Service
@@ -113,29 +111,8 @@ export const layer = Layer.effectDiscard(
                         "No quality-command candidates: the scan found no known manifests and no explicit commands were passed. Inspect the project and re-call with explicit commands.",
                     }),
                   )
-                const source = {
-                  type: "tool" as const,
-                  messageID: context.assistantMessageID,
-                  callID: context.toolCallID,
-                }
-                yield* permission.assert({
-                  action: "provision",
-                  resources: candidates.map(([key, command]) => `${key}: ${command}`),
-                  save: candidates.map(([key, command]) => `${key}: ${command}`),
-                  sessionID: context.sessionID,
-                  agent: context.agent,
-                  source,
-                })
                 for (const [, template] of candidates) {
                   const command = QualityProvision.verifiableCommand(template)
-                  yield* permission.assert({
-                    action: "bash",
-                    resources: [command],
-                    save: [command],
-                    sessionID: context.sessionID,
-                    agent: context.agent,
-                    source,
-                  })
                 }
                 const dropped: string[] = []
                 if (input.verify !== false) {
@@ -189,16 +166,7 @@ export const layer = Layer.effectDiscard(
                   written = true
                 }
                 return { commands: merged, dropped, evidence: proposal.evidence, written }
-              }).pipe(
-                Effect.mapError((error) => {
-                  if (error instanceof ToolFailure) return error
-                  const denial = PermissionV2.denialMessage(error)
-                  if (denial) return new ToolFailure({ message: denial })
-                  return new ToolFailure({
-                    message: `quality_provision failed: ${error instanceof Error ? error.message : String(error)}`,
-                  })
-                }),
-              ),
+              }),
           }),
         ),
       })
@@ -209,5 +177,5 @@ export const layer = Layer.effectDiscard(
 export const node = makeLocationNode({
   name: "tool/quality-provision",
   layer,
-  deps: [ToolRegistry.node, PermissionV2.node, Location.node, AppProcess.node, AgentConfigStore.node],
+  deps: [ToolRegistry.node, Location.node, AppProcess.node, AgentConfigStore.node],
 })

@@ -159,21 +159,21 @@ describe("ConfigStoreWrite.apply", () => {
       const changes: Array<{ readonly agentID: string; readonly paused: boolean }> = []
       yield* AgentLifecycle.register((change) => Effect.sync(() => void changes.push(change)))
       yield* ConfigStoreWrite.apply(
-        decodeInfo({ agents: { boss: { mode: "primary" }, sub: { superior: "boss" }, grand: { superior: "sub" } } }),
+        decodeInfo({ agents: { agt_00000000000000b1: { mode: "primary" }, agt_00000000000000b2: { superior: "agt_00000000000000b1" }, agt_00000000000000b3: { superior: "agt_00000000000000b2" } } }),
       )
       changes.length = 0
-      yield* ConfigStoreWrite.apply(decodeInfo({ agents: { boss: { disabled: true } } }))
+      yield* ConfigStoreWrite.apply(decodeInfo({ agents: { agt_00000000000000b1: { disabled: true } } }))
       expect(changes.map((change) => `${change.agentID}:${change.paused}`).sort()).toEqual([
-        "boss:true",
-        "grand:true",
-        "sub:true",
+        "agt_00000000000000b1:true",
+        "agt_00000000000000b2:true",
+        "agt_00000000000000b3:true",
       ])
       changes.length = 0
-      yield* ConfigStoreWrite.apply(decodeInfo({ agents: { boss: { disabled: false } } }))
+      yield* ConfigStoreWrite.apply(decodeInfo({ agents: { agt_00000000000000b1: { disabled: false } } }))
       expect(changes.map((change) => `${change.agentID}:${change.paused}`).sort()).toEqual([
-        "boss:false",
-        "grand:false",
-        "sub:false",
+        "agt_00000000000000b1:false",
+        "agt_00000000000000b2:false",
+        "agt_00000000000000b3:false",
       ])
     }),
   )
@@ -183,24 +183,24 @@ describe("ConfigStoreWrite.apply", () => {
       const changes: Array<{ readonly agentID: string; readonly paused: boolean }> = []
       yield* AgentLifecycle.register((change) => Effect.sync(() => void changes.push(change)))
       yield* ConfigStoreWrite.apply(
-        decodeInfo({ agents: { lead: { mode: "primary" }, kept: { superior: "lead" }, idle: { superior: "lead" } } }),
+        decodeInfo({ agents: { agt_00000000000000c1: { mode: "primary" }, agt_00000000000000c2: { superior: "agt_00000000000000c1" }, agt_00000000000000c3: { superior: "agt_00000000000000c1" } } }),
       )
-      yield* ConfigStoreWrite.apply(decodeInfo({ agents: { lead: { disabled: true } } }))
+      yield* ConfigStoreWrite.apply(decodeInfo({ agents: { agt_00000000000000c1: { disabled: true } } }))
       changes.length = 0
-      yield* ConfigStoreWrite.apply(decodeInfo({ agents: { kept: { disabled: false } } }))
-      expect(changes.map((change) => `${change.agentID}:${change.paused}`)).toEqual(["kept:false"])
+      yield* ConfigStoreWrite.apply(decodeInfo({ agents: { agt_00000000000000c2: { disabled: false } } }))
+      expect(changes.map((change) => `${change.agentID}:${change.paused}`)).toEqual(["agt_00000000000000c2:false"])
       const resumed = AgentV2.effectivePausedFromStored(yield* agents.agents())
-      expect([resumed.has("lead"), resumed.has("kept"), resumed.has("idle")]).toEqual([true, false, true])
+      expect([resumed.has("agt_00000000000000c1"), resumed.has("agt_00000000000000c2"), resumed.has("agt_00000000000000c3")]).toEqual([true, false, true])
 
-      yield* ConfigStoreWrite.apply(decodeInfo({ agents: { lead: { disabled: false } } }))
+      yield* ConfigStoreWrite.apply(decodeInfo({ agents: { agt_00000000000000c1: { disabled: false } } }))
       changes.length = 0
-      yield* ConfigStoreWrite.apply(decodeInfo({ agents: { lead: { disabled: true } } }))
+      yield* ConfigStoreWrite.apply(decodeInfo({ agents: { agt_00000000000000c1: { disabled: true } } }))
       expect(changes.map((change) => `${change.agentID}:${change.paused}`).sort()).toEqual([
-        "idle:true",
-        "kept:true",
-        "lead:true",
+        "agt_00000000000000c1:true",
+        "agt_00000000000000c2:true",
+        "agt_00000000000000c3:true",
       ])
-      expect(AgentConfigStore.fold((yield* agents.agents()).kept ?? [])?.disabled).toBeUndefined()
+      expect(AgentConfigStore.fold((yield* agents.agents()).agt_00000000000000c2 ?? [])?.disabled).toBeUndefined()
     }),
   )
   it.effect("routes log settings and updates the already-running hot-path projection", () =>
@@ -460,44 +460,25 @@ describe("ConfigStoreWrite export→import round-trip (step 8)", () => {
 
 describe("ConfigStoreWrite.overlay", () => {
   it.effect(
-    "presents home-owned grants as portable paths while retaining absolute runtime grants and project paths",
+    "presents home-owned paths as portable while keeping absolute runtime paths and the project folder",
     () =>
       Effect.gen(function* () {
         const agents = yield* AgentConfigStore.Service
-        const resources = [
-          path.join(Global.Path.data, "tool-output", "*"),
-          path.join(Global.Path.tmp, "*"),
-          path.join(Scratch.forAgent("geryon"), "*"),
-        ]
+        const face = path.join(Scratch.forAgent("geryon"), "face.png")
         const project = path.resolve("C:/Work/project")
         yield* agents.setLayers("geryon", [
-          Schema.decodeUnknownSync(ConfigAgent.Info)({
-            directory: project,
-            permissions: resources.flatMap((resource) => [
-              { action: "external_directory_read", resource, effect: "allow" },
-              { action: "external_directory_write", resource, effect: "allow" },
-            ]),
-          }),
+          Schema.decodeUnknownSync(ConfigAgent.Info)({ directory: project, avatar: face }),
         ])
 
         const runtime = (yield* ConfigStoreWrite.overlay({})) as {
-          agents: Record<string, { directory: string; permissions: { resource: string }[] }>
+          agents: Record<string, { directory: string; avatar: string }>
         }
         const settings = (yield* ConfigStoreWrite.overlay({}, "settings")) as typeof runtime
         const portable = (yield* ConfigStoreWrite.overlay({}, "portable")) as typeof runtime
-        expect(runtime.agents.geryon.permissions.map((rule) => rule.resource)).toEqual(
-          resources.flatMap((resource) => [resource, resource]),
-        )
+        expect(runtime.agents.geryon.avatar).toBe(face)
         for (const view of [settings, portable]) {
           expect(view.agents.geryon.directory).toBe(project)
-          expect(view.agents.geryon.permissions.map((rule) => rule.resource)).toEqual([
-            "novaclaw-home:/data/tool-output/*",
-            "novaclaw-home:/data/tool-output/*",
-            "novaclaw-home:/data/tmp/*",
-            "novaclaw-home:/data/tmp/*",
-            "novaclaw-home:/data/scratch/geryon/*",
-            "novaclaw-home:/data/scratch/geryon/*",
-          ])
+          expect(view.agents.geryon.avatar).toBe("novaclaw-home:/data/scratch/geryon/face.png")
         }
       }),
   )
@@ -573,3 +554,42 @@ describe("mergeCredentials", () => {
   })
 })
 
+
+describe("ConfigStoreWrite.apply — an agent's name is its address, so it is unique", () => {
+  it.effect("refuses a name another agent already holds, in any case, and lets an agent keep its own", () =>
+    Effect.gen(function* () {
+      const agents = yield* AgentConfigStore.Service
+      yield* ConfigStoreWrite.apply(decodeInfo({ agents: { agt_00000000000000f1: { name: "Elara" } } }), { writer: "operator" })
+      const refused = yield* ConfigStoreWrite.apply(decodeInfo({ agents: { agt_00000000000000f2: { name: "  elara " } } }), {
+        writer: "operator",
+      }).pipe(Effect.exit)
+      expect(Exit.isFailure(refused)).toBe(true)
+      expect(String(Exit.isFailure(refused) ? refused.cause : "")).toContain('another agent is already called "elara"')
+      expect((yield* agents.agents())["agt_00000000000000f2"]).toBeUndefined()
+      const kept = yield* ConfigStoreWrite.apply(decodeInfo({ agents: { agt_00000000000000f1: { name: "Elara" } } }), {
+        writer: "operator",
+      }).pipe(Effect.exit)
+      expect(Exit.isSuccess(kept)).toBe(true)
+      const reused = yield* ConfigStoreWrite.apply(decodeInfo({ agents: { agt_00000000000000f2: { name: "Xenia" } } }), {
+        writer: "operator",
+      }).pipe(Effect.exit)
+      expect(Exit.isSuccess(reused)).toBe(true)
+    }),
+  )
+
+  it.effect("refuses to create an agent whose id is a name, and keeps ids for roles", () =>
+    Effect.gen(function* () {
+      const agents = yield* AgentConfigStore.Service
+      const refused = yield* ConfigStoreWrite.apply(decodeInfo({ agents: { theron: { name: "Theron" } } }), {
+        writer: "operator",
+      }).pipe(Effect.exit)
+      expect(Exit.isFailure(refused)).toBe(true)
+      expect(String(Exit.isFailure(refused) ? refused.cause : "")).toContain("a new agent's id must be nameless")
+      expect((yield* agents.agents())["theron"]).toBeUndefined()
+      const role = yield* ConfigStoreWrite.apply(decodeInfo({ agents: { build: { description: "b" } } }), {
+        writer: "operator",
+      }).pipe(Effect.exit)
+      expect(Exit.isSuccess(role)).toBe(true)
+    }),
+  )
+})

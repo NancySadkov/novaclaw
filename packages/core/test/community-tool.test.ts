@@ -2,8 +2,8 @@ import fs from "node:fs"
 import path from "node:path"
 import { describe, expect, test } from "bun:test"
 import { readFileSync } from "node:fs"
-import { PermissionV2 } from "@novaclaw/core/permission"
 import { CommunityTool } from "@novaclaw/core/tool/community"
+import { stripComments } from "./lib/source-scan"
 
 
 const message = (body: string, author = "nid_alice") => ({ author, receivedAt: 1_700_000_000_000, body })
@@ -73,51 +73,27 @@ describe("what the tool deliberately CANNOT do", () => {
 
     for (const forbidden of ["trust", "score", "rate", "reputation"]) expect(ops).not.toContain(forbidden)
     expect([...ops].sort()).toEqual([
+      "announcements",
       "archived",
       "ask",
       "channels",
       "contacts",
       "dealings",
       "history",
+      "message",
       "peers",
       "record",
       "say",
       "status",
     ])
   })
-})
 
-describe("what the tool may DO, not just read", () => {
-  test("🔴 speaking asserts a permission scoped to the ONE channel", () => {
-    const source = readFileSync(new URL("../src/tool/community.ts", import.meta.url), "utf8")
-
-    expect(source).toContain('action: "community_say"')
-    expect(source).toContain("resources: [room]")
-    expect(source).toContain("save: [room]")
-    expect(source).not.toContain('save: ["*"]')
-  })
-
-  test("🔴 the READ operations still assert nothing — and exactly TWO operations speak", () => {
-    const source = readFileSync(new URL("../src/tool/community.ts", import.meta.url), "utf8")
-    const asserts = source.split("permission.assert").length - 1
-    expect(asserts, "a third assert means a third speaking capability — argue it here first").toBe(2)
-    expect(source).toContain('action: "community_ask"')
-    expect(source).toContain("resources: [peer]")
-    expect(source).toContain("save: [peer]")
-    expect(source).not.toContain('save: ["*"]')
-  })
-
-  test("🔴 community_ask is NOT ambient-safe, and its refusal names ITSELF", () => {
-    const baseline = JSON.stringify(PermissionV2.AMBIENT_SAFE_BASELINE)
-    expect(baseline).not.toContain("community_ask")
-
-    const source = readFileSync(new URL("../src/tool/community.ts", import.meta.url), "utf8")
-    expect(source).toContain("permission to ask that peer")
-    expect(source).toContain("`community_ask` for a peer")
-  })
-
-  test("🔴 community_say is NOT ambient-safe, so it falls through to ask", () => {
-    const baseline = JSON.stringify(PermissionV2.AMBIENT_SAFE_BASELINE)
-    expect(baseline).not.toContain("community_say")
+  test("🔴 MESSAGE is Nova's alone: only Nova talks to other instances, as the chain of command requires", () => {
+    const toolSource = stripComments(fs.readFileSync(path.join(import.meta.dir, "..", "src", "tool", "community.ts"), "utf8"))
+    const branch = toolSource.slice(toolSource.indexOf('if (input.op === "message")'))
+    const body = branch.slice(0, branch.indexOf('if (input.op === "peers")'))
+    expect(body).toContain("context.agent !== AgentV2.NOVA_ID")
+    expect(body.indexOf("context.agent !== AgentV2.NOVA_ID")).toBeLessThan(body.indexOf("sync.sendDirect"))
+    expect(body, "and it is marked as agent traffic, so the receiver frames it").toContain('{ kind: "agent" }')
   })
 })

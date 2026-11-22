@@ -45,7 +45,6 @@ describe("SessionRunnerLLM — the one system prompt", () => {
             editor.update(agentID, (agent) => {
               agent.system = "Initial job brief."
               agent.mode = "primary"
-              agent.shortChat = false
             }),
           )
           yield* db
@@ -111,7 +110,6 @@ describe("SessionRunnerLLM — the one system prompt", () => {
             agent.title = "Reviewer"
             agent.system = "Review standing job brief."
             agent.mode = "primary"
-            agent.shortChat = false
           }),
         )
         yield* db
@@ -160,6 +158,126 @@ describe("SessionRunnerLLM — the one system prompt", () => {
     expect(third, "an unchanged turn re-rendered the prompt instead of reusing the bytes").toBe(second)
   })
 
+  test("a personality opens the system message, a changed one arrives as a delta, and compaction keeps it first", async () => {
+    const harness = makeRunnerHarness({
+      turns: [completeTurn("first", "First"), completeTurn("second", "Second"), completeTurn("third", "Third")],
+    })
+
+    await drive(
+      harness,
+      Effect.gen(function* () {
+        const { db } = yield* Database.Service
+        const agents = yield* AgentV2.Service
+        yield* agents.transform((editor) =>
+          editor.update(AgentV2.ID.make("muse"), (agent) => {
+            agent.name = "Muse"
+            agent.personality = "Calm, curious, and quietly ironic."
+            agent.system = "Keep the archive in order."
+            agent.mode = "primary"
+          }),
+        )
+        yield* db
+          .update(SessionTable)
+          .set({ agent: "muse" })
+          .where(eq(SessionTable.id, HARNESS_SESSION))
+          .run()
+          .pipe(Effect.orDie)
+        const session = yield* SessionV2.Service
+        yield* session.prompt({ sessionID: HARNESS_SESSION, prompt: Prompt.make({ text: "First" }), resume: false })
+        yield* resumeUntil("First")
+        yield* agents.transform((editor) =>
+          editor.update(AgentV2.ID.make("muse"), (agent) => {
+            agent.personality = "Warm, patient, and exact."
+          }),
+        )
+        yield* session.prompt({ sessionID: HARNESS_SESSION, prompt: Prompt.make({ text: "Second" }), resume: false })
+        yield* resumeUntil("Second")
+        const events = yield* EventV2.Service
+        yield* events.publish(SessionEvent.Compaction.Ended, {
+          sessionID: HARNESS_SESSION,
+          messageID: SessionMessage.ID.create(),
+          timestamp: yield* DateTime.now,
+          reason: "auto",
+          text: "The first two exchanges are summarized.",
+          recent: "",
+          ...(yield* harness.currentPrefix),
+        })
+        yield* session.prompt({ sessionID: HARNESS_SESSION, prompt: Prompt.make({ text: "Third" }), resume: false })
+        yield* resumeUntil("Third")
+      }),
+      "claim — the personality is the first thing the model reads, before and after compaction",
+    )
+
+    const systems = harness.requests.map((request) => (request.system ?? []).map((part) => part.text))
+    expect(systems[0]).toHaveLength(1)
+    expect(systems[0]![0]!.startsWith("Calm, curious, and quietly ironic.\n\nYour tool list is PARTIAL.")).toBeTrue()
+    expect(systems[0]![0], "the default personality survived a custom one").not.toContain(
+      "You're officer agent of a NovaClaw",
+    )
+    expect(systems[0]![0]).toContain("Job Instructions: Keep the archive in order.")
+    expect(systems[1]![0], "a changed personality rewrote the epoch's prefix").toBe(systems[0]![0])
+    expect(conversationOf(harness.requests[1]!)).toContain("+ Warm, patient, and exact.")
+    expect(systems[2]).toHaveLength(1)
+    expect(
+      systems[2]![0]!.startsWith("Warm, patient, and exact.\n\nYour tool list is PARTIAL."),
+      "compaction did not rebuild the prefix with the current personality first",
+    ).toBeTrue()
+    expect(systems[2]![0]).not.toContain("Calm, curious, and quietly ironic.")
+    expect(systems[2]![0]).toContain("Job Instructions: Keep the archive in order.")
+    expect(conversationOf(harness.requests[2]!)).not.toContain("+ Warm, patient, and exact.")
+  })
+
+  test("a renamed officer keeps its chat and prefix; its new name and scratch folder arrive as a delta", async () => {
+    const agentID = AgentV2.ID.make("rook")
+    const before = await Scratch.ensureForAgent(String(agentID))
+    await fs.writeFile(path.join(before, "draft.md"), "kept\n")
+    const harness = makeRunnerHarness({
+      directory: AbsolutePath.make(before),
+      turns: [completeTurn("first", "First"), completeTurn("second", "Second")],
+    })
+    let after = before
+    await drive(
+      harness,
+      Effect.gen(function* () {
+        const { db } = yield* Database.Service
+        const agents = yield* AgentV2.Service
+        yield* agents.transform((editor) =>
+          editor.update(agentID, (agent) => {
+            agent.name = "Rook"
+            agent.mode = "primary"
+          }),
+        )
+        yield* db.update(SessionTable).set({ agent: String(agentID) }).where(eq(SessionTable.id, HARNESS_SESSION)).run().pipe(Effect.orDie)
+        const session = yield* SessionV2.Service
+        yield* session.prompt({ sessionID: HARNESS_SESSION, prompt: Prompt.make({ text: "First" }), resume: false })
+        yield* resumeUntil("First")
+        yield* agents.transform((editor) =>
+          editor.update(agentID, (agent) => {
+            agent.name = "Wren"
+          }),
+        )
+        const settled = Scratch.settle(String(agentID), "Wren")
+        expect(settled.kind).toBe("moved")
+        after = Scratch.forAgent(String(agentID))
+        yield* session.prompt({ sessionID: HARNESS_SESSION, prompt: Prompt.make({ text: "Second" }), resume: false })
+        yield* resumeUntil("Second")
+      }),
+      "claim — a rename is announced, not re-filed",
+    )
+    expect(path.basename(after)).toBe("wren")
+    expect(await fs.readFile(path.join(after, "draft.md"), "utf8")).toBe("kept\n")
+    const systems = harness.requests.map((request) => (request.system ?? []).map((part) => part.text).join("\n"))
+    expect(systems).toHaveLength(2)
+    expect(systems[0]).toContain("Your name is Rook")
+    expect(systems[1], "a rename rewrote the epoch's prefix").toBe(systems[0])
+    const delta = conversationOf(harness.requests[1]!)
+    const shown = (value: string) => value.replaceAll("\\", "/")
+    expect(delta).toContain("+ Your name is Wren")
+    expect(delta).toContain(`+ ${shown(after)} is your private intermediate files workspace`)
+    expect(delta).toContain(`+ Your project is ${shown(after)}`)
+    expect(delta).not.toContain("draft.md")
+  })
+
   test("a memo write waits for the rewrite: the shadow changes no prompt, the materialised area appears after compaction", async () => {
     const harness = makeRunnerHarness({
       turns: [completeTurn("first", "First"), completeTurn("second", "Second"), completeTurn("third", "Third")],
@@ -178,7 +296,6 @@ describe("SessionRunnerLLM — the one system prompt", () => {
             agent.title = "Reviewer"
             agent.system = "Memo standing job brief."
             agent.mode = "primary"
-            agent.shortChat = false
           }),
         )
         yield* db

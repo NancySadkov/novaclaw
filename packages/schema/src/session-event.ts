@@ -94,32 +94,6 @@ export const ResponderSwitched = Event.define({
 })
 export type ResponderSwitched = typeof ResponderSwitched.Type
 
-export const ModeSwitched = Event.define({
-  type: "session.next.mode.switched",
-  ...options,
-  schema: {
-    ...Base,
-    messageID: SessionMessage.ID,
-    permissionMode: Schema.Literals(["plan", "ask", "surgical", "bypass", "yolo"]),
-  },
-})
-export type ModeSwitched = typeof ModeSwitched.Type
-
-export const PermissionChanged = Event.define({
-  type: "session.next.permission.changed",
-  ...options,
-  schema: {
-    ...Base,
-    messageID: SessionMessage.ID,
-    op: Schema.Literals(["raise", "lower"]),
-    previous: SessionMessage.PermissionMode,
-    mode: SessionMessage.PermissionMode,
-    ceiling: SessionMessage.PermissionMode,
-    justification: Schema.NonEmptyString,
-  },
-})
-export type PermissionChanged = typeof PermissionChanged.Type
-
 export const StrictSwitched = Event.define({
   type: "session.next.strict.switched",
   ...options,
@@ -219,6 +193,29 @@ export const ExitAccepted = Event.define({
   },
 })
 export type ExitAccepted = typeof ExitAccepted.Type
+
+export const EmotionRead = Event.define({
+  type: "session.next.emotion.read",
+  ...options,
+  schema: {
+    ...Base,
+    messageID: SessionMessage.ID,
+    emotion: Schema.String,
+    sentences: Schema.Array(Schema.Struct({ text: Schema.String, emotion: Schema.String })).pipe(Schema.optional),
+  },
+})
+export type EmotionRead = typeof EmotionRead.Type
+
+export const Reacted = Event.define({
+  type: "session.next.reacted",
+  ...options,
+  schema: {
+    ...Base,
+    messageID: SessionMessage.ID,
+    reactions: Schema.Array(SessionMessage.Reaction),
+  },
+})
+export type Reacted = typeof Reacted.Type
 
 export const Prompted = Event.define({
   type: "session.next.prompted",
@@ -406,6 +403,7 @@ export namespace Text {
       ...Base,
       assistantMessageID: SessionMessage.ID,
       textID: Schema.String,
+      offset: NonNegativeInt.pipe(Schema.optional),
       delta: Schema.String,
     },
   })
@@ -456,6 +454,7 @@ export namespace Reasoning {
       ...Base,
       assistantMessageID: SessionMessage.ID,
       reasoningID: Schema.String,
+      offset: NonNegativeInt.pipe(Schema.optional),
       delta: Schema.String,
     },
   })
@@ -510,6 +509,7 @@ export namespace Tool {
       type: "session.next.tool.input.delta",
       schema: {
         ...ToolBase,
+        offset: NonNegativeInt.pipe(Schema.optional),
         delta: Schema.String,
       },
     })
@@ -676,11 +676,11 @@ export namespace RevertEvent {
 export const DurableDefinitions = Event.inventory(
   Completed,
   ExitAccepted,
+  EmotionRead,
+  Reacted,
   AgentSwitched,
   ModelSwitched,
   ResponderSwitched,
-  ModeSwitched,
-  PermissionChanged,
   StrictSwitched,
   FeatureSwitched,
   TypeSwitched,
@@ -727,11 +727,11 @@ export const DurableDefinitions = Event.inventory(
 export const Definitions = Event.inventory(
   Completed,
   ExitAccepted,
+  EmotionRead,
+  Reacted,
   AgentSwitched,
   ModelSwitched,
   ResponderSwitched,
-  ModeSwitched,
-  PermissionChanged,
   StrictSwitched,
   FeatureSwitched,
   TypeSwitched,

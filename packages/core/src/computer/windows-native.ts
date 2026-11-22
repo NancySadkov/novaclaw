@@ -34,11 +34,16 @@ const base = (helperPath: string, operation: string): string[] => [
   operation,
 ]
 
-export const bindArgv = (helperPath: string, executable: string): string[] => [
+const encoded = (text: string): string => Buffer.from(text, "utf8").toString("base64")
+
+export const bindArgv = (helperPath: string, executable: string, title?: string): string[] => [
   ...base(helperPath, "bind"),
   "-Executable",
   executable,
+  ...(title === undefined || title === "" ? [] : ["-Title", encoded(title)]),
 ]
+
+export const assistRestoreArgv = (helperPath: string): string[] => [...base(helperPath, "assist-restore")]
 
 export const inspectArgv = (helperPath: string, handle: string): string[] => [
   ...base(helperPath, "inspect"),
@@ -51,9 +56,11 @@ export interface Inspection {
   readonly processID: number
   readonly executable: string
   readonly title: string
+  readonly className: string
   readonly visible: boolean
   readonly minimized: boolean
   readonly foreground: boolean
+  readonly covered: boolean
   readonly x: number
   readonly y: number
   readonly width: number
@@ -70,6 +77,8 @@ export const parseInspection = (stdout: string): Inspection | undefined => {
       value.processID > 0 &&
       typeof value.executable === "string" &&
       typeof value.title === "string" &&
+      typeof value.className === "string" &&
+      typeof value.covered === "boolean" &&
       typeof value.visible === "boolean" &&
       typeof value.minimized === "boolean" &&
       typeof value.foreground === "boolean" &&
@@ -144,32 +153,52 @@ export const build = (
       return { ok: true, env: {}, argv: [command(...located.args)] }
     }
     case "click": {
+      if (action.target !== undefined)
+        return {
+          ok: true,
+          env: {},
+          argv: [command("-TargetBase64", Buffer.from(action.target, "utf8").toString("base64"))],
+        }
       const located = point(action.point)
       if (!located.ok) return { ok: false, reason: located.reason }
-      const argv: string[][] = []
-      if (action.point) argv.push([...base(helperPath, "move"), "-Handle", target.windowHandle, ...located.args])
-      argv.push(command("-Button", action.button))
-      return { ok: true, env: {}, argv }
+      return {
+        ok: true,
+        env: {},
+        argv: [
+          command(
+            ...located.args,
+            "-Button",
+            action.button,
+            ...(action.method === "accessibility" ? ["-Method", "accessibility"] : []),
+          ),
+        ],
+      }
     }
     case "double_click": {
       const located = point(action.point)
       if (!located.ok) return { ok: false, reason: located.reason }
-      const argv: string[][] = []
-      if (action.point) argv.push([...base(helperPath, "move"), "-Handle", target.windowHandle, ...located.args])
-      argv.push(command())
-      return { ok: true, env: {}, argv }
+      return { ok: true, env: {}, argv: [command(...located.args)] }
     }
     case "type":
     case "type_submit":
       return {
         ok: true,
         env: {},
-        argv: [command("-TextBase64", Buffer.from(action.text, "utf8").toString("base64"))],
+        argv: [command("-TextBase64", encoded(action.text))],
       }
     case "key":
       return { ok: true, env: {}, argv: [command("-Keys", action.keys)] }
     case "copy_text":
       return { ok: true, env: {}, argv: [command()] }
+    case "assist":
+    case "unassist":
+      return { ok: true, env: {}, argv: [command()] }
+    case "elements":
+      return {
+        ok: true,
+        env: {},
+        argv: [command(...(action.match === undefined || action.match === "" ? [] : ["-MatchBase64", encoded(action.match)]))],
+      }
     case "scroll":
       return {
         ok: true,
@@ -192,7 +221,10 @@ export const verifyIdentity = (
   if (inspection.executable.toLowerCase() !== target.executable.toLowerCase())
     return { ok: false, reason: `application changed to ${inspection.executable}` }
   if (!inspection.visible) return { ok: false, reason: "approved window is no longer visible" }
-  if (inspection.minimized) return { ok: false, reason: "approved window is minimized" }
-  if (!inspection.foreground) return { ok: false, reason: "approved window is not the foreground application" }
   return { ok: true }
 }
+
+export const COVERED_CAPTURE_WARNING =
+  " ⚠️ This window is completely covered by other windows. Browsers such as Firefox, Chrome and Edge stop " +
+  "repainting a covered window, so this image may be OUT OF DATE and may not show the result of your last action. " +
+  "Input still reaches the window. Use `read_text` and `elements` to see what it contains right now."

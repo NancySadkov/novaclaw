@@ -1,4 +1,6 @@
 import { describe, expect, test } from "bun:test"
+import { generateKeyPairSync } from "node:crypto"
+import { allowAll } from "./lib/access"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
@@ -10,11 +12,11 @@ import { CommunitySeal } from "@novaclaw/core/community/seal"
 import { CommunityContacts } from "@novaclaw/core/community/contacts"
 import { CommunityMessage } from "@novaclaw/core/community/message"
 import { CommunityAnswer } from "@novaclaw/core/community/answer"
+import { CommunityAnnouncement } from "@novaclaw/core/community/announcement"
 import { CommunityObservation } from "@novaclaw/core/community/observation"
 import { CommunityPost } from "@novaclaw/core/community/post"
 import { Tool } from "@novaclaw/core/tool/tool"
 import { Tools } from "@novaclaw/core/tool/tools"
-import { PermissionV2 } from "@novaclaw/core/permission"
 import { CommunityTool } from "@novaclaw/core/tool/community"
 import { CommunityPeers } from "@novaclaw/core/community/peers"
 import { CommunityReconcile } from "@novaclaw/core/community/reconcile"
@@ -32,7 +34,7 @@ import { InstanceIdentityStore } from "@novaclaw/core/instance-identity-store"
 
 const joinTheCommunity = () => CommunityConsent.applied({ consented: true }, { enabled: false })
 
-const instance = (label: string) => {
+const instance = (label: string, options: { readonly announcementKeys?: readonly string[] } = {}) => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), `novaclaw-community-${label}-`))
   const file = path.join(home, "instance.db")
   joinTheCommunity()
@@ -52,8 +54,14 @@ const instance = (label: string) => {
       CommunityPost.node,
       CommunityObservation.node,
       CommunityAnswer.node,
+      CommunityAnnouncement.node,
     ]),
-    [[Database.node, database]],
+    [
+      [Database.node, database],
+      ...(options.announcementKeys === undefined
+        ? []
+        : ([[CommunityAnnouncement.node, CommunityAnnouncement.layerWith({ keys: options.announcementKeys }).pipe(Layer.provide(database))]] as const)),
+    ],
   )
   return { home, graph }
 }
@@ -401,10 +409,6 @@ describe("two instances", () => {
             }),
         }),
       )
-      const allowAll = Layer.succeed(
-        PermissionV2.Service,
-        PermissionV2.Service.of({ assert: () => Effect.void } as never),
-      )
 
       const answer: string = await Effect.runPromise(
         Effect.gen(function* () {
@@ -637,6 +641,106 @@ describe("two instances", () => {
       cleanup(alice.home)
       cleanup(bob.home)
       cleanup(carol.home)
+    }
+  })
+
+  test("🔴 a peer that cannot dial out still gets the announcement and a rotation from whoever dials it", async () => {
+    const { publicKey, privateKey } = generateKeyPairSync("ed25519")
+    const projectKey = InstanceIdentityStore.networkID(
+      (publicKey.export({ type: "spki", format: "der" }) as Buffer).subarray(-32),
+    )
+    const notice = CommunityAnnouncement.sign(
+      { key: projectKey, at: Date.now(), title: "Release 0.2", body: "Out now." },
+      privateKey,
+    )
+    const alice = instance("alice-give")
+    const laptop = instance("laptop-give", { announcementKeys: [projectKey] })
+    const vps = instance("vps-give", { announcementKeys: [projectKey] })
+    let server: ReturnType<typeof Bun.serve> | undefined
+    try {
+      const rotation = await Effect.runPromise(
+        InstanceIdentityStore.Service.pipe(
+          Effect.flatMap((store) => store.rotate()),
+          Effect.map((rotated) => rotated.statement),
+          Effect.provide(alice.graph),
+        ),
+      )
+
+      const vpsKey = await Effect.runPromise(
+        InstanceIdentityStore.Service.pipe(
+          Effect.flatMap((store) => store.identity()),
+          Effect.map((self) => self.networkID),
+          Effect.provide(vps.graph),
+        ),
+      )
+      const onVps = <A>(effect: Effect.Effect<A, never, any>) =>
+        Effect.runPromise(effect.pipe(Effect.provide(vps.graph)) as Effect.Effect<A>)
+      server = Bun.serve({
+        port: 0,
+        fetch: async (request) => {
+          const url = new URL(request.url)
+          const body = request.method === "POST" ? await request.json() : undefined
+          if (url.pathname === CommunitySync.ANNOUNCEMENTS_PATH)
+            return Response.json(
+              await onVps(
+                Effect.gen(function* () {
+                  const store = yield* CommunityAnnouncement.Service
+                  if (body === undefined) return { announcements: yield* store.latest() }
+                  const result = yield* store.receive(body)
+                  return { received: "stored" in result || result.rejected === "duplicate" }
+                }),
+              ),
+            )
+          if (url.pathname === CommunitySync.SUCCESSION_PATH)
+            return Response.json(
+              await onVps(
+                Effect.gen(function* () {
+                  const store = yield* CommunitySuccession.Store
+                  if (body === undefined) return { statements: yield* store.known() }
+                  yield* store.remember(body as CommunitySuccession.Statement)
+                  return { received: true }
+                }),
+              ),
+            )
+          return new Response("not found", { status: 404 })
+        },
+      })
+
+      const exchanged = await Effect.runPromise(
+        Effect.gen(function* () {
+          const store = yield* CommunityAnnouncement.Service
+          const successions = yield* CommunitySuccession.Store
+          const contacts = yield* CommunityContacts.Service
+          const sync = yield* CommunitySync.Service
+          expect("stored" in (yield* store.receive(notice))).toBe(true)
+          expect(yield* successions.remember(rotation)).toBe(true)
+          yield* contacts
+            .add({ networkID: vpsKey, petname: "vps", routes: [`http://127.0.0.1:${server!.port}`] })
+            .pipe(Effect.orDie)
+          const announcements = yield* sync.exchangeAnnouncements()
+          const rotations = yield* sync.successions()
+          const again = yield* sync.exchangeAnnouncements()
+          return { announcements, rotations, again }
+        }).pipe(Effect.provide(laptop.graph)),
+      )
+      expect(exchanged.announcements).toEqual({ learned: 0, gave: 1 })
+      expect(exchanged.rotations.told).toBe(1)
+      expect(exchanged.again).toEqual({ learned: 0, gave: 0 })
+
+      const landed = await onVps(
+        Effect.gen(function* () {
+          const held = yield* (yield* CommunityAnnouncement.Service).latest()
+          const known = yield* (yield* CommunitySuccession.Store).known()
+          return { titles: held.map((entry) => entry.title), successors: known.map((entry) => entry.successor) }
+        }),
+      )
+      expect(landed.titles).toEqual(["Release 0.2"])
+      expect(landed.successors).toEqual([rotation.successor])
+    } finally {
+      server?.stop(true)
+      cleanup(alice.home)
+      cleanup(laptop.home)
+      cleanup(vps.home)
     }
   })
 

@@ -8,8 +8,7 @@ import { getLogger } from "./logging"
 import { getUserShell, loadShellEnv } from "./shell-env"
 import { killTreeSync } from "@novaclaw/core/util/kill-tree"
 import { StartupFaultServer } from "@novaclaw/core/startup-fault-server"
-import { getStore } from "./store"
-import { DEFAULT_SERVER_URL_KEY } from "./store-keys"
+import { StartupProgress } from "@novaclaw/core/startup-progress"
 import {
   initialSuperviseState,
   livenessDecision,
@@ -45,6 +44,7 @@ const SIDECAR_STOP_TIMEOUT = 2_000
 const SIDECAR_LIVENESS_INTERVAL = 2_000
 const SIDECAR_HEALTH_INTERVAL = 100
 const SIDECAR_HEALTH_TIMEOUT = 60_000
+const SIDECAR_HEALTH_CEILING = 30 * 60_000
 
 type SpawnLocalServerOptions = {
   signal?: AbortSignal
@@ -55,20 +55,6 @@ type SpawnLocalServerOptions = {
 
 type SuperviseLocalServerOptions = SpawnLocalServerOptions & {
   onState?: (state: SuperviseStatus) => void
-}
-
-export function getDefaultServerUrl(): string | null {
-  const value = getStore().get(DEFAULT_SERVER_URL_KEY)
-  return typeof value === "string" ? value : null
-}
-
-export function setDefaultServerUrl(url: string | null) {
-  if (url) {
-    getStore().set(DEFAULT_SERVER_URL_KEY, url)
-    return
-  }
-
-  getStore().delete(DEFAULT_SERVER_URL_KEY)
 }
 
 export function preferAppEnv() {
@@ -122,8 +108,23 @@ export async function spawnLocalServer(
   })
   child.on("error", (error) => options.onStderr?.(`utility process error: ${serializeError(error).message}`))
 
-  child.stdout?.on("data", (chunk: Buffer) => options.onStdout?.(chunk.toString("utf8").trimEnd()))
-  child.stderr?.on("data", (chunk: Buffer) => options.onStderr?.(chunk.toString("utf8").trimEnd()))
+  let progressedAt: number | undefined
+  let onProgress: (() => void) | undefined
+  const noticeProgress = (message: string) => {
+    if (!StartupProgress.isBeat(message)) return
+    progressedAt = Date.now()
+    onProgress?.()
+  }
+  child.stdout?.on("data", (chunk: Buffer) => {
+    const message = chunk.toString("utf8").trimEnd()
+    noticeProgress(message)
+    options.onStdout?.(message)
+  })
+  child.stderr?.on("data", (chunk: Buffer) => {
+    const message = chunk.toString("utf8").trimEnd()
+    noticeProgress(message)
+    options.onStderr?.(message)
+  })
 
   await new Promise<void>((resolve, reject) => {
     let done = false
@@ -170,6 +171,7 @@ export async function spawnLocalServer(
     }
     const onAbort = () => fail(options.signal?.reason ?? new Error("Sidecar startup cancelled"))
     const cleanup = () => {
+      onProgress = undefined
       clearTimeout(timeout)
       child.off("message", onMessage)
       child.off("exit", onExit)
@@ -180,6 +182,7 @@ export async function spawnLocalServer(
     child.on("exit", onExit)
     options.signal?.addEventListener("abort", onAbort, { once: true })
     if (options.signal?.aborted) return onAbort()
+    onProgress = refreshTimeout
     refreshTimeout()
     child.postMessage({
       type: "start",
@@ -212,13 +215,16 @@ export async function spawnLocalServer(
 
     const ready = pollUntilHealthy({
       probe: async () => {
-        const ok = await checkHealth(url, password)
-        if (ok) healthy = true
-        return ok
+        const answer = await probeHealth(url, password)
+        if (answer === "starting") progressedAt = Date.now()
+        if (answer === "healthy") healthy = true
+        return answer === "healthy"
       },
       cancelled: () => exited || pollAbandoned,
       intervalMs: SIDECAR_HEALTH_INTERVAL,
       timeoutMs: SIDECAR_HEALTH_TIMEOUT,
+      ceilingMs: SIDECAR_HEALTH_CEILING,
+      progressedAt: () => progressedAt,
     }).then(() => undefined)
 
     await Promise.race([ready, gone])
@@ -323,7 +329,10 @@ export async function superviseLocalServer(
     const epoch = monitorEpoch
     const probe = async () => {
       if (stopping || current !== handle || epoch !== monitorEpoch) return
-      const decision = livenessDecision(livenessFailures, await checkHealth(`http://${hostname}:${port}`, password))
+      const decision = livenessDecision(
+        livenessFailures,
+        (await probeHealth(`http://${hostname}:${port}`, password)) !== "down",
+      )
       if (stopping || current !== handle || epoch !== monitorEpoch) return
       livenessFailures = decision.failures
       if (decision.action === "restart") {
@@ -489,12 +498,18 @@ export async function superviseLocalServer(
   }
 }
 
+export type HealthAnswer = "healthy" | "starting" | "down"
+
 export async function checkHealth(url: string, password?: string | null): Promise<boolean> {
+  return (await probeHealth(url, password)) === "healthy"
+}
+
+export async function probeHealth(url: string, password?: string | null): Promise<HealthAnswer> {
   let healthUrl: URL
   try {
     healthUrl = new URL("/global/health", url)
   } catch {
-    return false
+    return "down"
   }
 
   const headers = new Headers()
@@ -509,10 +524,11 @@ export async function checkHealth(url: string, password?: string | null): Promis
       headers,
       signal: AbortSignal.timeout(3000),
     })
-    if (res.status === 401 || res.status === 403) return true
-    return res.ok
+    if (res.headers.get(StartupProgress.HEADER) === "1") return "starting"
+    if (res.status === 401 || res.status === 403) return "healthy"
+    return res.ok ? "healthy" : "down"
   } catch {
-    return false
+    return "down"
   }
 }
 

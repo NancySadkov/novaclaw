@@ -34,8 +34,8 @@ Check in this order:
 
 ## It refuses to do something
 
-That is usually permissions, not a bug. The assistant will say which action was blocked.
-See the `permissions` topic.
+That is usually folder access, not a bug. The assistant will say which file or setting was
+outside its reach. See the `access` topic.
 
 ## It will not start at all
 

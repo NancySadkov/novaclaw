@@ -75,7 +75,7 @@ const run = async (summarizer: Summarizer, options: { breakLoop?: boolean; noFre
   )
   const ended = published.find((event) => event.type === SessionEvent.Compaction.Ended.type)!
   const prompt = requests[0]?.messages.flatMap((message) => message.content.map((part) => ("text" in part ? part.text : ""))).join("\n") ?? ""
-  return { compacted, ended: ended.data as { text: string; recent: string }, metadata: ended.metadata ?? {}, prompt }
+  return { compacted, ended: ended.data as { text: string; recent: string; failure?: string }, metadata: ended.metadata ?? {}, prompt }
 }
 
 test("🔴 a Compacting Break folds everything: the loop is not kept as a verbatim tail", async () => {
@@ -86,36 +86,30 @@ test("🔴 a Compacting Break folds everything: the loop is not kept as a verbat
   expect(broken.ended.recent).toBe("")
   expect(broken.ended.text).toContain("## Goal")
   expect(broken.prompt).toContain(SessionCompaction.BREAK_INSTRUCTION)
-  expect(broken.metadata).toMatchObject({ "compaction.break": true, "compaction.summary.failure": null })
+  expect(broken.metadata).toMatchObject({ "compaction.break": true, "compaction.summary.attempts": 1 })
 })
 
-test("🔴 a Compacting Break whose summarizer fails still clears the loop, and leaves a note instead of nothing", async () => {
+test("🔴 a Compacting Break whose summarizer fails commits nothing: the loop is kept and the fold says why", async () => {
   const broken = await run("fails", { breakLoop: true })
-  expect(broken.compacted).toBe(true)
+  expect(broken.compacted).toBe(false)
+  expect(broken.ended.text).toBe("")
   expect(broken.ended.recent).toBe("")
-  expect(broken.ended.text).toContain("folded to break a loop")
-  expect(broken.metadata).toMatchObject({ "compaction.break": true, "compaction.summary.failure": "provider-error" })
+  expect(broken.ended.failure).toBe("provider-error")
 })
 
-test("a normal fold whose summarizer fails says so, instead of passing as an empty summary", async () => {
+test("a normal fold whose summarizer fails commits nothing instead of passing an empty summary", async () => {
   const fold = await run("fails")
+  expect(fold.compacted).toBe(false)
   expect(fold.ended.text).toBe("")
-  expect(fold.ended.recent).not.toBe("")
-  expect(fold.metadata).toMatchObject({
-    "compaction.mode": "deterministic",
-    "compaction.break": false,
-    "compaction.summary.failure": "provider-error",
-  })
+  expect(fold.ended.recent).toBe("")
+  expect(fold.ended.failure).toBe("provider-error")
 })
 
-test("🔴 a compaction that finds no free slot within its bound folds deterministically and says why", async () => {
+test("🔴 a compaction that finds no free slot within its bound fails fast and says why", async () => {
   const startedAt = Date.now()
   const fold = await run("hangs", { noFreeSlot: true })
   expect(Date.now() - startedAt).toBeLessThan(2_000)
-  expect(fold.compacted).toBe(true)
-  expect(fold.ended.recent).not.toBe("")
-  expect(fold.metadata).toMatchObject({
-    "compaction.mode": "deterministic",
-    "compaction.summary.failure": "no-free-slot",
-  })
+  expect(fold.compacted).toBe(false)
+  expect(fold.ended.recent).toBe("")
+  expect(fold.ended.failure).toBe("no-free-slot")
 })

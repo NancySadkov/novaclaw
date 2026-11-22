@@ -73,13 +73,11 @@ export const key = (scope: Scope): string =>
     scope.protocolID,
   ])
 
-export const firstEventCeilingMs = (observed: readonly number[], configured: number): number => {
+export const prefillBoundMs = (observed: readonly number[], configured: number): number => {
   if (observed.length === 0) return configured
   const sorted = [...observed].sort((left, right) => left - right)
   const p90 = sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.9))]!
-  const floor = Math.round(p90 * 3)
-  const cap = Math.max(floor, Math.min(configured, Math.round(p90 * 6)))
-  return Math.max(15_000, cap)
+  return Math.max(configured, Math.round(p90 * 3))
 }
 
 export const slowFirstEventThresholdMs = (ceilingMs: number): number => Math.max(15_000, Math.round(ceilingMs / 3))

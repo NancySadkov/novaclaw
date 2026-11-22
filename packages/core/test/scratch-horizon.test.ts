@@ -64,6 +64,33 @@ const fixture = async <A>(run: (db: Db, folder: string) => Effect.Effect<A, unkn
 }
 
 describe("officer scratch horizon", () => {
+  test("an officer that opted out of cleanup is never listed or warned; the default cleans and creates ./saved", async () => {
+    await fixture((db, folder) =>
+      Effect.gen(function* () {
+        yield* Effect.promise(() => file(folder, "old.txt", born - 1))
+        const optedOut = yield* ScratchHorizon.sweep(db, { iris: [config({ scratchCleanup: false })] }, born + 3 * DAY_MS)
+        expect(optedOut).toBe(0)
+        expect(yield* Effect.promise(() => Bun.file(path.join(folder, ScratchTrash.LIST_NAME)).exists())).toBe(false)
+        expect(yield* ScratchHorizon.pendingNotice(db, "iris", sessionID)).toBeUndefined()
+
+        expect(yield* ScratchHorizon.sweep(db, { iris: [config()] }, born + 3 * DAY_MS)).toBe(1)
+        expect(yield* Effect.promise(() => fs.stat(path.join(folder, "saved")).then((info) => info.isDirectory()))).toBe(true)
+        const pending = yield* ScratchHorizon.pendingNotice(db, "iris", sessionID)
+        expect(pending, "a written list raised no cleanup warning").toBeDefined()
+        expect(yield* ScratchHorizon.pendingNotice(db, "iris", SessionSchema.ID.make("ses_other"))).toBeUndefined()
+      }),
+    )
+  })
+
+  test("an empty list raises no warning", async () => {
+    await fixture((db) =>
+      Effect.gen(function* () {
+        expect(yield* ScratchHorizon.sweep(db, { iris: [config()] }, born + 3 * DAY_MS)).toBe(1)
+        expect(yield* ScratchHorizon.pendingNotice(db, "iris", sessionID)).toBeUndefined()
+      }),
+    )
+  })
+
   test("three-day cycles list first, recheck used files, and only delete the preceding list", async () => {
     await fixture((db, folder) =>
       Effect.gen(function* () {
@@ -153,7 +180,6 @@ describe("officer scratch horizon", () => {
         const stale = yield* Effect.promise(() => file(folder, "work.txt", born - 1))
         for (const value of [
           { kind: "chat" },
-          { shortChat: true },
           { kind: "human" },
           { disabled: true },
           { mode: "subagent" },

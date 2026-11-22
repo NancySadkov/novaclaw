@@ -62,3 +62,73 @@ describe("the idle bound on a provider that says nothing", () => {
     expect(detail).toContain("firstFrame=none")
   })
 })
+const sseChunk = (data: string) => new TextEncoder().encode(`data: ${data}\n\n`)
+
+const delayed = (ms: number, data: string) =>
+  Stream.fromEffect(Effect.sleep(Duration.millis(ms)).pipe(Effect.as(sseChunk(data))))
+
+const framedWith = (input: {
+  readonly idleTimeoutMs: number
+  readonly bodyText?: string
+  readonly firstResponseMs?: number
+  readonly upstream: Stream.Stream<Uint8Array>
+  readonly executed?: (options: unknown) => void
+}) => {
+  const transport = httpJson<unknown, unknown>({ framing: Framing.sse, idleTimeoutMs: input.idleTimeoutMs })
+  const prepared = { request: {} as never, framing: Framing.sse, bodyText: input.bodyText ?? "" } as unknown as Parameters<
+    typeof transport.frames
+  >[0]
+  const request = {
+    model: { provider: "provider-x", route: { id: "route-y" } },
+    firstResponseMs: input.firstResponseMs,
+  } as unknown as Parameters<typeof transport.frames>[1]
+  const runtime = {
+    http: {
+      execute: (_request: unknown, options: unknown) => {
+        input.executed?.(options)
+        return Effect.succeed({ stream: input.upstream })
+      },
+    },
+  } as unknown as Parameters<typeof transport.frames>[2]
+  return transport.frames(prepared, request, runtime)
+}
+
+describe("the first frame of a long prompt waits for the prefill, later frames keep the idle bound", () => {
+  test("a first frame later than the idle bound but inside the request's first-response bound completes", async () => {
+    const exit = await Effect.runPromiseExit(
+      Stream.runCollect(
+        framedWith({ idleTimeoutMs: 50, firstResponseMs: 400, upstream: Stream.concat(delayed(150, "a"), delayed(10, "b")) }),
+      ),
+    )
+    expect(describeExit(exit)).toBe("completed")
+  })
+
+  test("a gap after the first frame still fails on the idle bound", async () => {
+    const exit = await Effect.runPromiseExit(
+      Stream.runCollect(
+        framedWith({ idleTimeoutMs: 50, firstResponseMs: 400, upstream: Stream.concat(delayed(10, "a"), delayed(200, "b")) }),
+      ),
+    )
+    expect(Exit.isFailure(exit)).toBe(true)
+    expect(JSON.stringify(Exit.isFailure(exit) ? Cause.squash(exit.cause) : "")).toContain("no frame for 50ms")
+  })
+
+  test("a large request body widens the first-frame bound by itself, and the executor is told the same bound", async () => {
+    let told: unknown
+    const bodyText = "x".repeat(300)
+    const exit = await Effect.runPromiseExit(
+      Stream.runCollect(
+        framedWith({
+          idleTimeoutMs: 50,
+          bodyText,
+          upstream: delayed(150, "a"),
+          executed: (options) => {
+            told = options
+          },
+        }),
+      ),
+    )
+    expect(describeExit(exit)).toBe("completed")
+    expect(told).toEqual({ firstResponseMs: 334 })
+  })
+})

@@ -10,6 +10,7 @@ const SYNCHRONOUS_FS =
 
 const KNOWN: ReadonlyArray<string> = [
   "session-worker/scratch-folder.ts",
+  "session-worker/stall-watch.ts",
   "runner/task-constraint.ts",
   "runner/strict.ts",
 ]

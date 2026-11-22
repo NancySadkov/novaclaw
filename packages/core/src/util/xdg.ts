@@ -38,7 +38,9 @@ export const baseDir = (
 export const isSuspect = (value: string): boolean =>
   value.trim() === "" || !path.isAbsolute(value) || value.split(/[\\/]/).includes("undefined")
 
-export const homeOverride = (argv: readonly string[], env: Env): string | undefined => {
+export const launchDirectory = process.cwd()
+
+const rawHomeOverride = (argv: readonly string[], env: Env): string | undefined => {
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]
     if (arg === undefined) continue
@@ -51,6 +53,25 @@ export const homeOverride = (argv: readonly string[], env: Env): string | undefi
     if (eq?.[1] !== undefined && eq[1].trim() !== "") return eq[1]
   }
   return firstNonEmpty(env.NOVACLAW_HOME)
+}
+
+export const homeOverride = (
+  argv: readonly string[],
+  env: Env,
+  baseDirectory: string = launchDirectory,
+): string | undefined => {
+  const raw = rawHomeOverride(argv, env)
+  return raw === undefined ? undefined : path.resolve(baseDirectory, raw)
+}
+
+export const pinHome = (
+  argv: readonly string[],
+  env: Record<string, string | undefined>,
+  baseDirectory: string = launchDirectory,
+): string | undefined => {
+  const home = homeOverride(argv, env, baseDirectory)
+  if (home !== undefined) env.NOVACLAW_HOME = home
+  return home
 }
 
 export interface Dirs {
@@ -69,13 +90,12 @@ export const baseDirs = (
 ): Dirs | undefined => {
   const explicit = homeOverride(argv, env)
   if (explicit !== undefined) {
-    const root = path.resolve(explicit)
     return {
-      data: path.join(root, "data"),
-      cache: path.join(root, "cache"),
-      config: path.join(root, "config"),
-      state: path.join(root, "state"),
-      explicitHome: root,
+      data: path.join(explicit, "data"),
+      cache: path.join(explicit, "cache"),
+      config: path.join(explicit, "config"),
+      state: path.join(explicit, "state"),
+      explicitHome: explicit,
     }
   }
   const home = resolveHome(env, osHomedir)

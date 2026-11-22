@@ -2,6 +2,7 @@ import { useLocation, useNavigate } from "@solidjs/router"
 import type { Accessor } from "solid-js"
 import { useCommand } from "@/context/command"
 import { useLanguage } from "@/context/language"
+import { officerSettingsHref } from "@/apps/officer-settings-href"
 
 export function useSettingsNavigation(defaultTab?: string) {
   const location = useLocation()
@@ -18,8 +19,7 @@ export function useOfficerMessengerSettings(agentID: Accessor<string>) {
   const location = useLocation()
   const navigate = useNavigate()
   return () => {
-    const query = new URLSearchParams({ tab: "messengers", returnTo: location.pathname + location.search })
-    navigate(`/officers/${encodeURIComponent(agentID())}/settings?${query}`)
+    navigate(officerSettingsHref({ agentID: agentID(), tab: "work", returnTo: location.pathname + location.search }))
   }
 }
 

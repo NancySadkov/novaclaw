@@ -2,8 +2,8 @@
 import { ToolDefinition } from "@novaclaw/llm"
 import { makeLocationNode } from "../../effect/app-node"
 import { LazyBuiltin } from "../lazy-builtin"
+import { Access } from "../../access"
 import { Global } from "../../global"
-import { PermissionV2 } from "../../permission"
 import { ToolRegistry } from ".././registry"
 
 export const node = makeLocationNode({
@@ -373,5 +373,5 @@ sideEffect: "external-unknown",
 load: () => import("../recipe"),
 
 }),
-deps: [ToolRegistry.node, PermissionV2.node, Global.node],
+deps: [ToolRegistry.node, Global.node, Access.node],
 })

@@ -1,3 +1,4 @@
+import { officerSettingsHref } from "@/apps/officer-settings-href"
 import { createSettledResource } from "@/utils/settled-resource"
 import { useNavigate } from "@solidjs/router"
 import { ContextMenu } from "@kobalte/core/context-menu"
@@ -322,7 +323,7 @@ ${copy.detail}`
   const teamAttention = (ids: readonly string[]) =>
     ids.filter((id) => unseenOfficerSessions(liveSessions(), id, unseen()).length > 0).length
 
-  const openConfig = (agentID: string) => navigate(`/officers/${encodeURIComponent(agentID)}/settings`)
+  const openConfig = (agentID: string) => navigate(officerSettingsHref({ agentID }))
 
   const persistOrder = async (officerIDs: string[]) => {
     if (savingOrder()) return
@@ -372,7 +373,7 @@ ${copy.detail}`
   }
 
   return (
-    <AppPage class="flex flex-col overflow-hidden">
+    <AppPage class="flex flex-col overflow-clip">
       {/* 🔴 **The header is GONE** (owner, 2026-08-27: a *"missing (and unneeded) icon, superfluous
           'Contacts' title and useless and verbose 'Your colleagues…' description"*). Every part of it
           restated something the reader already knew: they opened this app from a tile that names it,

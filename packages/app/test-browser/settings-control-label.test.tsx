@@ -1,3 +1,4 @@
+import { testPlatform } from "./lib/test-platform"
 import { afterEach, expect, test } from "bun:test"
 import { render } from "solid-js/web"
 import { SettingsProvider } from "@/context/settings"
@@ -19,7 +20,7 @@ test("row titles name their controls, while explicit labels and switch captions 
   document.body.append(host)
   dispose = render(
     () => (
-      <PlatformProvider value={{ platform: "web" } as never}>
+      <PlatformProvider value={testPlatform()}>
         <SettingsProvider>
           <SettingsRowV2 title="Retention" description="How long files stay">
             <SelectV2 options={["7 days", "30 days"]} current="30 days" />

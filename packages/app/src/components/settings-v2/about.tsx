@@ -3,7 +3,7 @@ import { InstallationVersion } from "@novaclaw/core/installation/version"
 import { useLanguage } from "@/context/language"
 import { usePlatform } from "@/context/platform"
 import { publicAssetUrl } from "@/utils/public-asset"
-import { startAboutScene, type AboutScene } from "./about-scene"
+import { CRAWL_PARAGRAPHS, startAboutScene, type AboutScene } from "./about-scene"
 
 type Credit = { name: string; version?: string; license: string }
 
@@ -31,23 +31,38 @@ export const SettingsAboutV2: Component = () => {
   const version = () => platform.version ?? InstallationVersion
   const [needsPlay, setNeedsPlay] = createSignal(false)
   const [audioUnavailable, setAudioUnavailable] = createSignal(false)
+  const [animated, setAnimated] = createSignal(true)
   let canvas!: HTMLCanvasElement
   let audio!: HTMLAudioElement
   let stage!: HTMLDivElement
-  let crawl!: HTMLDivElement
+  let finale!: HTMLDivElement
+  const creditElements: HTMLElement[] = []
   let scene: AboutScene | undefined
   let disposed = false
 
   const play = (gesture = false) => {
     if (gesture) void scene?.resumeAudio().catch(() => undefined)
+    if (scene && audio.paused) {
+      try {
+        audio.currentTime = scene.clock()
+      } catch {}
+    }
     void audio.play().then(
-      () => { if (!disposed) setNeedsPlay(false) },
-      () => { if (!disposed) setNeedsPlay(true) },
+      () => {
+        if (!disposed) setNeedsPlay(false)
+      },
+      () => {
+        if (!disposed) setNeedsPlay(true)
+      },
     )
   }
 
+  const onAudioError = () => setAudioUnavailable(true)
+
   onMount(() => {
-    scene = startAboutScene(canvas, audio, stage, crawl)
+    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    scene = startAboutScene({ canvas, audio, stage, credits: creditElements, finale })
+    setAnimated(scene !== undefined && !reducedMotion)
     audio.addEventListener("error", onAudioError)
     play(true)
     onCleanup(() => {
@@ -58,31 +73,80 @@ export const SettingsAboutV2: Component = () => {
       scene?.stop()
     })
   })
-  const onAudioError = () => setAudioUnavailable(true)
+
+  const roll = [
+    { name: language.t("settings.about.credits.title"), kicker: true },
+    ...CREDITS.map((credit) => ({ ...credit, kicker: false })),
+    { name: language.t("settings.about.more"), kicker: true, note: true },
+  ]
 
   return (
-    <div class="settings-v2-about" ref={stage}>
+    <div class="settings-v2-about" ref={stage} data-animated={animated() ? "true" : "false"}>
       <audio ref={audio} preload="auto" loop aria-hidden="true">
         <source src={publicAssetUrl("assets/audio/nova.ogg")} type="audio/ogg" />
         <source src={publicAssetUrl("assets/audio/nova.aac")} type="audio/aac" />
       </audio>
-      <div class="settings-v2-about-stage" onPointerDown={() => { if (needsPlay()) play(true) }} onKeyDown={(event) => { if (needsPlay() && (event.key === "Enter" || event.key === " ")) { event.preventDefault(); play(true) } }} tabIndex={needsPlay() ? 0 : -1}>
+      <div
+        class="settings-v2-about-stage"
+        onPointerDown={() => {
+          if (needsPlay()) play(true)
+        }}
+        onKeyDown={(event) => {
+          if (needsPlay() && (event.key === "Enter" || event.key === " ")) {
+            event.preventDefault()
+            play(true)
+          }
+        }}
+        tabIndex={needsPlay() ? 0 : -1}
+      >
         <canvas ref={canvas} class="settings-v2-about-canvas" aria-hidden="true" />
-        <img class="settings-v2-about-eye-art" src={publicAssetUrl("assets/about/eye.png")} alt="" aria-hidden="true" />
-        <div class="settings-v2-about-vignette" aria-hidden="true" />
-        <div class="settings-v2-about-crawl-window">
-          <div class="settings-v2-about-crawl" ref={crawl}>
-            <p class="settings-v2-about-verse">Before the first signal<br />there was a question.</p>
-            <p class="settings-v2-about-verse">Who keeps watch<br />when we look away?</p>
-            <p class="settings-v2-about-verse">One voice becomes a constellation.<br />Each mind, its own light.</p>
-            <p class="settings-v2-about-verse settings-v2-about-verse-final">NovaClaw<br /><small>The Unsleeping Eye</small><span>v{version()}</span><span>{language.t("settings.about.author")}</span></p>
-            <span class="settings-v2-about-credits-kicker">{language.t("settings.about.credits.title")}</span>
+        <div class="settings-v2-about-roll" aria-hidden="true">
+          <For each={roll}>
+            {(item, index) => (
+              <div
+                class="settings-v2-about-float"
+                classList={{ "is-kicker": item.kicker, "is-note": "note" in item }}
+                ref={(element) => {
+                  creditElements[index()] = element
+                }}
+              >
+                <span class="settings-v2-about-float-name">{item.name}</span>
+                <Show when={!item.kicker && "license" in item}>
+                  <span class="settings-v2-about-float-meta">
+                    {"version" in item && item.version ? `${item.version} · ` : ""}
+                    {"license" in item ? item.license : ""}
+                  </span>
+                </Show>
+              </div>
+            )}
+          </For>
+          <div class="settings-v2-about-finale" ref={finale}>
+            <span class="settings-v2-about-finale-title">NovaClaw</span>
+            <span class="settings-v2-about-finale-sub">The Unsleeping Eye</span>
+            <span class="settings-v2-about-finale-meta">v{version()}</span>
+            <span class="settings-v2-about-finale-meta">{language.t("settings.about.author")}</span>
+          </div>
+        </div>
+        <div class="settings-v2-about-static">
+          <div class="settings-v2-about-static-inner">
+            <p class="settings-v2-about-static-kicker">Episode ∞</p>
+            <h2 class="settings-v2-about-static-title">The Unsleeping Eye</h2>
+            <For each={CRAWL_PARAGRAPHS}>{(paragraph) => <p class="settings-v2-about-static-verse">{paragraph}</p>}</For>
+            <p class="settings-v2-about-static-name">
+              NovaClaw
+              <span>v{version()}</span>
+              <span>{language.t("settings.about.author")}</span>
+            </p>
+            <span class="settings-v2-about-static-kicker">{language.t("settings.about.credits.title")}</span>
             <ul class="settings-v2-about-credits">
               <For each={CREDITS}>
                 {(credit) => (
                   <li class="settings-v2-about-credit">
                     <span>{credit.name}</span>
-                    <span class="settings-v2-about-credit-meta">{credit.version ? `${credit.version} · ` : ""}{credit.license}</span>
+                    <span class="settings-v2-about-credit-meta">
+                      {credit.version ? `${credit.version} · ` : ""}
+                      {credit.license}
+                    </span>
                   </li>
                 )}
               </For>
@@ -90,8 +154,19 @@ export const SettingsAboutV2: Component = () => {
             <p class="settings-v2-about-note">{language.t("settings.about.more")}</p>
           </div>
         </div>
-        <Show when={audioUnavailable()} fallback={<Show when={needsPlay()}><span class="settings-v2-about-audio-hint" role="status">Click or tap for sound</span></Show>}>
-          <span class="settings-v2-about-audio-hint" role="status">Soundtrack unavailable</span>
+        <Show
+          when={audioUnavailable()}
+          fallback={
+            <Show when={needsPlay() && animated()}>
+              <span class="settings-v2-about-audio-hint" role="status">
+                Click or tap for sound
+              </span>
+            </Show>
+          }
+        >
+          <span class="settings-v2-about-audio-hint" role="status">
+            Soundtrack unavailable
+          </span>
         </Show>
       </div>
     </div>

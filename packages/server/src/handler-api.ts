@@ -9,6 +9,7 @@ import { HealthGroup } from "@novaclaw/protocol/groups/health"
 import { IntegrationGroup } from "@novaclaw/protocol/groups/integration"
 import { LocationGroup } from "@novaclaw/protocol/groups/location"
 import { LogGroup } from "@novaclaw/protocol/groups/log"
+import { NovaGarbGroup } from "@novaclaw/protocol/groups/novagarb"
 import { MessageGroup } from "@novaclaw/protocol/groups/message"
 import { MessengerGroup } from "@novaclaw/protocol/groups/messenger"
 import { ModelGroup } from "@novaclaw/protocol/groups/model"
@@ -49,6 +50,7 @@ export const HealthApi = fragment(HealthGroup)
 export const IntegrationApi = fragment(IntegrationGroup.middleware(LocationMiddleware))
 export const LocationApi = fragment(LocationGroup.middleware(LocationMiddleware))
 export const LogApi = fragment(LogGroup)
+export const NovaGarbApi = fragment(NovaGarbGroup)
 export const MessageApi = fragment(
   MessageGroup.middleware(SessionLocationMiddleware).middleware(WorkspaceRoutingMiddleware),
 )

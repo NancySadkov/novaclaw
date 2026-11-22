@@ -7,6 +7,7 @@ export const CommunityDirectMessageTable = sqliteTable(
     id: text().primaryKey(),
     peer: text().notNull(),
     direction: text().notNull(),
+    kind: text().notNull().default("operator"),
     body: text().notNull(),
     claimed_at: integer().notNull(),
     received_at: integer().notNull(),

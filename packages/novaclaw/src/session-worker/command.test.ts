@@ -11,7 +11,7 @@ test("resolves the standalone worker beside the Node server bundle", () => {
   })
   expect(path.basename(command.workerPath)).toBe("session-worker-node.js")
   expect(command.command).toEqual(["C:/node/node.exe", command.workerPath])
-  expect(command.env).toBeUndefined()
+  expect(command.env).toEqual({ NOVACLAW_SKIP_MIGRATE: "1" })
 })
 
 test("runs the packaged desktop worker through Electron's Node mode", () => {
@@ -22,7 +22,7 @@ test("runs the packaged desktop worker through Electron's Node mode", () => {
   })
   expect(path.basename(command.workerPath)).toBe("novaclaw-session-worker.js")
   expect(command.command).toEqual(["C:/Nova/NovaClaw.exe", command.workerPath])
-  expect(command.env).toEqual({ ELECTRON_RUN_AS_NODE: "1" })
+  expect(command.env).toEqual({ ELECTRON_RUN_AS_NODE: "1", NOVACLAW_SKIP_MIGRATE: "1" })
 })
 
 test("runs the source-mode worker from its real parent-directory entrypoint", () => {
@@ -44,4 +44,19 @@ test("runs the standalone compiled worker through the same executable", () => {
   })
   expect(command.workerPath).toBe("__session-worker")
   expect(command.command).toEqual(["C:/Nova/novaclaw.exe", "__session-worker"])
+})
+
+test("🔴 a server told to use a Node worker runs it under that runtime in Node mode, whatever runtime the server is", () => {
+  SessionWorkerCommand.useNodeWorker({ runtime: "C:/Nova/NovaClaw.exe", entry: "C:/Nova/resources/app.asar/out/main/server-runtime/novaclaw-session-worker.js" })
+  try {
+    const command = SessionWorkerCommand.current()
+    expect(command.command).toEqual([
+      "C:/Nova/NovaClaw.exe",
+      "C:/Nova/resources/app.asar/out/main/server-runtime/novaclaw-session-worker.js",
+    ])
+    expect(command.env).toEqual({ ELECTRON_RUN_AS_NODE: "1", NOVACLAW_SKIP_MIGRATE: "1" })
+  } finally {
+    SessionWorkerCommand.useNodeWorker(undefined)
+  }
+  expect(SessionWorkerCommand.current().command[0]).toBe(process.execPath)
 })

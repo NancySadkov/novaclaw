@@ -1,3 +1,4 @@
+import { AgentV2 } from "@novaclaw/core/agent"
 import { isColleague } from "@/apps/contacts"
 import { createMemo, Show } from "solid-js"
 import { useLocation, useNavigate } from "@solidjs/router"
@@ -27,8 +28,7 @@ export function TeamChatButton(props: { sessionID: string }) {
     if (!info?.agent || info.parentID) return
     const match = roster().find((agent) => agent.id === info.agent)
     if (!match || !isColleague(match)) return
-    const kind = match.config?.["kind"]
-    if (kind === "chat" || kind === "human" || match.config?.["shortChat"] === true) return
+    if (AgentV2.kindOf(match.config) !== "agent") return
     return match
   })
 

@@ -196,7 +196,7 @@ export const AgentGroup = HttpApiGroup.make("server.agent")
           identifier: "v2.agent.remove",
           summary: "Remove agent",
           description:
-            "Delete a config-defined agent from the instance agent store, and clear `default_agent` when it pointed at that agent. Takes effect fully on the next serve boot. Nova and the instance owner cannot be removed and return 400.",
+            "Delete a config-defined agent from the instance agent store, and clear `default_agent` when it pointed at that agent. Takes effect fully on the next serve boot. Nova and the instance operator cannot be removed and return 400.",
         }),
       ),
   )

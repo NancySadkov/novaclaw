@@ -1,6 +1,6 @@
 export * as RejectedParameters from "./rejected-parameters"
 
-import { reasoningEffortFloorFrom } from "./provider-error"
+import { isReasoningEffortUnsupported } from "./provider-error"
 
 export const canonical = (name: string): string => name.toLowerCase().replace(/[^a-z0-9]/g, "")
 
@@ -40,7 +40,7 @@ const isFragment = (message: string, end: number): boolean => {
 }
 
 export const detect = (message: string): readonly string[] => {
-  if (reasoningEffortFloorFrom(message) !== undefined) return []
+  if (isReasoningEffortUnsupported(message)) return []
   const found = new Set<string>()
   for (const pattern of CANDIDATE_PATTERNS) {
     for (const match of message.matchAll(pattern)) {

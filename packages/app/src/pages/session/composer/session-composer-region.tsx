@@ -38,7 +38,7 @@ export function SessionComposerRegion(props: {
         <Show when={controller.dock()}>
           <div
             classList={{
-              "overflow-hidden": true,
+              "overflow-clip": true,
               "pointer-events-none": controller.dockProgress() < 0.98,
             }}
             style={{

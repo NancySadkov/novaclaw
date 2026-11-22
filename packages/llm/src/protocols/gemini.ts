@@ -278,7 +278,7 @@ const thinkingConfig = (request: LLMRequest) => {
 
 const fromRequest = Effect.fn("Gemini.fromRequest")(function* (request: LLMRequest) {
   const prompted = PromptedTools.isPrompted(request)
-  const toolsEnabled = !prompted && request.tools.length > 0 && request.toolChoice?.type !== "none"
+  const toolsEnabled = !prompted && request.tools.length > 0
   const generation = request.generation
   const toolSchemaCompatibility = request.model.compatibility?.toolSchema
   const generationConfig = {

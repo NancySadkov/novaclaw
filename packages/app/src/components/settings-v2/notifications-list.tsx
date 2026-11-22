@@ -10,8 +10,8 @@ const titleOf = (notification: Notification, language: ReturnType<typeof useLang
   if (notification.type === "toast")
     return notification.title || notification.description || language.t("settings.health.notifications.notice")
   if (notification.type === "error")
-    return language.t("settings.health.notifications.error", { session: notification.session ?? "NovaClaw" })
-  return language.t("settings.health.notifications.complete", { session: notification.session ?? "NovaClaw" })
+    return language.t("settings.health.notifications.error", { session: notification.label ?? "NovaClaw" })
+  return language.t("settings.health.notifications.complete", { session: notification.label ?? "NovaClaw" })
 }
 
 const descriptionOf = (notification: Notification) =>

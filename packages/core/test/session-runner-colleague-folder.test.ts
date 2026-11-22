@@ -5,6 +5,8 @@ import path from "node:path"
 import { eq } from "drizzle-orm"
 import { Effect } from "effect"
 import { AgentV2 } from "@novaclaw/core/agent"
+import { AgentConfigStore } from "@novaclaw/core/agent-config-store"
+import { ConfigAgent } from "@novaclaw/core/config/agent"
 import { AgentWorkspace } from "@novaclaw/core/agent/workspace"
 import { Database } from "@novaclaw/core/database/database"
 import { Scratch } from "@novaclaw/core/scratch"
@@ -42,7 +44,7 @@ fs.writeFileSync(path.join(UNASSIGNED_SCRATCH, "sketch.txt"), "notes\n")
 const shownPath = (value: string) => value.replaceAll("\\", "/")
 
 const folderOf = (agentID: string, directory: string | undefined) =>
-  AbsolutePath.make(AgentWorkspace.folderFor({ agentID, directory }))
+  AbsolutePath.make(AgentWorkspace.folderFor({ agentID, directory, kind: "agent" }))
 
 const groundingFor = async (input: {
   readonly agentID: string
@@ -62,6 +64,9 @@ const groundingFor = async (input: {
     Effect.gen(function* () {
       const { db } = yield* Database.Service
       const agents = yield* AgentV2.Service
+      yield* (yield* AgentConfigStore.Service).setLayers(input.agentID, [
+        new ConfigAgent.Info({ name: input.agentID, ...(input.directory === undefined ? {} : { directory: input.directory }) }),
+      ])
       yield* agents.transform((editor) =>
         editor.update(AgentV2.ID.make(input.agentID), (agent) => {
           agent.name = input.agentID

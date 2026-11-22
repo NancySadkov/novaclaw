@@ -1,8 +1,9 @@
 import { $ } from "bun"
+import path from "node:path"
 
 import { resolveChannel } from "./utils"
 
 await $`bun ./scripts/copy-icons.ts ${resolveChannel()}`
 
 await $`bun ../watchdog/build.ts`
-await $`cd ../novaclaw && cmd /d /c script/build-node.bat`
+await $`cmd /d /c ${path.join("script", "build-node.bat")}`.cwd("../novaclaw")

@@ -52,7 +52,8 @@ test("activity shortcuts sit after the context gauge", () => {
 
 test("Team Chat is officer-only and reads the live durable team projection", () => {
   expect(teamChat).toContain("if (!info?.agent || info.parentID) return")
-  expect(teamChat).toContain('kind === "chat" || kind === "human"')
+  expect(teamChat).toContain('AgentV2.kindOf(match.config) !== "agent"')
+  expect(teamChat, "Team Chat reads the retired chat flag instead of the officer's kind").not.toContain('["shortChat"]')
   expect(teamChat).toContain('data-action="team-chat"')
   expect(teamChatScreen).toContain("client.v2.agent.teamChat")
   expect(teamChatScreen).toContain("refetchInterval: 2_000")

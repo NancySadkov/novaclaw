@@ -7,7 +7,6 @@ import {
   sessionConfigChain,
   type EffectiveConfig,
   type SessionConfig,
-  type SessionConfigMerge,
   type SessionLike,
 } from "@novaclaw/core/session/config-resolve"
 import { Effect } from "effect"
@@ -15,7 +14,6 @@ import { Effect } from "effect"
 
 export interface FieldResolution<ID extends string = string> {
   readonly value?: unknown
-  readonly merge: SessionConfigMerge
   readonly origin?: ID
   readonly declaredBy: readonly ID[]
   readonly source?: DefaultSource
@@ -23,7 +21,7 @@ export interface FieldResolution<ID extends string = string> {
 
 export type DefaultSource =
   | { readonly kind: "instance" }
-  /** A colleague's own standing choice — its model, posture, Strict or permission mode. */
+  /** A colleague's own standing choice — its model, posture or Strict. */
   | { readonly kind: "agent"; readonly agentID: string }
 
 export interface DefaultsLayer {
@@ -90,7 +88,6 @@ export const resolvedConfigView = <ID extends string>(
           : { kind: "instance" }
     fields[key] = {
       ...(resolved[key] === undefined ? {} : { value: resolved[key] }),
-      merge: SESSION_CONFIG_FIELDS[key].merge,
       ...(originIndex === undefined ? {} : { origin: layerIDs[originIndex]! }),
       declaredBy,
       ...(source === undefined ? {} : { source }),

@@ -1,3 +1,4 @@
+import { testPlatform } from "./lib/test-platform"
 import { afterEach, expect, test } from "bun:test"
 import { Show, createSignal } from "solid-js"
 import { createStore, reconcile } from "solid-js/store"
@@ -146,7 +147,7 @@ function mount(failRemoval = false, inheritedLimits = false, secondModel?: { id:
   document.body.append(host)
   dispose = render(
     () => (
-      <PlatformProvider value={{ platform: "web" } as never}>
+      <PlatformProvider value={testPlatform()}>
         <SettingsProvider>
           <LanguageContext.Provider value={languageStub as never}>
             <ServerSyncContext.Provider value={sync as never}>
@@ -245,7 +246,7 @@ test("model class and prefix-cache lifetime survive save and reopening", async (
   await settle()
   await choose(document.querySelector<HTMLElement>('[data-action="settings-model-taxonomy"]')!, "smart")
   const switches = document.querySelectorAll('input[role="switch"]')
-  expect(switches).toHaveLength(2)
+  expect(switches).toHaveLength(3)
   click(switches[1]!)
   fill("Prefix lifetime (minutes)", "7")
   click(button("Save"))
@@ -429,4 +430,25 @@ test("🔴 API type round-trips onto the MODEL's api, and inherit removes the ov
   await settle()
   expect(saved().api).toMatchObject({ id: "test", package: "@ai-sdk/openai-compatible" })
   expect((saved().api as { package?: string }).package).not.toBe("@ai-sdk/openai")
+})
+
+test("Named speakers is off until switched on, saves with the model, and reopens as it was left", async () => {
+  const saved = mount()
+  click(button("Configure test"))
+  await settle()
+  const named = () => document.querySelector<HTMLElement>('[data-action="settings-model-named-speakers"]')!
+  const input = () => (named().matches("input") ? named() : named().querySelector("input")) as HTMLInputElement
+  expect(input().checked).toBe(false)
+  click(input())
+  click(button("Save"))
+  await settle()
+  expect((saved().request as { body?: Record<string, unknown> } | undefined)?.body?.["namedSpeakers"]).toBe(true)
+
+  click(button("Configure test"))
+  await settle()
+  expect(input().checked).toBe(true)
+  click(input())
+  click(button("Save"))
+  await settle()
+  expect((saved().request as { body?: Record<string, unknown> } | undefined)?.body?.["namedSpeakers"]).toBe(false)
 })

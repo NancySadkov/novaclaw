@@ -9,7 +9,7 @@ const LOCATION_SERVICES_SOURCE = path.join(ROOT, "packages/core/src/location-ser
 
 const ALREADY_IN_THE_GRAPH = new Set([
   "AgentV2", // the authoritative colleague roster, explicitly listed in `locationServices`
-  "PermissionV2", // the permission service every turn asserts through
+  "Access", // the folder-access check every path tool calls
   "Config", // the synthetic settings document, built per location for every session
 ])
 
@@ -67,7 +67,7 @@ describe("the interaction handler resolves only services the location graph alre
       "onInteractionRequest: (message) =>",
       "  runLocated(Effect.gen(function* () {",
       "    return yield* Bridge.handle({",
-      "      permission: yield* PermissionV2.Service,",
+      "      access: yield* Access.Service,",
       "      rogue: yield* SomethingNew.Service,",
       "    })",
       "  })),",
@@ -85,10 +85,10 @@ describe("the interaction handler resolves only services the location graph alre
       "  // ⚠️ NOT `yield* Ghost.Service` — build it from what the handler holds",
       "  runLocated(Effect.gen(function* () {",
       "    /* also not yield* BlockGhost.Service */",
-      "    return yield* Bridge.handle({ permission: yield* PermissionV2.Service })",
+      "    return yield* Bridge.handle({ access: yield* Access.Service })",
       "  })),",
       "onExecutionRequest: (message) =>",
     ].join("\n")
-    expect(resolvedServices(commented)).toEqual(["PermissionV2"])
+    expect(resolvedServices(commented)).toEqual(["Access"])
   })
 })

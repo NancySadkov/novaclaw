@@ -28,23 +28,6 @@ export interface ExternalDirectoryAuthorization {
   readonly save: string
 }
 
-export const externalDirectoryPermission = (input: ExternalDirectoryAuthorization, access: "read" | "write") => ({
-  action: access === "read" ? "external_directory_read" : "external_directory_write",
-  resources: [input.resource],
-  save: [input.save],
-  metadata: { targets: [input.resource] },
-})
-
-export const externalDirectoryPermissions = (
-  inputs: readonly ExternalDirectoryAuthorization[],
-  access: "read" | "write",
-) => ({
-  action: access === "read" ? "external_directory_read" : "external_directory_write",
-  resources: [...new Set(inputs.map((input) => input.resource))],
-  save: [...new Set(inputs.map((input) => input.save))],
-  metadata: { targets: [...new Set(inputs.map((input) => input.resource))] },
-})
-
 export interface Target {
   readonly canonical: string
   readonly resource: string

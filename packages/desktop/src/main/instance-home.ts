@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto"
 import { mkdirSync } from "node:fs"
 import { homedir } from "node:os"
-import { join, resolve } from "node:path"
+import { join } from "node:path"
 import { app } from "electron"
 import { Xdg } from "@novaclaw/core/util/xdg"
 import { CHANNEL } from "./constants"
@@ -19,9 +19,7 @@ export function prepareInstanceHome(role: "client" | "server" | "launcher" = "cl
   const testRoot = process.env.NOVACLAW_TEST_ONBOARDING === "1"
     ? join(homedir() || app.getPath("home"), ".local", "share", `novaclaw-onboarding-${randomUUID()}`)
     : undefined
-  const selectedHome = Xdg.homeOverride(process.argv, process.env)
-  const home = selectedHome ? resolve(selectedHome) : undefined
-  if (home) process.env.NOVACLAW_HOME = home
+  const home = Xdg.pinHome(process.argv, process.env)
   if (testRoot) {
     for (const directory of ["data", "config", "cache", "state", "desktop"])
       mkdirSync(join(testRoot, directory), { recursive: true })
@@ -59,3 +57,5 @@ export function prepareInstanceHome(role: "client" | "server" | "launcher" = "cl
     userDataPath: app.getPath("userData"),
   }
 }
+
+export type InstanceHome = ReturnType<typeof prepareInstanceHome>

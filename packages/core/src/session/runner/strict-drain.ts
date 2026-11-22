@@ -33,6 +33,7 @@ import { SessionMaintenance } from "./maintenance"
 import { SessionRunnerModel } from "./model"
 import { createLLMEventPublisher } from "./publish-llm-event"
 import { ProviderDispatch } from "./provider-dispatch"
+import { ReasoningBudget } from "./reasoning-budget"
 import { ProviderRetry } from "./provider-retry"
 import { SessionStrict } from "./strict"
 import { ModelRouteProfileStore } from "./model-route-profile-store"
@@ -183,7 +184,7 @@ export const make = (dependencies: Dependencies) => {
     }
     const slotFor = (attempt: number) => attemptSlot(dispatchSlot, attempt)
     const promptCacheKey = /^ses_[0-9a-f]{64}$/.test(session.id) ? session.id.slice(4) : session.id
-    const thinkingBudget = resolved.reasoningBudget ?? model.route.defaults.limits?.thinkingBudget ?? 0
+    const thinkingBudget = ReasoningBudget.resolve(resolved.reasoningBudget, model.route.defaults.limits?.thinkingBudget)
     const budgetEnforced = stanceOf("thinkingBudget", resolved.thinkingBudget)
     const completeOnce = (slot: SessionScheduler.AdmitInput, system: string, user: string, maxTokens: number) =>
       Effect.gen(function* () {
@@ -199,7 +200,7 @@ export const make = (dependencies: Dependencies) => {
         })
         const prepared = ProviderDispatch.prepare({
           request:
-            resolved.reasoningBudget === 0 ? ProviderDispatch.withoutReasoning(ordinaryRequest) : ordinaryRequest,
+            resolved.reasoningBudget === 0 ? ProviderDispatch.withoutHostedReasoning(ordinaryRequest) : ordinaryRequest,
           promptCacheKey,
           contextSize: model.route.defaults.limits?.context,
           prefixCacheRetentionTokens: routeProfile.prefixCacheRetentionTokens,
@@ -208,13 +209,6 @@ export const make = (dependencies: Dependencies) => {
             ? ContextBudget.resolve(harness.context, resolved.type)
             : undefined,
         })
-        if (prepared.packed.dropped > 0)
-          yield* Log.event("session.context.pack.evicted", {
-            "session.id": session.id,
-            "session.dropped": prepared.packed.dropped,
-            "session.kept.tokens": prepared.packed.estimatedTokens,
-            "session.context.size": prepared.packed.contextSize,
-          })
         const result = yield* ProviderDispatch.open({
           events,
           scheduler,

@@ -19,7 +19,11 @@ import { EFFECTIVE_CONFIG_DEFAULTS } from "@novaclaw/core/session/config-resolve
 import { SessionRunner } from "@novaclaw/core/session/runner/index"
 import { SessionSchema } from "@novaclaw/core/session/schema"
 import { SessionTable } from "@novaclaw/core/session/sql"
+import { SessionExecutionTable } from "@novaclaw/core/session/sql"
+import { StopMark } from "@novaclaw/core/session/stop-mark"
 import { SessionStore } from "@novaclaw/core/session/store"
+import { AgentV2 } from "@novaclaw/core/agent"
+import { AgentConfigStore } from "@novaclaw/core/agent-config-store"
 import { location } from "./fixture/location"
 import { testEffect } from "./lib/effect"
 
@@ -36,11 +40,20 @@ const harness = (input: {
   recoverFailure?: SessionExecutionAttempt.Interface["recoverFailure"]
   owns?: SessionExecutionAttempt.Interface["owns"]
   children?: Readonly<Record<string, ReadonlyArray<SessionSchema.ID>>>
+  officer?: AgentV2.Info
+  sessionType?: string
 }) =>
   Effect.gen(function* () {
     const ref = Location.Ref.make({ directory: AbsolutePath.make(process.cwd()) })
     let result: string | undefined
-    const record = () => ({ id: sessionID, location: ref, result }) as unknown as SessionSchema.Info
+    const record = () =>
+      ({
+        id: sessionID,
+        location: ref,
+        result,
+        ...(input.officer === undefined ? {} : { agent: input.officer.id }),
+        ...(input.sessionType === undefined ? {} : { type: input.sessionType }),
+      }) as unknown as SessionSchema.Info
 
     const storeLayer = Layer.succeed(SessionStore.Service, {
       get: () => Effect.succeed(record()),
@@ -99,7 +112,17 @@ const harness = (input: {
         resolve: () => Effect.succeed(EFFECTIVE_CONFIG_DEFAULTS),
         resolution: () => Effect.die("unused"),
       }))),
+      Layer.provide(
+        Layer.succeed(AgentConfigStore.Service, {
+          agents: () => {
+            if (input.officer === undefined) return Effect.succeed({})
+            const { id, ...layer } = input.officer as unknown as Record<string, unknown>
+            return Effect.succeed({ [String(id)]: [layer] })
+          },
+        } as unknown as AgentConfigStore.Interface),
+      ),
       Layer.provide(Layer.succeed(EventV2.Service, events)),
+      Layer.provide(Layer.succeed(Database.Service, yield* Database.Service)),
     )
     const ctx = yield* Layer.build(execLayer)
     return { exec: Context.get(ctx, SessionExecution.Service), captured, directory: ref.directory }
@@ -142,6 +165,51 @@ describe("SessionExecutionLocal status lifecycle", () => {
         yield* h.exec.resume(sessionID)
         expect(h.captured.map((c) => c.status.type)).toEqual(["busy", "idle"])
         for (const item of h.captured) expect(item.directory).toBe(h.directory)
+      }),
+    ),
+  )
+
+  it.effect("a person's stop holds every wake until an explicit resume clears it", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { db } = yield* Database.Service
+        const now = Date.now()
+        yield* db
+          .insert(SessionTable)
+          .values({ id: sessionID, slug: "stopped", directory: "/project", title: "stopped", version: "test" })
+          .run()
+          .pipe(Effect.orDie)
+        yield* db
+          .insert(SessionExecutionTable)
+          .values({
+            session_id: sessionID,
+            attempt_id: "exe_stopped",
+            generation: 1,
+            owner_id: "host",
+            state: "interrupted",
+            phase: "provider",
+            failure_class: "interrupt",
+            failure_count: 0,
+            heartbeat_at: now,
+            started_at: now,
+            time_updated: now,
+          })
+          .run()
+          .pipe(Effect.orDie)
+        let runs = 0
+        const h = yield* harness({
+          run: () =>
+            Effect.sync(() => {
+              runs += 1
+            }),
+        })
+        yield* h.exec.wake(sessionID)
+        yield* Effect.yieldNow
+        yield* Effect.yieldNow
+        expect(runs, "a message wake is held while the person's stop stands").toBe(0)
+        yield* StopMark.clear(db, sessionID)
+        yield* h.exec.resume(sessionID)
+        expect(runs).toBe(1)
       }),
     ),
   )
@@ -260,6 +328,66 @@ describe("SessionExecutionLocal status lifecycle", () => {
         expect(new Set(interrupted)).toEqual(new Set([sessionID, child, grandchild, sibling]))
         expect(Array.from(yield* h.exec.active)).toEqual([unrelated])
         yield* h.exec.interrupt(unrelated)
+      }),
+    ),
+  )
+
+  const quietOfficer = (exitReminders: boolean | undefined) =>
+    ({
+      id: AgentV2.ID.make("quiet"),
+      mode: "primary",
+      kind: "agent",
+      operationMode: "interactive",
+      ...(exitReminders === undefined ? {} : { exitReminders }),
+    }) as unknown as AgentV2.Info
+
+  const settledKinds = (officer: AgentV2.Info, sessionType: string) =>
+    Effect.gen(function* () {
+      const kinds: string[] = []
+      let runs = 0
+      const h = yield* harness({
+        run: () => Effect.sync(() => void runs++),
+        settle: (_lease, kind) =>
+          Effect.sync(() => {
+            kinds.push(kind)
+            return "committed" as const
+          }),
+        officer,
+        sessionType,
+      })
+      yield* h.exec.resume(sessionID)
+      return { kinds, runs, statuses: h.captured.map((c) => c.status.type) }
+    })
+
+  it.effect("an interactive officer that opted out of exit reminders settles its turn as a reply, once", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const outcome = yield* settledKinds(quietOfficer(false), "interactive")
+        expect(outcome).toEqual({ kinds: ["chat-reply"], runs: 1, statuses: ["busy", "idle"] })
+      }),
+    ),
+  )
+
+  it.effect("an interactive officer with exit reminders on still owes an accepted exit", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        expect((yield* settledKinds(quietOfficer(true), "interactive")).kinds).toEqual(["accepted-exit"])
+      }),
+    ),
+  )
+
+  it.effect("exit reminders default to on", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        expect((yield* settledKinds(quietOfficer(undefined), "interactive")).kinds).toEqual(["accepted-exit"])
+      }),
+    ),
+  )
+
+  it.effect("🔴 the opt-out never releases a delegated worker from exit", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        expect((yield* settledKinds(quietOfficer(false), "sub-agent")).kinds).toEqual(["accepted-exit"])
       }),
     ),
   )

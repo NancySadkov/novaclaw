@@ -1,9 +1,9 @@
 {
   "version": "7",
   "dialect": "sqlite",
-  "id": "f8cf2225-6291-4a3b-9eca-83a5973104fe",
+  "id": "ea34d1aa-2dfa-4a90-9725-08d352144a5d",
   "prevIds": [
-    "73f703d1-45e5-482a-98ac-54eeab856a99"
+    "1eb5a3b2-9d2f-4225-bd9c-ce83a3c40352"
   ],
   "ddl": [
     {
@@ -16,6 +16,10 @@
     },
     {
       "name": "agent_token_minute",
+      "entityType": "tables"
+    },
+    {
+      "name": "client_state",
       "entityType": "tables"
     },
     {
@@ -43,6 +47,10 @@
       "entityType": "tables"
     },
     {
+      "name": "device_consent",
+      "entityType": "tables"
+    },
+    {
       "name": "model_prefix_cache",
       "entityType": "tables"
     },
@@ -63,11 +71,19 @@
       "entityType": "tables"
     },
     {
+      "name": "session_voice_hold",
+      "entityType": "tables"
+    },
+    {
       "name": "session_policy_decision",
       "entityType": "tables"
     },
     {
       "name": "bash_job",
+      "entityType": "tables"
+    },
+    {
+      "name": "session_sense",
       "entityType": "tables"
     },
     {
@@ -104,6 +120,10 @@
     },
     {
       "name": "command_config",
+      "entityType": "tables"
+    },
+    {
+      "name": "community_announcement",
       "entityType": "tables"
     },
     {
@@ -200,10 +220,6 @@
     },
     {
       "name": "agent_schedule_window",
-      "entityType": "tables"
-    },
-    {
-      "name": "session_auto_grant",
       "entityType": "tables"
     },
     {
@@ -355,6 +371,46 @@
       "name": "generated",
       "entityType": "columns",
       "table": "agent_token_minute"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "scope",
+      "entityType": "columns",
+      "table": "client_state"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "key",
+      "entityType": "columns",
+      "table": "client_state"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "value",
+      "entityType": "columns",
+      "table": "client_state"
+    },
+    {
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "time_updated",
+      "entityType": "columns",
+      "table": "client_state"
     },
     {
       "type": "text",
@@ -550,6 +606,16 @@
       "type": "text",
       "notNull": true,
       "autoincrement": false,
+      "default": "'operator'",
+      "generated": null,
+      "name": "kind",
+      "entityType": "columns",
+      "table": "community_direct_message"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
       "default": null,
       "generated": null,
       "name": "body",
@@ -705,6 +771,76 @@
       "name": "time_completed",
       "entityType": "columns",
       "table": "data_migration"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "key",
+      "entityType": "columns",
+      "table": "device_consent"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "label",
+      "entityType": "columns",
+      "table": "device_consent"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "platform",
+      "entityType": "columns",
+      "table": "device_consent"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "disabled",
+      "entityType": "columns",
+      "table": "device_consent"
+    },
+    {
+      "type": "integer",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "disclosed_at",
+      "entityType": "columns",
+      "table": "device_consent"
+    },
+    {
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "time_seen",
+      "entityType": "columns",
+      "table": "device_consent"
+    },
+    {
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "time_updated",
+      "entityType": "columns",
+      "table": "device_consent"
     },
     {
       "type": "text",
@@ -992,6 +1128,26 @@
       "autoincrement": false,
       "default": null,
       "generated": null,
+      "name": "session_id",
+      "entityType": "columns",
+      "table": "session_voice_hold"
+    },
+    {
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "until",
+      "entityType": "columns",
+      "table": "session_voice_hold"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
       "name": "id",
       "entityType": "columns",
       "table": "session_policy_decision"
@@ -1128,6 +1284,16 @@
     },
     {
       "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "survivors",
+      "entityType": "columns",
+      "table": "bash_job"
+    },
+    {
+      "type": "text",
       "notNull": true,
       "autoincrement": false,
       "default": "''",
@@ -1165,6 +1331,56 @@
       "name": "time_done",
       "entityType": "columns",
       "table": "bash_job"
+    },
+    {
+      "type": "integer",
+      "notNull": false,
+      "autoincrement": true,
+      "default": null,
+      "generated": null,
+      "name": "id",
+      "entityType": "columns",
+      "table": "session_sense"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "session_id",
+      "entityType": "columns",
+      "table": "session_sense"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "source",
+      "entityType": "columns",
+      "table": "session_sense"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "text",
+      "entityType": "columns",
+      "table": "session_sense"
+    },
+    {
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "at",
+      "entityType": "columns",
+      "table": "session_sense"
     },
     {
       "type": "text",
@@ -1614,6 +1830,76 @@
       "generated": null,
       "name": "id",
       "entityType": "columns",
+      "table": "community_announcement"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "key",
+      "entityType": "columns",
+      "table": "community_announcement"
+    },
+    {
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "claimed_at",
+      "entityType": "columns",
+      "table": "community_announcement"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "title",
+      "entityType": "columns",
+      "table": "community_announcement"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "body",
+      "entityType": "columns",
+      "table": "community_announcement"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "signature",
+      "entityType": "columns",
+      "table": "community_announcement"
+    },
+    {
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "received_at",
+      "entityType": "columns",
+      "table": "community_announcement"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "id",
+      "entityType": "columns",
       "table": "community_answered"
     },
     {
@@ -1923,6 +2209,26 @@
       "default": null,
       "generated": null,
       "name": "introduced_by",
+      "entityType": "columns",
+      "table": "community_peer"
+    },
+    {
+      "type": "integer",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "verified_at",
+      "entityType": "columns",
+      "table": "community_peer"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "name",
       "entityType": "columns",
       "table": "community_peer"
     },
@@ -3212,46 +3518,6 @@
       "autoincrement": false,
       "default": null,
       "generated": null,
-      "name": "session_id",
-      "entityType": "columns",
-      "table": "session_auto_grant"
-    },
-    {
-      "type": "text",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "name": "mode",
-      "entityType": "columns",
-      "table": "session_auto_grant"
-    },
-    {
-      "type": "text",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "name": "justification",
-      "entityType": "columns",
-      "table": "session_auto_grant"
-    },
-    {
-      "type": "integer",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "name": "at",
-      "entityType": "columns",
-      "table": "session_auto_grant"
-    },
-    {
-      "type": "text",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
       "name": "id",
       "entityType": "columns",
       "table": "session_compaction"
@@ -4142,16 +4408,6 @@
       "autoincrement": false,
       "default": null,
       "generated": null,
-      "name": "permission_mode",
-      "entityType": "columns",
-      "table": "session"
-    },
-    {
-      "type": "text",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
       "name": "strict",
       "entityType": "columns",
       "table": "session"
@@ -4203,16 +4459,6 @@
       "default": null,
       "generated": null,
       "name": "surgical_edits",
-      "entityType": "columns",
-      "table": "session"
-    },
-    {
-      "type": "integer",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "name": "ask_before_changes",
       "entityType": "columns",
       "table": "session"
     },
@@ -4837,21 +5083,6 @@
       "onUpdate": "NO ACTION",
       "onDelete": "CASCADE",
       "nameExplicit": false,
-      "name": "fk_session_auto_grant_session_id_session_id_fk",
-      "entityType": "fks",
-      "table": "session_auto_grant"
-    },
-    {
-      "columns": [
-        "session_id"
-      ],
-      "tableTo": "session",
-      "columnsTo": [
-        "id"
-      ],
-      "onUpdate": "NO ACTION",
-      "onDelete": "CASCADE",
-      "nameExplicit": false,
       "name": "fk_session_compaction_session_id_session_id_fk",
       "entityType": "fks",
       "table": "session_compaction"
@@ -4985,6 +5216,16 @@
       "name": "agent_token_minute_pk",
       "entityType": "pks",
       "table": "agent_token_minute"
+    },
+    {
+      "columns": [
+        "scope",
+        "key"
+      ],
+      "nameExplicit": false,
+      "name": "client_state_pk",
+      "entityType": "pks",
+      "table": "client_state"
     },
     {
       "columns": [
@@ -5182,6 +5423,15 @@
     },
     {
       "columns": [
+        "key"
+      ],
+      "nameExplicit": false,
+      "name": "device_consent_pk",
+      "table": "device_consent",
+      "entityType": "pks"
+    },
+    {
+      "columns": [
         "id"
       ],
       "nameExplicit": false,
@@ -5218,6 +5468,15 @@
     },
     {
       "columns": [
+        "session_id"
+      ],
+      "nameExplicit": false,
+      "name": "session_voice_hold_pk",
+      "table": "session_voice_hold",
+      "entityType": "pks"
+    },
+    {
+      "columns": [
         "id"
       ],
       "nameExplicit": false,
@@ -5232,6 +5491,15 @@
       "nameExplicit": false,
       "name": "bash_job_pk",
       "table": "bash_job",
+      "entityType": "pks"
+    },
+    {
+      "columns": [
+        "id"
+      ],
+      "nameExplicit": false,
+      "name": "session_sense_pk",
+      "table": "session_sense",
       "entityType": "pks"
     },
     {
@@ -5304,6 +5572,15 @@
       "nameExplicit": false,
       "name": "command_config_pk",
       "table": "command_config",
+      "entityType": "pks"
+    },
+    {
+      "columns": [
+        "id"
+      ],
+      "nameExplicit": false,
+      "name": "community_announcement_pk",
+      "table": "community_announcement",
       "entityType": "pks"
     },
     {
@@ -5475,15 +5752,6 @@
       "nameExplicit": false,
       "name": "agent_schedule_window_pk",
       "table": "agent_schedule_window",
-      "entityType": "pks"
-    },
-    {
-      "columns": [
-        "session_id"
-      ],
-      "nameExplicit": false,
-      "name": "session_auto_grant_pk",
-      "table": "session_auto_grant",
       "entityType": "pks"
     },
     {
@@ -5739,6 +6007,34 @@
       "name": "bash_job_time_started_idx",
       "entityType": "indexes",
       "table": "bash_job"
+    },
+    {
+      "columns": [
+        {
+          "value": "session_id",
+          "isExpression": false
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "origin": "manual",
+      "name": "session_sense_session_idx",
+      "entityType": "indexes",
+      "table": "session_sense"
+    },
+    {
+      "columns": [
+        {
+          "value": "claimed_at",
+          "isExpression": false
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "origin": "manual",
+      "name": "community_announcement_at_idx",
+      "entityType": "indexes",
+      "table": "community_announcement"
     },
     {
       "columns": [

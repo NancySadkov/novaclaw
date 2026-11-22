@@ -5,11 +5,6 @@ import type { Config } from "./config"
 export const TIERS = ["operational", "consequential", "privileged"] as const
 export type Tier = (typeof TIERS)[number]
 
-export const TIER_ACTION = {
-  consequential: "configure",
-  privileged: "configure_privileged",
-} as const satisfies Record<Exclude<Tier, "operational">, string>
-
 export const KEY_TIERS: Readonly<Record<keyof Config.Info, Tier>> = {
   scheduler_slice_book: "operational",
   interactive_priority: "operational",
@@ -29,7 +24,7 @@ export const KEY_TIERS: Readonly<Record<keyof Config.Info, Tier>> = {
   provider_media_limit: "operational",
   provider_repetition_floor: "operational",
   provider_session_affinity: "operational",
-  provider_reasoning_effort: "operational",
+  provider_reasoning_efforts: "operational",
   provider_unsupported_parameters: "operational",
   provider_route_profile: "operational",
   provider_recovery: "operational",
@@ -53,10 +48,10 @@ export const KEY_TIERS: Readonly<Record<keyof Config.Info, Tier>> = {
   instances: "privileged",
   local_model_catalog: "privileged",
   mcp: "privileged",
+  novagarb: "privileged",
   models: "privileged",
   community: "privileged",
   offline: "privileged",
-  permissions: "privileged",
   references: "privileged",
   server: "privileged",
   computer: "privileged",

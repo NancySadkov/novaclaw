@@ -3,6 +3,7 @@ export * as ProviderStreamLiveness from "./provider-stream-liveness"
 import { InvalidProviderOutputReason, LLMError, TransportReason } from "@novaclaw/llm"
 import { Clock, Duration, Effect, Stream } from "effect"
 import { Token } from "../../util/token"
+import { ProviderTimeouts } from "@novaclaw/schema/provider-timeouts"
 
 export const RATE_WINDOW_MS = 60_000
 
@@ -59,6 +60,15 @@ const runawayError = (elapsedMs: number, streamedChars: number) =>
     }),
   })
 
+export const COLD_PREFILL_TOKENS_PER_SECOND = ProviderTimeouts.COLD_PREFILL_TOKENS_PER_SECOND
+
+export const prefillBoundForPrompt = ProviderTimeouts.coldPrefillBound
+
+export const isPrefillTimeout = (error: unknown): boolean => {
+  const reason = (error as { readonly reason?: { readonly _tag?: string; readonly kind?: string } } | undefined)?.reason
+  return reason?._tag === "Transport" && reason.kind === "Timeout"
+}
+
 const prefillStallError = (timeoutMs: number) =>
   new LLMError({
     module: "SessionRunner",
@@ -71,19 +81,6 @@ const prefillStallError = (timeoutMs: number) =>
         "moving the work elsewhere and leaving it to process both.",
     }),
   })
-
-export function withStallTimeout<A, E, R>(
-  source: Stream.Stream<A, E, R>,
-  timeoutMs: number,
-  hasOutput: () => boolean = () => false,
-) {
-  return source.pipe(
-    Stream.timeoutOrElse({
-      duration: Duration.millis(timeoutMs),
-      orElse: () => Stream.fail(stallError(timeoutMs, hasOutput)),
-    }),
-  )
-}
 
 export interface Pulse {
   readonly beat: Effect.Effect<void>
@@ -150,9 +147,14 @@ export function runForEach<A, E, R, E2, R2>(
         ),
       ),
     )
+    const prefilling = () => prefillTimeoutMs > 0 && activity.last() < startedAt
     const stallWatch = Effect.gen(function* () {
       for (;;) {
         const now = yield* Clock.currentTimeMillis
+        if (prefilling()) {
+          yield* Effect.sleep(Duration.millis(Math.max(1, Math.min(timeoutMs, prefillTimeoutMs))))
+          continue
+        }
         const idle = consuming ? 0 : now - Math.max(startedAt, activity.last())
         if (idle >= timeoutMs) return yield* Effect.fail(stallError(timeoutMs, hasOutput))
         yield* Effect.sleep(Duration.millis(Math.max(1, timeoutMs - idle)))

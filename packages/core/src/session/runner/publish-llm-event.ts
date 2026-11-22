@@ -185,6 +185,7 @@ export const createLLMEventPublisher = (events: EventV2.Interface, input: Input)
     const append = Effect.fnUntraced(function* (id: string, value: string) {
       const current = chunks.get(id)
       if (!current) return yield* Effect.die(`${name} delta before start: ${id}`)
+      const offset = current.length
       current.values.push(value)
       current.length += value.length
       total += value.length
@@ -193,12 +194,13 @@ export const createLLMEventPublisher = (events: EventV2.Interface, input: Input)
         current.length - current.checkpointLength < STREAM_CHECKPOINT_CHARS &&
         now - current.checkpointAt < STREAM_CHECKPOINT_MS
       )
-        return
+        return offset
       const delta = current.values.slice(current.checkpointIndex).join("")
       yield* progress(id, current.checkpointLength, delta)
       current.checkpointLength = current.length
       current.checkpointIndex = current.values.length
       current.checkpointAt = now
+      return offset
     })
     const value = (current: NonNullable<ReturnType<typeof chunks.get>>) => current.values.join("")
     const end = Effect.fnUntraced(function* (id: string, providerMetadata?: ProviderMetadata) {
@@ -416,12 +418,13 @@ export const createLLMEventPublisher = (events: EventV2.Interface, input: Input)
         return
       case "text-delta":
         yield* recordFirstOutput()
-        yield* text.append(event.id, event.text)
+        const textOffset = yield* text.append(event.id, event.text)
         yield* events.publish(SessionEvent.Text.Delta, {
           sessionID: input.sessionID,
           assistantMessageID: yield* currentAssistantMessageID(),
           timestamp: yield* timestamp,
           textID: event.id,
+          offset: textOffset,
           delta: event.text,
         })
         return
@@ -441,12 +444,13 @@ export const createLLMEventPublisher = (events: EventV2.Interface, input: Input)
         return
       case "reasoning-delta":
         yield* recordFirstOutput()
-        yield* reasoning.append(event.id, event.text)
+        const reasoningOffset = yield* reasoning.append(event.id, event.text)
         yield* events.publish(SessionEvent.Reasoning.Delta, {
           sessionID: input.sessionID,
           assistantMessageID: yield* currentAssistantMessageID(),
           timestamp: yield* timestamp,
           reasoningID: event.id,
+          offset: reasoningOffset,
           delta: event.text,
         })
         return
@@ -463,12 +467,13 @@ export const createLLMEventPublisher = (events: EventV2.Interface, input: Input)
         if (tool.name !== event.name)
           return yield* Effect.die(`Tool input name changed for ${event.id}: ${tool.name} -> ${event.name}`)
         if (tool.inputEnded) return yield* Effect.die(`Tool input delta after end: ${event.id}`)
-        yield* toolInput.append(event.id, event.text)
+        const inputOffset = yield* toolInput.append(event.id, event.text)
         yield* events.publish(SessionEvent.Tool.Input.Delta, {
           sessionID: input.sessionID,
           timestamp: yield* timestamp,
           assistantMessageID: tool.assistantMessageID,
           callID: event.id,
+          offset: inputOffset,
           delta: event.text,
         })
         return
@@ -483,13 +488,14 @@ export const createLLMEventPublisher = (events: EventV2.Interface, input: Input)
           yield* startToolInput(event)
           const delta = typeof event.input === "string" ? event.input : JSON.stringify(event.input)
           if (delta.length > 0) {
-            yield* toolInput.append(event.id, delta)
+            const tailOffset = yield* toolInput.append(event.id, delta)
             const tool = tools.get(event.id)!
             yield* events.publish(SessionEvent.Tool.Input.Delta, {
               sessionID: input.sessionID,
               timestamp: yield* timestamp,
               assistantMessageID: tool.assistantMessageID,
               callID: event.id,
+              offset: tailOffset,
               delta,
             })
           }

@@ -1,28 +1,21 @@
 import { expect, test } from "bun:test"
 import { officerCapabilities, withComputerUse, withToolOverride } from "./officer-capabilities"
 
-test("officer capability settings use one projection and preserve unrelated rules", () => {
-  const otherRule = { action: "write", resource: "/books/*", effect: "deny" }
-  const computerRule = { action: "computer", resource: "*", effect: "deny" }
-  const capabilities = officerCapabilities({
-    permissionMode: "plan",
-    tools: { bash: false },
-    permissions: [otherRule, computerRule],
-  })
-
-  expect(capabilities.permissionMode).toBe("plan")
-  expect(officerCapabilities({ permissionMode: "ask" }).permissionMode).toBe("ask")
+test("reads full access and computer use from the officer's own config", () => {
+  const capabilities = officerCapabilities({ fullAccess: true, tools: { bash: true, computer: false } })
+  expect(capabilities.fullAccess).toBe(true)
   expect(capabilities.computerUse).toBe(false)
-  expect(withComputerUse(capabilities.rules, true)).toEqual([otherRule])
-  expect(withComputerUse(capabilities.rules, false)).toEqual([otherRule, computerRule])
-  expect(withToolOverride(capabilities.tools, "bash")).toEqual({})
+  expect(capabilities.tools).toEqual({ bash: true, computer: false })
 })
 
-test("missing capability settings resolve to shipped defaults", () => {
-  expect(officerCapabilities(undefined)).toMatchObject({
-    permissionMode: "bypass",
-    computerUse: true,
-    tools: {},
-    rules: [],
-  })
+test("full access is opt-in and computer use is on unless switched off", () => {
+  expect(officerCapabilities(undefined)).toEqual({ fullAccess: false, tools: {}, computerUse: true })
+  expect(officerCapabilities({ fullAccess: "yes" }).fullAccess).toBe(false)
+})
+
+test("computer use is a tool switch, and turning it back on removes the override", () => {
+  expect(withComputerUse({ bash: true }, false)).toEqual({ bash: true, computer: false })
+  expect(withComputerUse({ bash: true, computer: false }, true)).toEqual({ bash: true })
+  expect(withToolOverride({ bash: true }, "bash")).toEqual({})
+  expect(withToolOverride({}, "read", false)).toEqual({ read: false })
 })

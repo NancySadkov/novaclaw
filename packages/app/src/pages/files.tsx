@@ -277,7 +277,7 @@ export function FilesPage() {
 
   return (
     <AppPage
-      class="flex flex-col overflow-hidden"
+      class="flex flex-col overflow-clip"
       tabIndex={0}
       onKeyDown={handleShortcut}
       onPointerDown={(event) => {
@@ -364,7 +364,7 @@ export function FilesPage() {
                 >
                   <button
                     type="button"
-                    class="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden px-1.5 py-1 text-left"
+                    class="flex min-w-0 flex-1 items-center gap-1.5 overflow-clip px-1.5 py-1 text-left"
                     onClick={() => goTo(pin)}
                   >
                     <Icon name="folder" size="normal" class="shrink-0" />

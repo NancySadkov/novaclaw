@@ -21,9 +21,6 @@ function makeCtx(): Tool.Context {
     metadata() {
       return Effect.void
     },
-    ask() {
-      return Effect.void
-    },
   }
 }
 

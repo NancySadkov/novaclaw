@@ -28,6 +28,7 @@ import { flushToastHistory, subscribeToastHistory, type ToastHistoryEntry } from
 type NotificationBase = {
   directory?: string
   session?: string
+  label?: string
   metadata?: unknown
   time: number
   viewed: boolean
@@ -176,6 +177,7 @@ export const {
         (dispose) => ({
           dispose,
           state: createServerNotificationState({
+            agentName: (agentID) => ctx.agents.list().find((agent) => agent.id === agentID)?.name?.trim() || undefined,
             sdk: ctx.sdk,
             sync: ctx.sync,
             active: () => server.scope(activeServer()) === ctx.sdk.scope,
@@ -257,7 +259,10 @@ function createServerNotificationState(input: {
   platform: ReturnType<typeof usePlatform>
   settings: ReturnType<typeof useSettings>
   language: ReturnType<typeof useLanguage>
+  agentName: (agentID: string) => string | undefined
 }) {
+  const labelOf = (session: { readonly agent?: string; readonly title?: string } | undefined) =>
+    (session?.agent ? input.agentName(session.agent) : undefined) ?? session?.title?.trim() ?? undefined
   const serverSDK = () => input.sdk
   const serverSync = () => input.sync
   const platform = input.platform
@@ -425,6 +430,7 @@ function createServerNotificationState(input: {
           viewed: viewedInCurrentSession(directory, sessionID),
           type: "error",
           session: sessionID,
+          label: labelOf(session),
           error: { message: detail },
           metadata,
         })
@@ -444,11 +450,12 @@ function createServerNotificationState(input: {
         viewed: viewedInCurrentSession(directory, sessionID),
         type: "turn-complete",
         session: sessionID,
+        label: labelOf(session),
         metadata,
       })
 
       if (settings.notifications.enabled()) {
-        void platform.notify(language.t("notification.session.responseReady.title"), session.title ?? sessionID, href)
+        void platform.notify(language.t("notification.session.responseReady.title"), labelOf(session) ?? "NovaClaw", href)
       }
     })
   }
@@ -474,6 +481,7 @@ function createServerNotificationState(input: {
         viewed: viewedInCurrentSession(directory, sessionID),
         type: "error",
         session: sessionID ?? "global",
+        label: labelOf(session),
         error,
       })
       const fault = sessionErrorLike(error)

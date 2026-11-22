@@ -4,7 +4,7 @@ import { ToolFailure } from "@novaclaw/llm"
 import { Effect, Layer, Schema } from "effect"
 import { makeLocationNode } from "../effect/app-node"
 import { LocationMutation } from "../location-mutation"
-import { PermissionV2 } from "../permission"
+import { Access } from "../access"
 import { displayPath } from "../util/path"
 import { detectFileType, hexDump } from "./hex"
 import { DEFAULT_HEX_BYTES, MAX_HEX_BYTES, readWindow } from "./hex-io"
@@ -53,7 +53,7 @@ export const layer = Layer.effectDiscard(
   Effect.gen(function* () {
     const tools = yield* Tools.Service
     const mutation = yield* LocationMutation.Service
-    const permission = yield* PermissionV2.Service
+    const access = yield* Access.Service
 
     yield* tools
       .register({
@@ -63,29 +63,15 @@ export const layer = Layer.effectDiscard(
             toModelOutput: ({ output }) => [{ type: "text", text: toModelOutput(output) }],
             execute: (input, context) =>
               Effect.gen(function* () {
-                const source = {
-                  type: "tool" as const,
-                  messageID: context.assistantMessageID,
-                  callID: context.toolCallID,
-                }
                 const offset = Math.max(0, Math.floor(input.offset ?? 0))
                 const length = Math.min(Math.max(1, Math.floor(input.length ?? DEFAULT_HEX_BYTES)), MAX_HEX_BYTES)
                 const target = yield* mutation.resolve({ path: input.filename })
-                const external = target.externalDirectory
-                if (external)
-                  yield* permission.assert({
-                    ...LocationMutation.externalDirectoryPermission(external, "read"),
-                    sessionID: context.sessionID,
-                    agent: context.agent,
-                    source,
-                  })
-                yield* permission.assert({
-                  action: "read",
-                  resources: [target.resource],
-                  save: ["*"],
+                yield* access.check({
                   sessionID: context.sessionID,
                   agent: context.agent,
-                  source,
+                  need: "read",
+                  subjects: [target.canonical],
+                  attachments: [...(context.attachmentPaths ?? [])],
                 })
                 const window = yield* Effect.tryPromise(() => readWindow(target.canonical, offset, length))
                 const end = offset + window.bytes.length
@@ -101,7 +87,7 @@ export const layer = Layer.effectDiscard(
               }).pipe(
                 Effect.mapError((error) => {
                   if (error instanceof ToolFailure) return error
-                  const denial = PermissionV2.denialMessage(error)
+                  const denial = Access.denialMessage(error)
                   if (denial) return new ToolFailure({ message: denial })
                   return new ToolFailure({
                     message: `Unable to read-hex ${displayPath(input.filename)}: ${error instanceof Error ? error.message : String(error)}`,
@@ -118,5 +104,5 @@ export const layer = Layer.effectDiscard(
 export const node = makeLocationNode({
   name: "tool/read-hex",
   layer,
-  deps: [ToolRegistry.node, LocationMutation.node, PermissionV2.node],
+  deps: [ToolRegistry.node, LocationMutation.node, Access.node],
 })

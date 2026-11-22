@@ -22,8 +22,6 @@ export function controlPatch(event: Envelope): ControlPatch | undefined {
     }
     case "session.next.responder.switched":
       return { sessionID, patch: { responder: props.responder } }
-    case "session.next.mode.switched":
-      return { sessionID, patch: { permissionMode: props.permissionMode } }
     case "session.next.strict.switched":
       return { sessionID, patch: { strict: props.strict ?? undefined } }
     case "session.next.feature.switched": {

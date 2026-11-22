@@ -20,6 +20,8 @@ const inspection: WindowsComputer.Inspection = {
   processID: target.processID,
   executable: target.executable,
   title: "DOSBox-X",
+  className: "SDL_app",
+  covered: false,
   visible: true,
   minimized: false,
   foreground: true,

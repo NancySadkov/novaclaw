@@ -2,6 +2,9 @@ import { contextBridge, ipcRenderer, webUtils } from "electron"
 import type { ElectronAPI, SuperviseStatus } from "./types"
 
 const api: ElectronAPI = {
+  deviceIdentity: () => ipcRenderer.invoke("device-identity"),
+  deviceExecute: (call) => ipcRenderer.invoke("device-execute", call),
+  deviceCancel: (id) => ipcRenderer.invoke("device-cancel", id),
   killSidecar: () => ipcRenderer.invoke("kill-sidecar"),
   supervisor: {
     getState: () => ipcRenderer.invoke("supervisor-get-state"),
@@ -18,18 +21,10 @@ const api: ElectronAPI = {
   awaitInitialization: () => ipcRenderer.invoke("await-initialization"),
   consumeInitialDeepLinks: () => ipcRenderer.invoke("consume-initial-deep-links"),
   consumeInitialRecipePackages: () => ipcRenderer.invoke("consume-initial-recipe-packages"),
-  getDefaultServerUrl: () => ipcRenderer.invoke("get-default-server-url"),
-  setDefaultServerUrl: (url) => ipcRenderer.invoke("set-default-server-url", url),
   getDisplayBackend: () => ipcRenderer.invoke("get-display-backend"),
   setDisplayBackend: (backend) => ipcRenderer.invoke("set-display-backend", backend),
   checkAppExists: (appName) => ipcRenderer.invoke("check-app-exists", appName),
   resolveAppPath: (appName) => ipcRenderer.invoke("resolve-app-path", appName),
-  storeGet: (name, key) => ipcRenderer.invoke("store-get", name, key),
-  storeSet: (name, key, value) => ipcRenderer.invoke("store-set", name, key, value),
-  storeDelete: (name, key) => ipcRenderer.invoke("store-delete", name, key),
-  storeClear: (name) => ipcRenderer.invoke("store-clear", name),
-  storeKeys: (name) => ipcRenderer.invoke("store-keys", name),
-  storeLength: (name) => ipcRenderer.invoke("store-length", name),
 
   getWindowCount: () => ipcRenderer.invoke("get-window-count"),
   onMenuCommand: (cb) => {
@@ -68,7 +63,6 @@ const api: ElectronAPI = {
   relaunch: () => ipcRenderer.send("relaunch"),
   getZoomFactor: () => ipcRenderer.invoke("get-zoom-factor"),
   setZoomFactor: (factor) => ipcRenderer.invoke("set-zoom-factor", factor),
-  getPinchZoomEnabled: () => ipcRenderer.invoke("get-pinch-zoom-enabled"),
   setPinchZoomEnabled: (enabled) => ipcRenderer.invoke("set-pinch-zoom-enabled", enabled),
   onPinchZoomEnabledChanged: (cb) => {
     const handler = (_: unknown, enabled: boolean) => cb(enabled)

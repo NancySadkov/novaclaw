@@ -30,7 +30,7 @@ export function ModelsPage() {
   )
 
   return (
-    <AppPage class="models-app flex flex-col overflow-hidden">
+    <AppPage class="models-app flex flex-col overflow-clip">
       <Show when={expertise.atLeast("developer")} fallback={modelsView}>
         <div class="models-tabs" role="tablist" aria-label={language.t("settings.models.tabs.label")}>
           <button

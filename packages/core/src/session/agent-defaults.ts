@@ -6,9 +6,7 @@ import { EFFECTIVE_CONFIG_DEFAULTS, type EffectiveConfig } from "./config-resolv
 
 
 export const DECLARABLE = [
-  "permissionMode",
   "strict",
-  "shortChat",
   "reasoningBudget",
   "maxToolTimeoutMs",
   "schedulerSliceMinutes",

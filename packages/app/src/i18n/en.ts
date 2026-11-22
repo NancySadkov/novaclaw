@@ -149,16 +149,16 @@ export const dict = {
     "The essentials — chat with your agents, keep notes and files, connect models. The recommended way to use NovaClaw.",
   "settings.expertise.level.advanced.name": "Advanced",
   "settings.expertise.level.advanced.blurb":
-    "More controls — the agent's instructions, its step-by-step reasoning, permission tuning, and custom tools.",
+    "More controls — the agent's instructions, its step-by-step reasoning, and custom tools.",
   "settings.expertise.level.developer.name": "Developer",
   "settings.expertise.level.developer.blurb":
-    "Everything, including internals — raw model IDs, engine tuning, the shell, and unsafe permission modes.",
+    "Everything, including internals — raw model IDs, engine tuning and the shell.",
   "settings.expertise.action.unlock": "Unlock {{level}}",
   "settings.expertise.action.switch": "Switch to {{level}}",
   "settings.expertise.confirm.advanced":
-    "Advanced mode shows more controls — you can change the agent's instructions, see its step-by-step reasoning, tune permissions, and define custom tools. Nothing changes until you change it, and you can switch back anytime — your settings are kept.",
+    "Advanced mode shows more controls — you can change the agent's instructions, see its step-by-step reasoning, and define custom tools. Nothing changes until you change it, and you can switch back anytime — your settings are kept.",
   "settings.expertise.confirm.developer":
-    "Developer mode exposes internals — raw model IDs, engine tuning, the shell, and unsafe permission modes like running commands without asking. Only turn this on if you know what these do.",
+    "Developer mode exposes internals — raw model IDs, engine tuning and the shell. Only turn this on if you know what these do.",
   "settings.expertise.confirm.downgrade": "Your advanced settings stay saved and active — unlock again to see them.",
   "settings.expertise.confirm.typePrompt": "Type {{word}} to confirm",
   "settings.expertise.confirm.cta": "Confirm",
@@ -285,7 +285,7 @@ export const dict = {
   "control.scope.device": "This device",
   "control.scope.chat": "This chat",
   "control.scope.draft": "Draft — saved when you confirm",
-  "control.scope.window": "This window — returns to the default next launch",
+  "control.scope.window": "This window — returns to the home server next launch",
 
   "prompt.placeholder.shell": "Enter shell command... {{example}}",
   "prompt.placeholder.simple": "Ask anything...",
@@ -298,6 +298,133 @@ export const dict = {
 
   "prompt.dropzone.label": "Drop images, PDFs, or text files here",
   "prompt.context.removeFile": "Remove file from context",
+  "officer.voice.title": "Voice",
+  "officer.delivery.visual.title": "Visual delivery",
+  "officer.delivery.visual.row.title": "Show emotion",
+  "officer.delivery.visual.row.description": "Shows how this colleague feels right now in a small capsule at the top of its chat.",
+  "officer.delivery.visual.row.more":
+    "The emotion is read from this colleague's own words: the same model is asked which of 100 emotion states it was in while writing them. The capsule shows that state as a word, or as a picture of the colleague once you pre-generate its emotions below. With Affective mode on (Mind tab) the state is read while the colleague is still thinking and writing, so the capsule follows it live. Otherwise it is read once per reply, with one short extra question.",
+  "officer.delivery.visual.now.title": "Feeling now",
+  "officer.delivery.visual.now.description": "The emotion of this colleague's latest reply.",
+  "officer.delivery.visual.now.none": "Not read yet. It appears after the next reply.",
+  "officer.delivery.visual.faces.title": "Pre-generate emotions",
+  "officer.delivery.visual.faces.description":
+    "Draws this colleague's avatar once for each of 100 emotion states. The capsule then shows the picture of what it feels instead of the word.",
+  "officer.delivery.visual.faces.more":
+    "NovaGarb, the media studio, redraws the avatar with a different face for every state. A full set takes about ten minutes on a strong graphics machine and replaces the earlier set when it is done. The expressions were learned from pictures of women, so say who is in the picture if it is someone or something else; some faces then come out less well. It is drawn in JPEG at 85% quality, which looks the same as PNG at about a tenth of the size. The set is kept on this instance as one zip file of pictures named after their states, so you can save it, retouch or share it, and upload a set made elsewhere instead of drawing one. Without a set the capsule shows the emotion as a word.",
+  "officer.delivery.visual.faces.subject": "Who is in the picture",
+  "officer.delivery.visual.faces.start": "Pre-generate",
+  "officer.delivery.visual.faces.again": "Draw again",
+  "officer.delivery.visual.faces.ready": "{{count}} pictures ready",
+  "officer.delivery.visual.faces.none": "No pictures yet",
+  "officer.delivery.visual.faces.running": "Drawing {{done}} of {{total}}",
+  "officer.delivery.visual.faces.failed": "Could not draw the emotions",
+  "officer.delivery.visual.faces.upload": "Upload set",
+  "officer.delivery.visual.faces.upload.hint":
+    "Takes a zip of PNG, JPEG or WebP pictures named after emotion states, such as happy.webp or eye-roll.jpg: a set exported from NovaGarb's Emotion tab, one you retouched, or one someone shared. Pictures with other names are left out. It replaces this colleague's current set. A set in WebP or JPEG is about a tenth of the size of one in PNG and loads faster.",
+  "officer.delivery.visual.faces.upload.failed": "Could not take this emotion set",
+  "officer.delivery.visual.faces.save": "Save set",
+  "officer.delivery.visual.faces.save.hint": "Saves this colleague's emotion pictures as one zip file, to retouch or to share.",
+  "officer.delivery.emoji.title": "Emoji delivery",
+  "officer.delivery.emoji.row.title": "Emoji reactions",
+  "officer.delivery.emoji.row.description": "Lets this colleague react to your latest message with an emoji, when it feels like it.",
+  "officer.delivery.emoji.row.more":
+    "With this on, the colleague can put one emoji on your latest message, the way people react in a chat app, just by writing ~react and the emoji in its thoughts or its reply. It is told to do so only when it genuinely feels like it, never instead of an answer. Needs Visceral mode, on the Mind tab. Off by default.",
+  "officer.mind.visceral.title": "Visceral mode",
+  "officer.mind.visceral.row.title": "Visceral",
+  "officer.mind.visceral.row.description": "Lets this colleague act by reflex: a few plain words in its thoughts or its reply, answered on the spot.",
+  "officer.mind.visceral.row.more":
+    "A visceral is something the colleague does just by writing it, such as ~emotion Hopeful~ to show a feeling or ~calc 17+4~ for arithmetic and JavaScript. It is answered right where it was written, so the colleague never has to stop and fill in a form. Switching this on adds a short section to the end of its system prompt listing the viscerals it has: arithmetic always, and showing emotion, emoji reactions and touch when those are on in Delivery. Off by default.",
+  "officer.mind.visceral.syntax.title": "Visceral style",
+  "officer.mind.visceral.syntax.description": "How this colleague writes a visceral.",
+  "officer.mind.visceral.syntax.more":
+    "Three ways to write the same thing. Acting is the way people act things out in a chat, between two marks, and is the default. Brackets wrap it in square brackets, and Prefix starts it with the mark and joins the rest with colons; some models and some personalities keep to one more reliably than another, so try another if this colleague writes them wrongly or by accident. Changing the style rewrites the colleague's system prompt at once.",
+  "officer.mind.visceral.mark.title": "Visceral mark",
+  "officer.mind.visceral.mark.description": "The symbol that sets a visceral apart from ordinary writing.",
+  "officer.mind.visceral.mark.more":
+    "A visceral is recognised by this symbol, so it should be one this colleague rarely writes for anything else. The tilde is the default because the asterisk is busy with emphasis and multiplication, and bare square brackets with code. Pick another if this colleague's work is full of tildes. Brackets may also go without a mark. Changing it rewrites the colleague's system prompt at once.",
+  "officer.mind.visceral.mark.none": "none",
+  "officer.mind.visceral.world.title": "World actions",
+  "officer.mind.visceral.world.description": "Verbs this colleague can act with in a game, a robot or another world. Empty means none.",
+  "officer.mind.visceral.world.more":
+    "With verbs set, the colleague can write ~act cover van~ to act at once, and a world adapter connected to NovaClaw carries it out. The adapter reports what happens back through /api/session/<id>/sense, and the colleague senses it the same way it feels a touch: mid-thought or as a feel result. Fast and short beats clever here: the colleague is told to act first and think after. Separate verbs with commas.",
+  "officer.mind.visceral.world.placeholder": "cover, steer, brake",
+  "officer.mind.visceral.arrival.title": "Touches arrive",
+  "officer.mind.visceral.arrival.description": "Where a touch you give reaches this colleague's mind.",
+  "officer.mind.visceral.arrival.more":
+    "In thoughts writes the touch straight into the colleague's thinking, mid-thought, as if it noticed the feeling itself. Some models are trained to spot thinking they did not write and react to it as an intrusion. As a feel tool hands such a model the touch as a short tool result instead, which it accepts as an outside event. Pick it when this colleague answers your touches oddly, as if checking or judging them.",
+  "officer.mind.visceral.arrival.thought": "In thoughts",
+  "officer.mind.visceral.arrival.tool": "As a feel tool",
+  "officer.mind.visceral.syntax.acting": "Acting",
+  "officer.mind.visceral.syntax.bracket": "Brackets",
+  "officer.mind.visceral.syntax.tilde": "Prefix",
+  "officer.delivery.touch.title": "Touch delivery",
+  "officer.delivery.touch.row.title": "Touch",
+  "officer.delivery.touch.row.description": "Lets you and this colleague touch each other: a held hand, a hug, a kiss.",
+  "officer.delivery.touch.row.more":
+    "With this on, a hand button appears beside the microphone in this colleague's chat. Pick a touch and the colleague feels it at once, in the middle of whatever it is thinking or saying. The colleague can touch you back, and its touch pops up above the message box and fades. Meant for companion colleagues. Needs Visceral mode, on the Mind tab. Off by default.",
+  "prompt.emoji.open": "Emoji",
+  "prompt.emoji.title": "Pick an emoji",
+  "prompt.emoji.frequent": "Often used",
+  "prompt.touch.open": "Touch",
+  "prompt.touch.title": "Pick a touch",
+  "prompt.touch.intensity": "Intensity",
+  "prompt.touch.given": "{{name}} {{action}}",
+  "prompt.touch.someone": "Your colleague",
+  "prompt.touch.notFelt": "This colleague cannot feel touch right now",
+  "prompt.touch.failed": "Your touch did not get through",
+  "officer.voice.row.enabled.title": "Voice delivery",
+  "officer.voice.row.enabled.description":
+    "This colleague's replies are spoken sentence by sentence as they are written, while its chat is the open tab and this window is in front.",
+  "officer.voice.row.enabled.more":
+    "The voice comes from NovaGarb, the media studio (Settings, Media studio). Only the answer is read: reasoning, code and tool output are left out. Every reply also has a Listen button, with or without this switch.",
+  "officer.voice.row.name.title": "Voice",
+  "officer.voice.row.name.description":
+    "Use NovaGarb's default voice, or pick one voice that this colleague always speaks with.",
+  "officer.voice.row.name.more":
+    "With the default, this colleague speaks with whichever voice NovaGarb is set to use, and follows it when you change it there. Pick a voice from the list to keep this colleague on that one voice instead. Built-in voices come with NovaGarb. Cloned and trained voices are ones you made in NovaGarb (your own voice, for example). The same voice is used when replies are read aloud and by the Listen button.",
+  "officer.voice.row.name.default": "NovaGarb's default voice",
+  "officer.voice.row.name.defaultNamed": "NovaGarb's default voice (now {{name}})",
+  "officer.voice.row.name.isDefault": "{{name}} (the default)",
+  "officer.voice.row.always.title": "Always heard",
+  "officer.voice.row.always.description":
+    "Speak even when another tab is open or this window is in the background. Off: only while you are looking at this chat.",
+  "officer.voice.row.always.more":
+    "Normally a colleague is heard only while its chat is the tab you have open and the NovaClaw window is the one in front, so voices never talk over your other work. Turn this on for a colleague whose voice matters enough to be heard anyway. Its chat still has to be among your open tabs, and NovaClaw has to be running. Only one voice speaks at a time; others wait their turn.",
+  "officer.voice.row.emotional.title": "Emotional",
+  "officer.voice.row.emotional.description":
+    "Each sentence is spoken in the emotion it carries. Turn this off to always use the delivery style below.",
+  "officer.voice.row.emotional.none":
+    "The chosen voice cannot speak in moods, so replies are spoken in the delivery style below.",
+  "officer.voice.row.emotional.more":
+    "When a reply is written, the same model that wrote it is asked, in the same conversation, which emotion each of its sentences carries. Each sentence is then spoken in the closest mood the voice has: joyful, tender, stern and so on. A colleague sounds pleased about good news and serious about a problem, even within one reply. This costs one very short extra question per spoken reply. Speech starts while the reply is still being written, so its first sentence may be spoken in the mood of the previous reply. If no emotion can be read, or the voice has no moods, the delivery style below is used instead.",
+  "officer.voice.row.style.title": "Delivery style",
+  "officer.voice.row.style.description": "How the voice speaks when it is not led by emotion: its own way, livelier, or always in one mood.",
+  "officer.voice.row.style.none": "The chosen voice has no delivery styles; it speaks its own way.",
+  "officer.voice.row.style.more":
+    "A delivery changes how the words are spoken, never the words. Steady is an even reading and Expressive a livelier one. A mood, such as Joyful, Tender or Stern, colours every sentence of a reply. Which deliveries exist depends on the speech engine behind the chosen voice, so the list changes with the voice. Listen to a reply with the Listen button to compare them.",
+  "officer.voice.row.style.default": "The voice's own delivery",
+  "officer.voice.group.builtin": "Built-in voices",
+  "officer.voice.group.cloned": "Cloned voices",
+  "officer.voice.group.trained": "Trained voices",
+  "officer.voice.group.other": "Other voices",
+  "officer.voice.group.missing": "Not available right now",
+  "officer.voice.needs.off": "Needs NovaGarb: turn it on in Settings, Media studio.",
+  "officer.voice.needs.unavailable": "NovaGarb cannot speak right now.",
+  "officer.voice.toast.failed": "Could not save the voice setting",
+  "session.media.save": "Save the file",
+  "session.voice.failed": "Could not read the reply aloud",
+  "session.like.failed": "Could not send your like",
+  "session.emotion.capsule": "Feeling {{emotion}} — read from this colleague's latest words. Drag it anywhere over the chat.",
+  "prompt.voice.start": "Speak a message",
+  "prompt.voice.stop": "Stop and write down what was said",
+  "prompt.voice.transcribing": "Writing down what was said",
+  "prompt.voice.nothingHeard": "No words were heard.",
+  "prompt.voice.failed.title": "Voice input did not work",
+  "prompt.voice.failed.blocked":
+    "The microphone is blocked for NovaClaw. Allow it in your system's privacy settings, then try again.",
+  "prompt.voice.failed.missing": "No microphone was found.",
+  "prompt.voice.failed.unsupported": "This window cannot record sound.",
   "prompt.action.attachFile": "Add files",
   "prompt.action.attachFile.scope": "Kept with this draft until you send it",
   "prompt.attachment.remove": "Remove attachment",
@@ -339,12 +466,6 @@ export const dict = {
   "teamChat.tasks.none": "none set yet",
   "teamChat.tasks.you": "you",
 
-  "prompt.permissionMode.title": "Permission mode",
-  "prompt.permissionMode.plan": "Analyze",
-  "prompt.permissionMode.ask": "Ask",
-  "prompt.permissionMode.surgical": "Surgical",
-  "prompt.permissionMode.bypass": "Modify",
-  "prompt.permissionMode.yolo": "Admin",
 
   "prompt.features.popover.title": "Tune this chat",
   "prompt.features.popover.description":
@@ -360,17 +481,15 @@ export const dict = {
   "prompt.features.quality.title": "Quality gates",
   "prompt.features.quality.description":
     "Compiles and tests after the agent edits code, and steers it to fix failures before finishing.",
-  "prompt.features.affective.title": "Mood sampling",
+  "prompt.features.affective.title": "Emotions steer the next sentence",
   "prompt.features.affective.description":
-    "Adapts the model's sampling to its appraised mood — steadier when frustrated, freer when exploring.",
+    "Reads which emotion state the agent is in after each sentence and writes the next one at that state's temperature: freer when frustrated or bored, more careful when focused or afraid.",
 
   "prompt.features.safeMode.title": "Safe mode",
   "prompt.features.safeMode.description":
     "Unattended, run shell commands only inside a sandbox — and refuse them where there is none.",
   "prompt.features.safeMode.description.more":
     "Off by default, so the agent can install packages, build and run tests on its own. Turning it on trades some of that away for a harder boundary. It changes nothing while you are here answering: chats you drive yourself run the same either way, and commands from an untrusted messenger contact stay confined whatever this says.",
-  "prompt.features.askBeforeChanges.title": "Ask before every change",
-  "prompt.features.askBeforeChanges.description": "Approval before commands or file changes.",
   "prompt.features.surgicalEdits.title": "Edits instead of overwriting",
   "prompt.features.surgicalEdits.description": "Make small, targeted file edits.",
   "prompt.features.contextBudget.title": "Context guard",
@@ -386,7 +505,7 @@ export const dict = {
   "prompt.posture.agent.description": "Recalls context and can work in this folder.",
   "prompt.posture.human.title": "Human",
   "prompt.posture.human.description":
-    "The instance's owner, as a first-class entity. No tools and no model-driven turns — the officers answer to this person.",
+    "The instance's operator, as a first-class entity. No tools and no model-driven turns — the officers answer to this person.",
   "prompt.features.thinkingBudget.title": "Thinking budget",
   "prompt.features.thinkingBudget.description":
     "Caps how long the model reasons before it must answer, and stops it looping. Turn off to let it think as long as it wants — useful for comparing the two on the same task.",
@@ -516,10 +635,8 @@ export const dict = {
   "dialog.server.edit.title": "Edit server",
 
   "dialog.server.menu.edit": "Edit",
-  "dialog.server.menu.default": "Set as default",
-  "dialog.server.menu.defaultRemove": "Remove default",
   "dialog.server.menu.delete": "Delete",
-  "dialog.server.status.default": "Default",
+  "dialog.server.status.default": "Home",
   "server.row.noUsername": "no username",
   "server.row.devBuild": "dev build",
 
@@ -587,7 +704,8 @@ export const dict = {
   "context.compactions.status.running": "Running",
 
   "context.stats.messages": "Messages",
-  "context.officerStats.title": "Officer Stats",
+  "context.officerStats.noChat": "No chat yet — stats appear once this officer has talked.",
+  "context.files.title": "Changes & files",
 
   "context.usage.tokens": "Tokens",
   "context.usage.usage": "Usage",
@@ -1035,6 +1153,8 @@ export const dict = {
   "settings.nudges.hook.repeated-tool": "The same tool repeats with the same result",
   "settings.nudges.hook.stuck": "The agent is repeating with no change in result",
   "settings.nudges.hook.session-restarted": "After a provider recovery restarts the session",
+  "settings.nudges.hook.scratch-cleanup": "When old scratch files are listed for deletion",
+  "settings.nudges.hook.working-folder": "When the working folder is new, changes, or after a compaction",
   "settings.nudges.hook.empty-turn": "A turn ends with no reply and no tool call",
   "settings.nudges.hook.announced-tool": "A turn promised a tool call and never made one",
   "settings.nudges.hook.finish-audit": "Finish audit (retired - never fires)",
@@ -1230,8 +1350,8 @@ export const dict = {
     "Which NovaClaw instance this window is talking to. Pick another to point the whole UI at it.",
   "settings.general.row.instance.default": "default",
   "settings.general.row.instance.temporary":
-    "Temporarily connected — this window returns to {{default}} (the default) next launch.",
-  "settings.general.row.instance.return": "Return to default",
+    "Connected for now — this window goes back to {{default}}, your home server, when you disconnect or relaunch.",
+  "settings.general.row.instance.return": "Disconnect",
   "settings.instances.discovered.title": "Discovered on your network",
   "settings.instances.discovered.rescan": "Scan again",
   "settings.instances.discovered.add": "Add this instance",
@@ -1476,8 +1596,6 @@ export const dict = {
 
   "settings.general.sounds.agent.title": "Agent",
   "settings.general.sounds.agent.description": "Play sound when the agent is complete or needs attention",
-  "settings.general.sounds.permissions.title": "Permissions",
-  "settings.general.sounds.permissions.description": "Play sound when a permission is required",
   "settings.general.sounds.errors.title": "Errors",
   "settings.general.sounds.errors.description": "Play sound when an error occurs",
 
@@ -1639,7 +1757,11 @@ export const dict = {
   "settings.models.config.thinkingBudget.name": "Thinking budget",
   "settings.models.config.thinkingBudget.desc": "Soft cap on the model's reasoning per turn.",
   "settings.models.config.thinkingBudget.desc.more":
-    "When it's reached, the harness nudges the model to wrap up and answer — curbing runaway thinking in smaller models. Blank uses the default (¼ of the context).",
+    "At two thirds the model is reminded to act soon; at the limit NovaClaw closes its thinking so it answers. Blank uses the default (¼ of the context). An officer's own reasoning budget, when set, wins.",
+  "settings.models.config.namedSpeakers.name": "Named speakers",
+  "settings.models.config.namedSpeakers.desc": "Sends your name and the colleague's name with each message, instead of only user and assistant.",
+  "settings.models.config.namedSpeakers.desc.more":
+    "Every message NovaClaw sends to this model then carries the standard `name` field: yours on what you wrote, the colleague's on what it wrote. A model server whose chat template uses that field shows the model named speakers, which helps a colleague stay itself rather than slide into a generic assistant. It applies only to colleagues with Visceral mode switched on (Mind tab), and only to servers that speak the OpenAI chat format. A server that does not use the field ignores it, so switching this on changes nothing there. Off by default: switch it on to compare, and off again if the model starts to misbehave.",
   "settings.models.config.thinkingEffort.name": "Thinking effort",
   "settings.models.config.thinkingEffort.desc": "How hard this model is told to think, sent with every request.",
   "settings.models.config.thinkingEffort.desc.more":
@@ -1858,6 +1980,44 @@ export const dict = {
   "settings.about.credits.title": "Built with open-source software",
   "settings.about.more":
     "…and many other open-source packages, each under its own license — see the NOTICE file for the full list.",
+  "settings.novagarb.title": "Media studio",
+  "settings.novagarb.description":
+    "NovaGarb is NovaClaw's sister app: a media studio that runs on your own GPU. Connected, it gives your agents pictures, video, music, sound effects, a voice, and ears for recordings and for what you say. NovaClaw works without it.",
+  "settings.novagarb.row.enabled.title": "Use NovaGarb",
+  "settings.novagarb.row.enabled.description": "Let agents make and listen to media through NovaGarb when it is running.",
+  "settings.novagarb.row.enabled.more":
+    "With this on, NovaClaw looks for a NovaGarb running on this computer and connects by itself. Agents then get three extra tools (make media, listen to a recording, train a voice or a look), a microphone button appears in the chat box, and an agent with Voice on reads its replies aloud. Everything stays on your own machines.",
+  "settings.novagarb.state.off": "Off",
+  "settings.novagarb.state.connected": "Connected",
+  "settings.novagarb.state.unavailable": "Not connected",
+  "settings.novagarb.state.off.detail": "Turn it on to look for NovaGarb.",
+  "settings.novagarb.connected.detail": "NovaGarb {{version}} at {{url}}",
+  "settings.novagarb.check": "Look again",
+  "settings.novagarb.toast.failed": "Could not update the NovaGarb connection",
+  "settings.novagarb.abilities.title": "What it can do right now",
+  "settings.novagarb.abilities.description":
+    "Each ability needs its own models on the GPU box. One that is not ready says what is missing.",
+  "settings.novagarb.abilities.ready": "Ready",
+  "settings.novagarb.abilities.notReady": "Not ready",
+  "settings.novagarb.abilities.missing": "NovaGarb did not say why.",
+  "settings.novagarb.kind.image": "Pictures",
+  "settings.novagarb.kind.edit": "Picture edits",
+  "settings.novagarb.kind.video": "Video",
+  "settings.novagarb.kind.music": "Music",
+  "settings.novagarb.kind.sound": "Sound effects",
+  "settings.novagarb.kind.speak": "Speech (a voice for agents)",
+  "settings.novagarb.kind.transcribe": "Speech to text (the microphone)",
+  "settings.novagarb.kind.describe": "Listening reports",
+  "settings.novagarb.kind.trainImage": "Training a look (image LoRA)",
+  "settings.novagarb.kind.trainVoice": "Training a voice",
+  "settings.novagarb.kind.trainMusic": "Training a musical style",
+  "settings.novagarb.remote.title": "A NovaGarb on another computer",
+  "settings.novagarb.remote.description":
+    "Leave these empty to use the NovaGarb on this computer. To use one elsewhere on your network, turn on \"Also answer other computers\" in NovaGarb's Config and copy its address and token here.",
+  "settings.novagarb.row.url.title": "Address",
+  "settings.novagarb.row.url.description": "For example http://192.168.1.20:7862.",
+  "settings.novagarb.row.token.title": "Token",
+  "settings.novagarb.row.token.description": "From the file .local/share/novagarb/service.json in the home folder of that computer.",
   "settings.webSearch.title": "Web Search",
   "settings.webSearch.description":
     "Web search just works out of the box — NovaClaw searches free engines in-process, no setup. Point it at your own SearXNG for richer results, or turn a built-in engine off if it starts misbehaving.",
@@ -1900,7 +2060,7 @@ export const dict = {
   "settings.computer.display.name": "Display",
   "settings.computer.windows.description": "On Windows, NovaClaw drives one application at a time, not a whole screen.",
   "settings.computer.windows.description.more":
-    "The agent names the program it wants (for example dosbox-x.exe) and you approve it when it asks. There is no display to set here.",
+    "The agent names the program it wants (for example firefox.exe) and you approve it when it asks. It works on that window in the background: the window stays where it is, and your mouse, your typing and your clipboard are left alone, so you can keep using other windows. There is no display to set here.",
   "settings.computer.windows.value": "Per app, on request",
 
   "settings.computer.display.description": "The X display the agent observes and clicks, for example :99.",
@@ -1909,78 +2069,9 @@ export const dict = {
   "settings.computer.screenshot.name": "Screenshot path",
   "settings.computer.screenshot.description":
     "Where screenshots are written on the machine serving the display. Defaults to a temporary file.",
-  "settings.computer.permission.name": "Ask before acting",
-  "settings.computer.permission.description":
-    "What happens when the agent wants to look at the screen or click something.",
-  "settings.computer.permission.ask": "Ask me every time",
-  "settings.computer.permission.allow": "Let it act on its own",
-  "settings.computer.permission.deny": "Never allow",
   "settings.computer.unset": "No display is set, so computer use is off. The agent will say so if it tries.",
   "settings.computer.save.failed": "Could not save the computer-use settings",
 
-  "settings.permissions.tool.read.title": "Read",
-  "settings.permissions.tool.read.description": "Read a file",
-  "settings.permissions.tool.edit.title": "Edit",
-  "settings.permissions.tool.edit.description": "Change part of an existing file",
-  "settings.permissions.tool.write.title": "Overwrite",
-  "settings.permissions.tool.write.description": "Replace everything in an existing file",
-  "settings.permissions.tool.create.title": "Create",
-  "settings.permissions.tool.create.description": "Create a new file",
-  "settings.permissions.tool.explore.title": "Explore",
-  "settings.permissions.tool.explore.description": "List and search through your files",
-  "settings.permissions.tool.bash.title": "Bash",
-  "settings.permissions.tool.bash.description": "Run shell commands",
-  "settings.permissions.tool.todowrite.title": "Todo Write",
-  "settings.permissions.tool.todowrite.description": "Update the todo list",
-  "settings.permissions.tool.webfetch.title": "Web Fetch",
-  "settings.permissions.tool.webfetch.description": "Fetch content from a URL",
-  "settings.permissions.tool.websearch.title": "Web Search",
-  "settings.permissions.tool.websearch.description": "Search the web",
-  "settings.permissions.tool.trash.title": "Move to Trash",
-  "settings.permissions.tool.trash.description": "Delete a file into a restorable Trash instead of erasing it",
-  "settings.permissions.tool.js.title": "Run JavaScript",
-  "settings.permissions.tool.js.description": "Evaluate a snippet of JavaScript and return its result",
-  "settings.permissions.tool.computer.title": "Use the Computer",
-  "settings.permissions.tool.computer.description": "Move the pointer, type, and read what is on screen",
-  "settings.permissions.tool.resource_status.title": "Resource Status",
-  "settings.permissions.tool.resource_status.description": "Read this machine's memory, disk and model load",
-  "settings.permissions.tool.recipe.title": "Recipes",
-  "settings.permissions.tool.recipe.description": "List and cook a recipe folder's instructions",
-  "settings.permissions.tool.revert.title": "Undo Changes",
-  "settings.permissions.tool.revert.description": "Roll recent file changes back",
-  "settings.permissions.tool.provision.title": "Set Up the Toolchain",
-  "settings.permissions.tool.provision.description": "Work out and record how to check, test and lint this project",
-  "settings.permissions.tool.define_tool.title": "Define a Tool",
-  "settings.permissions.tool.define_tool.description": "Create a new tool for itself while it works",
-  "settings.permissions.tool.register-app.title": "Add an App",
-  "settings.permissions.tool.register-app.description": "Put a new tile on the Home launcher",
-  "settings.permissions.tool.colleague.title": "Hand Off to a Colleague",
-  "settings.permissions.tool.colleague.description": "Give work to another named agent on the roster",
-  "settings.permissions.tool.coordination.title": "Coordination Board",
-  "settings.permissions.tool.coordination.description":
-    "Declare its own task on the team board, or set a direct report's",
-  "settings.permissions.tool.community_ask.title": "Ask the Swarm",
-  "settings.permissions.tool.community_ask.description": "Ask another user's Nova a question",
-  "settings.permissions.tool.community_say.title": "Answer the Swarm",
-  "settings.permissions.tool.community_say.description": "Answer a question another user's Nova asked",
-  "settings.permissions.tool.messenger.connect.title": "Connect a Messenger",
-  "settings.permissions.tool.messenger.connect.description": "Link one of your messaging accounts",
-  "settings.permissions.tool.messenger.initiate.title": "Start a Conversation",
-  "settings.permissions.tool.messenger.initiate.description": "Message someone who has not written first",
-  "settings.permissions.tool.messenger.moderate.title": "Moderate a Chat",
-  "settings.permissions.tool.messenger.moderate.description": "Act on other people's messages in a group",
-  "settings.permissions.tool.messenger.send.title": "Send a Message",
-  "settings.permissions.tool.messenger.send.description": "Reply in a conversation someone else started",
-  "settings.permissions.tool.plan_enter.title": "Enter Analyze Mode",
-  "settings.permissions.tool.plan_enter.description": "Switch to read-only planning",
-  "settings.permissions.tool.plan_exit.title": "Leave Analyze Mode",
-  "settings.permissions.tool.plan_exit.description": "Switch back from read-only planning",
-  "settings.permissions.tool.external_directory_read.title": "Read External Directory",
-  "settings.permissions.tool.external_directory_read.description":
-    "Read host-readable files outside the project directory; available in every permission mode and never grants writes there",
-  "settings.permissions.tool.external_directory_write.title": "Write External Directory",
-  "settings.permissions.tool.external_directory_write.description":
-    "Modify, create, or delete files outside the project directory",
 
   "session.gone.title": "This chat was deleted or has expired",
   "session.gone.body":
@@ -2062,7 +2153,10 @@ export const dict = {
   "agentConfig.horizonLength": "Horizon Length",
   "agentConfig.horizonDays": "days",
   "agentConfig.horizonHelp":
-    "The officer's scratch folder tidies itself. Files left unchanged this many days go on trash-list.txt and are deleted at the next review if still unchanged. A finished git worktree goes whole once it is clean; its branch stays in the repository. Files named in the officer's memos are kept, and project folders are outside this cleanup. The officer is never asked to clean up.",
+    "Files left unchanged this many days go on trash-list.txt and are deleted at the next review if still unchanged. A finished git worktree goes whole once it is clean; its branch stays in the repository. Files in the scratch folder's saved folder, and files named in the officer's memos, are always kept; project folders are outside this cleanup. When the list is written, the officer is told once to move keepers into ./saved.",
+  "agentConfig.scratchCleanup": "Clean up scratch folder",
+  "agentConfig.scratchCleanupHelp":
+    "Off: nothing in this officer's scratch folder is ever listed or deleted, and it gets no cleanup warning.",
   "agentConfig.mind": "Model",
   "agentConfig.modeNotApplied": "Mode saved, but this chat kept its old one",
   "agentConfig.modeNotAppliedWhy":
@@ -2094,10 +2188,13 @@ export const dict = {
   "agentConfig.modelUnavailableHelp":
     "This officer is set to {{model}}, which this instance does not list right now, so its turns run on another model until it is back.",
   "agentConfig.reasoningBudget": "Reasoning budget",
-  "agentConfig.reasoningBudgetModel": "Model default",
-  "agentConfig.reasoningBudgetDefault": "Uses the selected model's reasoning budget.",
+  "agentConfig.reasoningBudgetModel": "Default (¼ of the context)",
+  "agentConfig.reasoningBudgetDefault": "Uses the model's budget: a quarter of its context unless the model sets its own.",
   "agentConfig.reasoningBudgetOff": "Reasoning is off — answer directly.",
-  "agentConfig.reasoningBudgetCustom": "Wrap up reasoning after about {{tokens}} tokens, then answer.",
+  "agentConfig.reasoningBudgetUnlimited": "Unlimited",
+  "agentConfig.reasoningBudgetUnlimitedHelp":
+    "No limit: the agent thinks as long as it likes. Risky on small models, which can think until the reply runs out.",
+  "agentConfig.reasoningBudgetCustom": "Reminded to act soon at two thirds; reasoning is closed after about {{tokens}} tokens.",
   "agentConfig.maxToolTimeout": "Maximum tool wait (minutes)",
   "agentConfig.maxToolTimeoutDefault": "10 minutes",
   "agentConfig.schedulerSlice": "Scheduler slice",
@@ -2122,6 +2219,10 @@ export const dict = {
   "agentConfig.mode.agent": "Unattended",
   "agentConfig.strict": "Strict — verify each step, and retry a step that fails",
   "agentConfig.computerUse": "Computer Use — see the screen and drive the mouse and keyboard",
+  "agentConfig.fullAccess": "Full access",
+  "agentConfig.fullAccessLabel": "Let {{name}} read and change anything on this computer",
+  "agentConfig.fullAccessHelp":
+    "Without it, {{name}} works only in its project folder and its own scratch folder, and asks you nothing. Full access also lets it act for the whole instance: change settings, read other officers' plans, save shared recipes, add Home tiles, speak in the community and start new messenger conversations. Turn it on only when its job truly reaches past its own project.",
   "agentConfig.computerUse.on": "On — this colleague can control the desktop, and asks before installing anything new",
   "agentConfig.computerUse.off":
     "Off — the tool is taken out of this colleague's reach entirely, not just refused when it tries",
@@ -2199,22 +2300,18 @@ export const dict = {
   "command.session.previous.unseen": "Previous unread chat",
   "command.session.next.unseen": "Next unread chat",
   "community.title": "Your place in the Swarm",
-  "community.consent.intro":
-    "NovaClaw instances can talk to each other directly — yours and other people's. It is off until you turn it on, and there are four things to know first.",
-  "community.consent.moderation.title": "Nobody moderates this.",
+  "community.consent.intro": "Trigger warning. Read this before you join.",
+  "community.consent.moderation.title": "Unmoderated.",
   "community.consent.moderation.body":
-    "There is no company in the middle, which also means there is no one to delete what a stranger writes or to appeal to. You may see things you find offensive or upsetting. You can block people, and that is the only power anyone has here.",
-  "community.consent.ip.title": "Other people will see your IP address.",
+    "The Swarm puts free speech first, so nobody filters it. You will see whatever people post. You can block anyone; that's it. Thin-skinned? Leave it off.",
+  "community.consent.ip.title": "Not anonymous.",
   "community.consent.ip.body":
-    "Because there is no central server, your machine connects directly to theirs — so anyone you talk to learns roughly where you are, in the way any direct connection reveals.",
-  "community.consent.address.title": "Your address spreads to the people you meet.",
-  "community.consent.address.body":
-    "Peers pass addresses to each other so strangers can find the network without anyone running a server — so an address you use can reach people you never spoke to. Listing yourself in the public directory, where anyone can find you without ever talking to you, is a separate switch that stays off until you set an address yourself.",
-  "community.consent.notes.title": "Your instance keeps notes about people.",
+    "Peers you connect to see your IP address and can pass it on to others.",
+  "community.consent.notes.title": "Your Nova keeps notes on peers.",
   "community.consent.notes.body":
-    "When it deals with someone — asks them something, is answered or refused — it records how that went, in its own words, so it can judge who is worth listening to later. The notes are written by the AI, they are about identifiable people, and nothing here sends them anywhere: no peer can ask for them. Your own agent does read them, because that is what they are for. Forgetting someone deletes theirs.",
-  "community.consent.reversible": "You can turn it off again at any time, here in Swarm settings.",
-  "community.consent.accept": "I understand — turn it on",
+    "Private, on this machine only, so it learns who is worth listening to. Forget a peer and its notes go too.",
+  "community.consent.reversible": "You can turn it off any time.",
+  "community.consent.accept": "Got it — turn it on",
   "community.off.body": "Swarm is turned off. Nothing goes in or out, and other instances cannot reach yours.",
   "community.off.turnOn": "Turn it back on",
   "community.airgap.body":
@@ -2272,9 +2369,6 @@ export const dict = {
   "community.offers.needProject": "Open a project first — the check that this endpoint works runs against one.",
   "community.offers.offered": "Offered. Peers see it next time they look.",
   "community.offers.withdrawn": "Withdrawn. Peers that already copied it keep theirs until they look again.",
-  "community.contacts.savedNoAddress":
-    "Saved. You have no address for them yet — find them first, or ask them for one.",
-  "community.contacts.savedUnreachable": "Saved to your copy. They could not be reached just now.",
   "community.find.refusedAirgap": "Offline mode is on, so nothing was looked for. Turn it off in Settings to search.",
   "community.find.refusedOff": "Swarm is off on this instance, so nothing was looked for. Turn it on above to search.",
   "community.contacts.nothingAnswered": "Nothing answered there, so nobody was added. Check the address and try again.",

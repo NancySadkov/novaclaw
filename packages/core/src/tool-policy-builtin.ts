@@ -25,7 +25,7 @@ const REFUSE: readonly { readonly pattern: RegExp; readonly why: string }[] = [
   },
 ]
 
-const APPROVE: readonly { readonly pattern: RegExp; readonly why: string }[] = [
+const FULL_ACCESS: readonly { readonly pattern: RegExp; readonly why: string }[] = [
   {
     pattern: /\bgit\s+push\b[^\n]*(?:--force(?!-with-lease)|(?:^|\s)-f(?:\s|$))/,
     why: "a force push can discard commits on the remote that are not in this checkout",
@@ -50,7 +50,7 @@ const COMMAND_FIELD: Readonly<Record<string, string>> = { bash: "command" }
 
 export const irreversibleShell: ToolPolicy.Provider = {
   id: "irreversible-shell",
-  describe: "Refuses host-wide irreversible shell commands, and asks before the recoverable-but-costly ones.",
+  describe: "Refuses host-wide irreversible shell commands, and keeps the recoverable-but-costly ones for officers with full access.",
   evaluate: (request) =>
     Effect.sync((): ToolPolicy.Outcome => {
       const field = COMMAND_FIELD[request.tool]
@@ -65,13 +65,11 @@ export const irreversibleShell: ToolPolicy.Provider = {
             reason: `the command was refused because ${entry.why}`,
           }
 
-      for (const entry of APPROVE)
+      for (const entry of FULL_ACCESS)
         if (entry.pattern.test(command))
           return {
-            type: "approve",
-            action: "irreversible_shell",
-            resources: [command],
-            reason: `${entry.why} — approve it only if that is what you meant`,
+            type: "full-access",
+            reason: `${entry.why}, so it runs only for an officer with full access`,
           }
 
       if (SUDO.test(command))

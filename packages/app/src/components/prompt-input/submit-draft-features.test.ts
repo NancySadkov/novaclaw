@@ -35,7 +35,7 @@ const kernelFeatures = (): string[] => {
   return [...block![1]!.matchAll(/"([A-Za-z]+)"/g)].map((match) => match[1]!)
 }
 
-const base = { permissionMode: "ask", strict: undefined, mode: undefined, agent: undefined } as const
+const base = { strict: undefined, mode: undefined, agent: undefined } as const
 
 describe("a draft's Tuning switches reach session.create", () => {
   test("every kernel feature is a draft feature, and vice versa", () => {
@@ -77,16 +77,6 @@ describe("a draft's Tuning switches reach session.create", () => {
     expect(newSessionCreateBody({ ...base, features: undefined })).toEqual({})
     expect(
       newSessionCreateBody({
-        permissionMode: "plan",
-        strict: undefined,
-        features: undefined,
-        mode: undefined,
-        agent: undefined,
-      }),
-    ).toEqual({ permissionMode: "plan" })
-    expect(
-      newSessionCreateBody({
-        permissionMode: "ask",
         strict: { enabled: true, attempts: 3 },
         features: undefined,
         mode: "goal-oriented",
@@ -95,7 +85,6 @@ describe("a draft's Tuning switches reach session.create", () => {
     ).toEqual({ strict: { enabled: true, attempts: 3 }, type: "goal-oriented" })
     expect(
       newSessionCreateBody({
-        permissionMode: "ask",
         strict: undefined,
         features: undefined,
         mode: "interactive",

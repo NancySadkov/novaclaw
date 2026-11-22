@@ -14,7 +14,6 @@ const APPLIED = "src/config/plugin/agent.ts"
 const CONSUMED: Record<string, { readonly reader: string; readonly why: string }> = {
   model: { reader: APPLIED, why: "parsed into `agent.model` as {providerID, id} — a shape change, not a copy" },
   variant: { reader: APPLIED, why: "folded into `agent.model.variant`, which only exists once a model does" },
-  permissions: { reader: APPLIED, why: "PUSHED onto the ruleset, never assigned — order is the whole semantics" },
   disabled: {
     reader: "src/agent.ts",
     why:

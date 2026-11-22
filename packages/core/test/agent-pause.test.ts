@@ -10,18 +10,12 @@ const code = (t: string) => t.replace(/\/\*[\s\S]*?\*\//g, " ").replace(/(^|[^:]
 
 describe("disabled pauses, it does not remove", () => {
   const plugin = code(read("config/plugin/agent.ts"))
-  const permission = code(read("permission.ts"))
   const agent = code(read("agent.ts"))
 
   test("the config door MARKS the agent instead of removing it", () => {
     expect(plugin).toContain("AgentV2.effectivePausedFromStored(stored)")
     expect(plugin).toMatch(/record\.paused\s*=\s*value/)
     expect(plugin).not.toContain("draft.remove(agentID)")
-  })
-
-  test("a paused colleague is denied through the SAME ruleset as a missing one", () => {
-    expect(permission).toContain("agent?.paused === true) return missingAgentPermissions")
-    expect(permission).toContain("agent?.permissions ?? missingAgentPermissions")
   })
 
   test("a paused colleague is never the instance's fallback agent", () => {

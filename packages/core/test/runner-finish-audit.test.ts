@@ -68,6 +68,12 @@ describe("exit requests are reviewed before completion", () => {
     expect((audit.tools ?? []).length).toBeGreaterThan(0)
     expect(audit.system).toEqual(harness.requests[0]!.system)
     expect(JSON.stringify(audit.messages)).toContain("Do the work, then exit.")
+    expect(audit.tools).toEqual(harness.requests[0]!.tools)
+    expect(audit.toolChoice?.type).toBe("none")
+    expect(audit.messages.slice(0, harness.requests[0]!.messages.length)).toEqual([...harness.requests[0]!.messages])
+    const reviewed = JSON.stringify(audit.messages.slice(harness.requests[0]!.messages.length))
+    expect(reviewed).toContain("exit-call")
+    expect(reviewed).toContain(FinishAudit.REVIEW_MARKER)
     expect(harness.requests).toHaveLength(1)
     expect(result).toBe("implemented and verified")
     expect(

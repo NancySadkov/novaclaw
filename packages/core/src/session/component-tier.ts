@@ -5,14 +5,9 @@ import type { SessionComponentRegistry } from "./component-registry"
 export const TIERS = ["operational", "privileged"] as const
 export type Tier = (typeof TIERS)[number]
 
-export const TIER_ACTION = {
-  privileged: "session_privileged",
-} as const
-
 export const CROSS_READ_KIND_TIERS: Record<SessionComponentRegistry.KernelKind, Tier> = {
   title: "operational",
   tuning: "operational",
-  permission_mode: "operational",
   working_folder: "operational",
   missing_working_folder: "operational",
   device: "operational",

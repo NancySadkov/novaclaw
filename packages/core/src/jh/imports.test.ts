@@ -13,7 +13,6 @@ function violationFor(filename: string, spec: string): string | undefined {
   if (spec.startsWith("./")) return undefined
   if (spec === "../util/hash") return undefined
   if (spec === "../util/path") return undefined
-  if (spec === "../affective") return undefined
   if (spec === "../util/kill-tree") return undefined
   if (spec === "../util/owned-processes") return undefined
   if (spec === "../util/token") return undefined

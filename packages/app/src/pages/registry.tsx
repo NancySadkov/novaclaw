@@ -233,7 +233,7 @@ function RegistryAppPage() {
     "rounded-md px-2.5 py-1 text-xs font-medium text-v2-text-text-muted transition-colors hover:bg-v2-background-bg-layer-02 disabled:pointer-events-none disabled:opacity-40"
 
   return (
-    <AppPage class="registry-app flex flex-col overflow-hidden">
+    <AppPage class="registry-app flex flex-col overflow-clip">
       <AppPageHeader glyph="registry" title="Registry" hint="Instance database" />
       <A href="/debug" class="border-b border-v2-border-border-base px-4 py-2 text-xs text-v2-text-text-muted hover:text-v2-text-text-base">← Debug</A>
       <div class="registry-workspace flex min-h-0 flex-1">

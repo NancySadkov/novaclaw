@@ -44,12 +44,12 @@ describe("a failed ask says WHICH half failed", () => {
 })
 
 describe("what asking may not do", () => {
-  test("🔴 it is refused BEFORE the permission card when nothing can leave the machine", () => {
+  test("🔴 it is refused BEFORE anything is sent when nothing can leave the machine", () => {
     const branch = toolSource.slice(toolSource.indexOf('if (input.op === "ask")'))
     const gate = branch.indexOf("CommunityConsent.participates")
-    const assertion = branch.indexOf("permission.assert")
+    const sending = branch.indexOf("sync.askPeer")
     expect(gate).toBeGreaterThan(-1)
-    expect(gate, "the participation gate must come before the permission card").toBeLessThan(assertion)
+    expect(gate, "the participation gate must come before the question leaves").toBeLessThan(sending)
   })
 
   test("🔴 the airgap and 'not joined' are told APART, because the fixes differ", () => {

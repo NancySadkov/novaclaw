@@ -1,5 +1,6 @@
 import { app, dialog } from "electron"
 import { desktopExecutableName, desktopHelp, desktopOptionError, parseDesktopInvocation } from "./desktop-cli"
+import { prepareInstanceHome } from "./instance-home"
 import { guardStdio } from "./stdio-guard"
 
 const executable = desktopExecutableName(process.execPath)
@@ -15,21 +16,30 @@ if (invocation.action === "help") {
   process.stderr.write(desktopOptionError(executable, invocation.message))
   app.exit(2)
 } else {
-  if (invocation.options.mode !== "server") guardStdio()
-  const entry =
-    invocation.options.mode === "server"
-      ? invocation.options.desktopService
-        ? import("./headless-server").then(({ runHeadlessServer }) => runHeadlessServer(invocation.options))
-        : import("./server-only-launcher").then(({ runServerOnlyLauncher }) => runServerOnlyLauncher(invocation.options))
-      : import("./application").then(({ runDesktop }) => runDesktop(invocation.options))
-  void entry
-    .catch((error) => {
-      if (invocation.options.mode === "server") {
-        process.stderr.write(`NovaClaw server failed: ${error instanceof Error ? error.message : String(error)}\n`)
-      } else {
-        console.error("Desktop startup failed", error)
-        dialog.showErrorBox("NovaClaw could not start", "Desktop startup failed. Please try again.")
-      }
-      app.exit(1)
-    })
+  const options = invocation.options
+  const startupFailed = (error: unknown) => {
+    if (options.mode === "server") {
+      process.stderr.write(`NovaClaw server failed: ${error instanceof Error ? error.message : String(error)}\n`)
+    } else {
+      console.error("Desktop startup failed", error)
+      dialog.showErrorBox("NovaClaw could not start", "Desktop startup failed. Please try again.")
+    }
+    app.exit(1)
+  }
+  try {
+    const home =
+      options.mode === "server"
+        ? prepareInstanceHome(options.desktopService ? "server" : "launcher", true)
+        : prepareInstanceHome("client", options.mode === "both")
+    if (options.mode !== "server") guardStdio()
+    const entry =
+      options.mode === "server"
+        ? options.desktopService
+          ? import("./headless-server").then(({ runHeadlessServer }) => runHeadlessServer(options, home))
+          : import("./server-only-launcher").then(({ runServerOnlyLauncher }) => runServerOnlyLauncher(options, home))
+        : import("./application").then(({ runDesktop }) => runDesktop(options, home))
+    void entry.catch(startupFailed)
+  } catch (error) {
+    startupFailed(error)
+  }
 }

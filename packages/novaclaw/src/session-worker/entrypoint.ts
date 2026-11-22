@@ -8,6 +8,15 @@ import { SessionWorkerClient } from "./client"
 import { SessionWorkerCapabilities } from "./capabilities"
 import * as ProtocolWrite from "./protocol-write"
 import { SessionWorkerFraming } from "./protocol-framing"
+import { StallWatch } from "./stall-watch"
+import { TimerGuard } from "./timer-guard"
+import { FiberReentry } from "./fiber-reentry"
+import { StallLabel } from "@novaclaw/core/util/stall-label"
+import { OpenSpans } from "@novaclaw/core/util/open-spans"
+import { errorChain } from "@novaclaw/core/util/error"
+import { ConnectionPermit } from "@novaclaw/core/database/connection-permit"
+import { Global } from "@novaclaw/core/global"
+import path from "node:path"
 
 export interface Context {
   readonly lease: SessionExecutionAttempt.Lease
@@ -22,7 +31,18 @@ export interface Input {
   readonly drain: (context: Context) => Promise<void>
   readonly heartbeatIntervalMs?: number
   readonly classifyError?: (error: unknown) => { readonly classification: string; readonly detail?: string }
+  readonly stallRecordFile?: string
 }
+
+export interface Failure {
+  readonly classification: string
+  readonly detail: string
+}
+
+export const failureOf = (error: unknown): Failure => ({
+  classification: "worker-failure",
+  detail: errorChain(error) || "unknown worker failure",
+})
 
 const identityOf = (start: typeof SessionWorkerProtocol.Start.Type) => ({
   version: SessionWorkerProtocol.VERSION,
@@ -43,6 +63,84 @@ export async function run(input: Input): Promise<"settled" | "yielded" | "interr
   if (!decoded.ok || decoded.message.type !== "start") throw new Error("session worker expected a valid start envelope")
   const start = decoded.message
   const lease = { ...identityOf(start), ownerID: `worker_${process.pid}` }
+  let wedged = false
+  const stallFile = input.stallRecordFile ?? path.join(Global.Path.log, StallWatch.RECORD_FILE)
+  let heapSnapshotFile: string | undefined
+  const snapshotHeapOnce = (): string | undefined => {
+    if (heapSnapshotFile !== undefined) return heapSnapshotFile
+    heapSnapshotFile = StallWatch.writeHeapSnapshot(path.dirname(stallFile), process.pid)
+    return heapSnapshotFile
+  }
+  const removeReentryProbe = FiberReentry.install((reentry) =>
+    StallWatch.appendDetail(stallFile, {
+      kind: "fiber-reentered",
+      at: Date.now(),
+      pid: process.pid,
+      sessionID: start.sessionID,
+      attemptID: start.attemptID,
+      reentry,
+      rescued: TimerGuard.stats(),
+    }),
+  )
+  let lastRescueRecordAt = 0
+  const removeTimerGuard = TimerGuard.install({
+    onRescue: (rescue) => {
+      const now = Date.now()
+      if (now - lastRescueRecordAt < 10_000) return
+      lastRescueRecordAt = now
+      StallWatch.appendDetail(stallFile, {
+        kind: "timer-rescued",
+        timer: rescue.kind,
+        at: now,
+        pid: process.pid,
+        sessionID: start.sessionID,
+        attemptID: start.attemptID,
+        overdueMs: rescue.overdueMs,
+        rescued: TimerGuard.stats(),
+        effectBeatAgoMs: TimerGuard.effectBeatAgoMs(now),
+      })
+    },
+  })
+  const stopStallWatch = StallWatch.start({
+    file: stallFile,
+    sessionID: start.sessionID,
+    attemptID: start.attemptID,
+    onWedged: () => {
+      wedged = true
+      StallWatch.appendDetail(stallFile, {
+        kind: "wedged-detail",
+        at: Date.now(),
+        pid: process.pid,
+        sessionID: start.sessionID,
+        attemptID: start.attemptID,
+        pendingRPC: client.pendingTypes(),
+        phases: StallLabel.openPhaseLabels(),
+        spans: OpenSpans.snapshot(),
+        connectionHeldBy: ConnectionPermit.current(),
+        effectBeatAgoMs: TimerGuard.effectBeatAgoMs(),
+        rescued: TimerGuard.stats(),
+        heapSnapshot: snapshotHeapOnce(),
+      })
+    },
+  })
+  const stopQuietWatch = StallWatch.watchQuiet({
+    report: (quietMs) =>
+      StallWatch.appendDetail(stallFile, {
+        kind: "quiet",
+        at: Date.now(),
+        pid: process.pid,
+        sessionID: start.sessionID,
+        attemptID: start.attemptID,
+        quietMs,
+        pendingRPC: client.pendingTypes(),
+        phases: StallLabel.openPhaseLabels(),
+        spans: OpenSpans.snapshot(),
+        connectionHeldBy: ConnectionPermit.current(),
+        effectBeatAgoMs: TimerGuard.effectBeatAgoMs(),
+        rescued: TimerGuard.stats(),
+        heapSnapshot: snapshotHeapOnce(),
+      }),
+  })
   const abort = new AbortController()
   let rejectProtocol!: (error: Error) => void
   const protocolFailure = new Promise<never>((_resolve, reject) => {
@@ -101,13 +199,16 @@ export async function run(input: Input): Promise<"settled" | "yielded" | "interr
 
   emit({ ...identityOf(start), type: "ready", workerPID: process.pid })
   const heartbeat = setInterval(
-    () => emit({ ...identityOf(start), type: "heartbeat", at: Date.now() }),
+    () => {
+      if (!wedged) emit({ ...identityOf(start), type: "heartbeat", at: Date.now() })
+    },
     input.heartbeatIntervalMs ?? 1_000,
   )
   heartbeat.unref?.()
   const beatProbe =
     process.env.NOVACLAW_BEAT_PROBE !== "0"
       ? setInterval(() => {
+          if (wedged) return
           const at = Date.now()
           const usage = process.resourceUsage()
           process.stderr.write(
@@ -161,13 +262,14 @@ export async function run(input: Input): Promise<"settled" | "yielded" | "interr
       emit({ ...identityOf(start), type: "yielded" })
       return "yielded"
     }
-    const failure = input.classifyError?.(error) ?? {
-      classification: "worker-failure",
-      detail: error instanceof Error ? error.message : "unknown worker failure",
-    }
+    const failure = input.classifyError?.(error) ?? failureOf(error)
     emit({ ...identityOf(start), type: "failed", ...failure })
     return "failed"
   } finally {
+    stopStallWatch()
+    stopQuietWatch()
+    removeTimerGuard()
+    removeReentryProbe()
     stopPropagating()
     clearInterval(heartbeat)
     if (beatProbe) clearInterval(beatProbe)

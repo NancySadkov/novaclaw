@@ -16,7 +16,6 @@ import { useLayout } from "@/context/layout"
 import {
   useLocal,
   type FeatureChoices,
-  type PermissionMode,
   type SessionModeChoice,
   type StrictChoice,
 } from "@/context/local"
@@ -46,7 +45,6 @@ const DRAFT_FEATURES = {
   affective: true,
   thinkingBudget: true,
   surgicalEdits: true,
-  askBeforeChanges: true,
   safeMode: true,
   contextBudget: true,
   shortChat: true,
@@ -55,7 +53,6 @@ const DRAFT_FEATURES = {
 export const DRAFT_FEATURE_NAMES = Object.keys(DRAFT_FEATURES) as readonly SessionFeatureName[]
 
 export type NewSessionDraft = {
-  permissionMode: PermissionMode
   strict: StrictChoice | undefined
   features: FeatureChoices | undefined
   mode: SessionModeChoice | undefined
@@ -63,7 +60,6 @@ export type NewSessionDraft = {
 }
 
 export type NewSessionCreateBody = Partial<Record<SessionFeatureName, boolean>> & {
-  permissionMode?: PermissionMode
   strict?: StrictChoice
   type?: Exclude<SessionModeChoice, "interactive">
   agent?: string
@@ -77,7 +73,6 @@ export function newSessionCreateBody(draft: NewSessionDraft): NewSessionCreateBo
   }
   return {
     ...(draft.agent !== undefined ? { agent: draft.agent } : {}),
-    ...(draft.permissionMode !== "ask" ? { permissionMode: draft.permissionMode } : {}),
     ...(draft.strict !== undefined ? { strict: draft.strict } : {}),
     ...features,
     ...(draft.mode !== undefined && draft.mode !== "interactive" ? { type: draft.mode } : {}),
@@ -146,6 +141,9 @@ export async function sendFollowupDraft(input: FollowupSendInput): Promise<strin
         id: messageID,
         type: "user",
         text,
+        ...(images.length === 0
+          ? {}
+          : { files: images.map((image) => ({ uri: image.dataUrl, mime: image.mime, name: image.filename })) }),
         time: { created: Date.now() },
         metadata: { [OPTIMISTIC_METADATA_KEY]: true },
       })
@@ -194,6 +192,7 @@ export async function sendFollowupDraft(input: FollowupSendInput): Promise<strin
       sessionID: input.draft.sessionID,
       id: messageID,
       prompt,
+      delivery: "steer",
     })
     kickPendingPrompts()
     const landed = admitted.data?.data?.sessionID
@@ -417,7 +416,6 @@ export function createPromptSubmit(input: PromptSubmitInput) {
       const created = await client.v2.session
         .create(
           newSessionCreateBody({
-            permissionMode: local.permissionMode.current(),
             strict: local.strict.current(),
             features: local.features.current(),
             mode: local.mode.current(),

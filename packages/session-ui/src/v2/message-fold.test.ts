@@ -172,34 +172,6 @@ describe("applySessionNextEvent", () => {
     })
   })
 
-  test("permission.changed → first-class permission card message", () => {
-    const messages = fold(
-      [],
-      ev("session.next.permission.changed", {
-        timestamp: 3,
-        sessionID: "s",
-        messageID: "msg_permission",
-        op: "lower",
-        previous: "bypass",
-        mode: "plan",
-        ceiling: "bypass",
-        justification: "reading the codebase first; changing nothing yet",
-      }),
-    )
-    expect(messages).toEqual([
-      {
-        id: "msg_permission",
-        type: "permission-changed",
-        op: "lower",
-        previous: "bypass",
-        mode: "plan",
-        ceiling: "bypass",
-        justification: "reading the codebase first; changing nothing yet",
-        time: { created: 3 },
-      },
-    ])
-  })
-
   test("builds an assistant turn: step → text stream → tool → step.ended", () => {
     const messages = fold(
       [],
@@ -374,6 +346,38 @@ describe("applySessionNextEvent", () => {
       expect(reasoning.text).toBe("think")
       expect(reasoning.time?.completed).toBe(6)
     }
+  })
+
+  test("🔴 a live piece that arrives after the checkpoint covering it is not written twice", () => {
+    const base = { sessionID: "s", assistantMessageID: "msg_a" }
+    const messages = fold(
+      [],
+      stepStarted("s", "msg_a"),
+      ev("session.next.text.started", { timestamp: 3, ...base, textID: "t1" }),
+      ev("session.next.text.delta", { timestamp: 4, ...base, textID: "t1", offset: 0, delta: "when the light comes" }),
+      ev("session.next.text.progress", {
+        timestamp: 5,
+        ...base,
+        textID: "t1",
+        offset: 0,
+        delta: "when the light comes through the curtains",
+      }),
+      ev("session.next.text.delta", { timestamp: 5, ...base, textID: "t1", offset: 20, delta: " through the curtains" }),
+      ev("session.next.text.delta", { timestamp: 6, ...base, textID: "t1", offset: 41, delta: " before coffee." }),
+      ev("session.next.reasoning.started", { timestamp: 7, ...base, reasoningID: "r1" }),
+      ev("session.next.reasoning.progress", { timestamp: 8, ...base, reasoningID: "r1", offset: 0, delta: "thinking" }),
+      ev("session.next.reasoning.delta", { timestamp: 8, ...base, reasoningID: "r1", offset: 0, delta: "thinking" }),
+      ev("session.next.tool.input.started", { timestamp: 9, ...base, callID: "c1", name: "read" }),
+      ev("session.next.tool.input.progress", { timestamp: 10, ...base, callID: "c1", offset: 0, delta: '{"a":1}' }),
+      ev("session.next.tool.input.delta", { timestamp: 10, ...base, callID: "c1", offset: 4, delta: "1}" }),
+    )
+    const content = findAssistant(messages, "msg_a")!.content
+    const text = content.find((part) => part.type === "text")
+    const reasoning = content.find((part) => part.type === "reasoning")
+    const tool = content.find((part) => part.type === "tool")
+    expect(text?.type === "text" ? text.text : undefined).toBe("when the light comes through the curtains before coffee.")
+    expect(reasoning?.type === "reasoning" ? reasoning.text : undefined).toBe("thinking")
+    expect(tool?.type === "tool" && tool.state.status === "pending" ? tool.state.input : undefined).toBe('{"a":1}')
   })
 
   test("durable stream checkpoints converge after reconnect without duplicating live deltas", () => {
@@ -602,10 +606,38 @@ describe("mergeNativeMessages", () => {
     expect(mergeNativeMessages([], [old, notice]).map((m) => m.id)).toEqual(["msg_earlier", "msg_task"])
   })
 
-  test("an UNSEQUENCED message sorts last — it has not been through the aggregate, so it is newest", () => {
+  test("an UNSEQUENCED live message still lands after the settled page it follows", () => {
     const settled = { ...assistantMsg("msg_1", 1000, { completed: 1100 }), seq: 5 } as SessionMessage
-    const inFlight = assistantMsg("msg_2", 900)
+    const inFlight = assistantMsg("msg_2", 1200)
     expect(mergeNativeMessages([inFlight], [settled]).map((m) => m.id)).toEqual(["msg_1", "msg_2"])
+  })
+
+  test("a live message adopts the durable sequence when an equal fetch proves it persisted", () => {
+    const live = userMsg("msg_1", 1)
+    const fetched = { ...userMsg("msg_1", 1), seq: 7 } as SessionMessage
+    const merged = mergeNativeMessages([live], [fetched], { authoritative: true, asOf: 100 })
+
+    expect(merged[0], "identity is preserved, so the transcript is not rebuilt").toBe(live)
+    expect(merged[0]!.seq, "without its sequence it would sort below every later message").toBe(7)
+  })
+
+  test("a live in-flight copy that wins a reconcile still adopts the fetched sequence", () => {
+    const live = assistantMsg("msg_1", 1, { text: "streaming" })
+    const fetched = { ...assistantMsg("msg_1", 1, { text: "" }), seq: 9 } as SessionMessage
+    const merged = mergeNativeMessages([live], [fetched], { authoritative: true, asOf: 100 })
+
+    expect(merged[0], "the live deltas win over a lagging fetch").toBe(live)
+    expect(merged[0]!.seq).toBe(9)
+  })
+
+  test("🔴 an already-settled message that never carried a sequence does not jump to the end", () => {
+    const orphan = userMsg("msg_old", 100)
+    const later = { ...userMsg("msg_new", 200), seq: 2 } as SessionMessage
+
+    expect(
+      mergeNativeMessages([orphan], [later]).map((m) => m.id),
+      "a missing sequence on a settled row must fall back to its created time, not claim newest",
+    ).toEqual(["msg_old", "msg_new"])
   })
 
   test("falls back to created then id when nothing carries a sequence", () => {

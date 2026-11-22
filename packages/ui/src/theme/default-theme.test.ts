@@ -111,18 +111,6 @@ const LEDGER: { path: string; why: string }[] = [
     path: "packages/ui/src/theme/default-theme.test.ts",
     why: "by design — this ledger",
   },
-  {
-    path: "packages/app/src/theme-preload.test.ts",
-    why: "by design — it exercises the preload's own legacy migration",
-  },
-  {
-    path: "packages/app/public/oc-theme-preload.js",
-    why:
-      "by design — it is the first-paint script's own copy of the migration. It runs before any module " +
-      "loads, so it cannot import LEGACY_THEME_IDS and must name both legacy ids as literals to map " +
-      "them onto the brand default. This row can never be removed while the migration is owed; it " +
-      "shrinks only when LEGACY_THEME_IDS itself is retired.",
-  },
 ]
 
 let scanned: string[] | undefined

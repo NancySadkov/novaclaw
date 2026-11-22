@@ -16,15 +16,15 @@ const toolSummaryBody = () => {
 }
 
 describe("the tool-output summary is admitted as the officer's session", () => {
-  test("its maintenance input is built by the shared constructor with the turn's session and device", () => {
-    expect(toolSummaryBody()).toContain(
-      'maintenance: SessionScheduler.maintenanceInput(sessionID, "tool-output-summary", device)',
-    )
+  test("it runs on the turn's own seat through the scheduler", () => {
+    const body = toolSummaryBody()
+    expect(body).toContain("scheduler,")
+    expect(body).toContain("seat,")
   })
 
   test("the same generate call carries the turn's model and guard", () => {
     const body = toolSummaryBody()
-    const admission = body.indexOf('maintenanceInput(sessionID, "tool-output-summary", device)')
+    const admission = body.indexOf("seat,")
     expect(body.indexOf("model,"), "the turn's model must reach the summary call").toBeGreaterThan(0)
     expect(body.indexOf("guard,"), "the turn's dispatch guard must reach the summary call").toBeGreaterThan(0)
     expect(body.indexOf("model,")).toBeLessThan(admission)
@@ -38,12 +38,24 @@ describe("the tool-output summary is admitted as the officer's session", () => {
     expect(body).not.toContain("deviceKey:")
   })
 
-  test("the compaction passes take the same constructor with the same session and device", () => {
+  test("every compaction pass the runner starts must name its seat", () => {
+    expect(runner()).toContain("input: SessionCompaction.Input & { readonly seat: SessionScheduler.AdmitInput }")
+  })
+
+  test("the exit review and the nudge judge run on the session's own prefix and seat", () => {
     const source = runner()
-    expect(source).toContain('maintenance: SessionScheduler.maintenanceInput(session.id, "compaction", scheduledDevice)')
-    expect(source).toContain(
-      'maintenance: SessionScheduler.maintenanceInput(session.id, "manual-compaction", scheduledDevice)',
-    )
+    for (const [name, next] of [
+      ['const judgeNudge = Effect.fn("SessionRunner.nudgeJudge")', "const VOICE_HOLD_GRACE_MS = "],
+      ['const auditExit = Effect.fn("SessionRunner.auditExit")', "const failInterruptedTools = "],
+    ] as const) {
+      const start = source.indexOf(name)
+      const body = source.slice(start, source.indexOf(next, start))
+      expect(start, `${name} anchor moved — repoint this scan`).toBeGreaterThan(0)
+      expect(body).toContain("extendPrefix(prefix")
+      expect(body).toContain("seat: prefix.seat")
+      expect(body).toContain("guard: prefix.guard")
+      expect(body).not.toContain("system:")
+    }
   })
 
   test("no maintenance admission in the runner hand-spells its task literal", () => {

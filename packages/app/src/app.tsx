@@ -24,16 +24,19 @@ import {
   type JSX,
   lazy,
   onCleanup,
+  onMount,
   type ParentProps,
   Show,
 } from "solid-js"
 import { Dynamic } from "solid-js/web"
 import { ConnectionBanner, supervisorReasonKey } from "@/components/connection-banner"
+import { DeviceLinkLayer } from "@/device-link/device-link-layer"
 import { CommandProvider } from "@/context/command"
 import { CommentsProvider } from "@/context/comments"
 import { FileProvider } from "@/context/file"
 import { ServerSDKProvider, useServerSDK } from "@/context/server-sdk"
 import { ServerSyncProvider, useServerSync } from "@/context/server-sync"
+import { VoiceStation } from "@/components/voice-station"
 import { GlobalProvider, useGlobal } from "@/context/global"
 import { LanguageProvider, type Locale, useLanguage } from "@/context/language"
 import { LayoutProvider } from "@/context/layout"
@@ -63,8 +66,8 @@ import { legacySessionServer, requireServerKey, selectSessionLineage, sessionHre
 import { isSessionNotFoundError } from "./utils/server-errors"
 import { forgetGoneSession, revalidateSessionTabs } from "./context/session-gone"
 import { officerTabAgent } from "./context/tab-agent"
-import { SessionScopeProvider } from "./context/session-scope"
-import { resolveOfficerChat, cachedOfficerChat, rememberOfficerChat } from "./apps/agent-list"
+import { resolveOfficerChat } from "./apps/agent-list"
+import { OfficerChatScope } from "@/pages/officer-chat-scope"
 import { showToast } from "@/utils/toast"
 
 import { HomeScreen } from "@/pages/home-screen/home-screen"
@@ -150,6 +153,7 @@ const TargetSessionRoute = () => {
       <ServerSDKProvider server={conn}>
         <ServerSyncProvider server={conn}>
           <SessionTabRevalidate />
+          <VoiceStation />
           <ResolvedTargetSessionRoute />
         </ServerSyncProvider>
       </ServerSDKProvider>
@@ -294,70 +298,33 @@ function ResolvedTargetSessionRoute() {
 
 function TargetAgentRoute() {
   const params = useParams<{ serverKey: string; agentID: string }>()
-  const serverSDK = useServerSDK()
-  const sync = useServerSync()
+  const serverKey = createMemo(() => requireServerKey(params.serverKey))
+  return (
+    <OfficerChatScope
+      agentID={params.agentID}
+      serverKey={serverKey}
+      create={true}
+      pending={<OfficerChatRecovering />}
+      failed={(error) => <ErrorPage error={error} />}
+      absent={() => <OfficerChatGone serverKey={serverKey()} agentID={params.agentID} />}
+    >
+      {(sessionID) => (
+        <>
+          <MarkSessionNotificationsViewed sessionID={sessionID} />
+          <TargetSessionPage />
+        </>
+      )}
+    </OfficerChatScope>
+  )
+}
+
+function OfficerChatGone(props: { serverKey: ServerConnection.Key; agentID: string }) {
   const tabs = useTabs()
   const navigate = useNavigate()
-  const serverKey = createMemo(() => requireServerKey(params.serverKey))
-  const [revision, setRevision] = createSignal(0)
-  const [chat, setChat] = createSignal<string>()
-  const [directory, setDirectory] = createSignal<string>()
-  const [failure, setFailure] = createSignal<unknown>()
-  let run = 0
-  createEffect(() => {
-    const agent = params.agentID
-    const key = serverKey()
-    revision()
-    const mine = ++run
-    const known = cachedOfficerChat(key, agent)
-    setFailure(undefined)
-    if (known !== undefined) {
-      setChat(known.id)
-      setDirectory(known.directory ?? sync().session.peek(known.id)?.location?.directory)
-    } else {
-      setChat(undefined)
-      setDirectory(undefined)
-    }
-    void resolveOfficerChat(serverSDK().client.v2, { agentID: agent, create: true, serverKey: key })
-      .then(async (id) => {
-        if (mine !== run) return
-        if (id === undefined) {
-          if (!tabs.closeAgentTab(key, agent)) navigate("/", { replace: true })
-          return
-        }
-        const cached = cachedOfficerChat(key, agent)
-        const knownDirectory = cached?.directory ?? sync().session.peek(id)?.location?.directory
-        setChat(id)
-        if (knownDirectory !== undefined) setDirectory(knownDirectory)
-        else if (known?.id !== id) setDirectory(undefined)
-        const lineage = await sync()
-          .session.lineage.resolve(id)
-          .catch(() => undefined)
-        if (mine !== run) return
-        const dir = lineage?.session.location.directory ?? knownDirectory
-        if (dir !== undefined) setDirectory(dir)
-        if (dir !== undefined) rememberOfficerChat(key, agent, id, dir)
-      })
-      .catch((error) => {
-        if (mine === run && known === undefined) setFailure(error)
-      })
+  onMount(() => {
+    if (!tabs.closeAgentTab(props.serverKey, props.agentID)) navigate("/", { replace: true })
   })
-  const sessionID = () => chat()
-  return (
-    <SessionScopeProvider value={{ sessionID, refresh: () => setRevision((n) => n + 1) }}>
-      <Show when={failure() === undefined} fallback={<ErrorPage error={failure()} />}>
-        <Show when={directory()} fallback={<OfficerChatRecovering />}>
-          <TargetServerScopedProviders directory={() => directory()!} sessionID={sessionID}>
-            <SDKProvider directory={() => directory()!}>
-              <DirectoryDataProvider directory={() => directory()!} server={serverKey}>
-                <TargetSessionPage />
-              </DirectoryDataProvider>
-            </SDKProvider>
-          </TargetServerScopedProviders>
-        </Show>
-      </Show>
-    </SessionScopeProvider>
-  )
+  return <OfficerChatRecovering />
 }
 
 function TargetSessionPage() {
@@ -378,6 +345,7 @@ function SelectedServerProviders(props: ParentProps) {
       <ServerSDKProvider>
         <ServerSyncProvider>
           <SessionTabRevalidate />
+          <VoiceStation />
           <DefaultDirectorySDK>{props.children}</DefaultDirectorySDK>
         </ServerSyncProvider>
       </ServerSDKProvider>
@@ -563,10 +531,20 @@ function DraftProviders(props: ParentProps) {
 
 export function AppBaseProviders(props: ParentProps<{ locale?: Locale }>) {
   installErrorLog()
+  const platform = usePlatform()
+  const themeStore = platform.storage?.("novaclaw.global.dat")
   return (
     <MetaProvider>
       <Font />
       <ThemeProvider
+        {...(themeStore === undefined
+          ? {}
+          : {
+              storage: {
+                get: (key: string) => Promise.resolve(themeStore.getItem(key)),
+                set: (key: string, value: string) => Promise.resolve(themeStore.setItem(key, value)).then(() => undefined),
+              },
+            })}
         onThemeApplied={(_, mode) => {
           void window.api?.setTitlebar?.({ mode })
         }}
@@ -663,6 +641,7 @@ function ConnectionGate(props: ParentProps<{ disableHealthCheck?: boolean }>) {
         {/* Dependability P2: rendered ALONGSIDE children — the app stays interactive while the
             banner reports the outage (degraded contexts from P1 make that safe). */}
         <ConnectionBanner />
+        <DeviceLinkLayer />
         {props.children}
       </Show>
     </Show>

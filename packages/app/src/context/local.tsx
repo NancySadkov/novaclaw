@@ -18,8 +18,6 @@ import { sameDirectory } from "@/utils/path-key"
 
 export type ModelKey = { providerID: string; modelID: string; variant?: string }
 
-export type PermissionMode = "plan" | "ask" | "surgical" | "bypass" | "yolo"
-
 export type StrictChoice = { enabled: boolean; attempts?: number; wallMinutes?: number }
 
 export type FeatureChoices = {
@@ -27,7 +25,6 @@ export type FeatureChoices = {
   affective?: boolean
   thinkingBudget?: boolean
   surgicalEdits?: boolean
-  askBeforeChanges?: boolean
   safeMode?: boolean
   contextBudget?: boolean
   memory?: boolean
@@ -40,7 +37,6 @@ type State = {
   agent?: string
   model?: ModelKey
   variant?: string | null
-  permissionMode?: PermissionMode
   strict?: StrictChoice
   features?: FeatureChoices
   mode?: SessionModeChoice
@@ -307,7 +303,6 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
         agent: agent.current()?.name,
         model: model ? { providerID: model.provider.id, modelID: model.id } : undefined,
         variant: selected(),
-        permissionMode: scope()?.permissionMode,
         strict: scope()?.strict,
         features: scope()?.features,
         mode: scope()?.mode,
@@ -488,13 +483,6 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
       },
     }
 
-    const permissionMode = {
-      current: (): PermissionMode => scope()?.permissionMode ?? "bypass",
-      set(value: PermissionMode) {
-        write({ permissionMode: value })
-      },
-    }
-
     const strict = {
       current: (): StrictChoice | undefined => scope()?.strict,
       set(value: StrictChoice | undefined) {
@@ -520,7 +508,6 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
       slug: createMemo(() => base64Encode(sdk().directory)),
       model,
       agent,
-      permissionMode,
       strict,
       features,
       mode,

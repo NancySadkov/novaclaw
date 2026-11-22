@@ -157,3 +157,25 @@ test("empty folders left behind are pruned in one pass; recently made ones stay"
   expect((await fs.stat(fresh)).isDirectory()).toBe(true)
   expect((await fs.stat(temporary.path)).isDirectory()).toBe(true)
 })
+
+test("the saved folder is kept for good: never listed, never deleted even if listed, never pruned when empty", async () => {
+  await using temporary = await tmpdir()
+  const trash = (await ScratchTrash.open(temporary.path))!
+  await trash.ensureSaved()
+  const keeper = path.join(trash.saved, "portrait.png")
+  const nested = path.join(trash.saved, "notes", "plan.md")
+  const stale = path.join(temporary.path, "stale.txt")
+  await fs.mkdir(path.dirname(nested), { recursive: true })
+  for (const file of [keeper, nested, stale]) await fs.writeFile(file, "x")
+  const later = Date.now() + 1_000
+  expect(await trash.scan(later)).toEqual([stale])
+  await trash.write([keeper, nested, path.join(trash.saved, "notes") + path.sep, stale])
+  expect(await trash.removeListed(later)).toEqual([stale])
+  expect(await Bun.file(keeper).text()).toBe("x")
+  expect(await Bun.file(nested).text()).toBe("x")
+  await fs.rm(path.join(trash.saved, "notes"), { recursive: true })
+  await fs.rm(keeper)
+  await trash.write([])
+  await trash.removeListed(Date.now() + 1_000)
+  expect((await fs.stat(trash.saved)).isDirectory(), "an empty saved folder was pruned").toBe(true)
+})

@@ -1,5 +1,6 @@
+import { AgentV2 } from "@novaclaw/core/agent"
 import type { ConfigV2Agent } from "@novaclaw/sdk/v2/client"
-import { createEffect, createMemo, createSignal, For, Show } from "solid-js"
+import { createEffect, createMemo, createSignal, For, lazy, Show, Suspense } from "solid-js"
 import { createMediaQuery } from "@solid-primitives/media"
 import { Tabs as KobalteTabs } from "@kobalte/core/tabs"
 import { TextInputV2 } from "@novaclaw/ui/v2/text-input-v2"
@@ -40,9 +41,11 @@ import { OfficerRecipes } from "@/components/officer-recipes"
 import { OfficerContext } from "@/components/settings-v2/officer-context"
 import { OfficerQuality } from "@/components/settings-v2/officer-quality"
 import { OfficerMessengers } from "@/components/settings-v2/officer-messengers"
+import { OfficerVoice } from "@/components/settings-v2/officer-voice"
+import { OfficerEmojiDelivery, OfficerTouchDelivery, OfficerVisceralMode, OfficerVisualDelivery } from "@/components/settings-v2/officer-delivery"
+import { type OfficerSettingsTab } from "@/apps/officer-settings-href"
 import {
   CORE_TOOLS,
-  PERMISSION_MODE_CHOICES,
   officerCapabilities,
   withComputerUse,
   withToolOverride,
@@ -88,8 +91,14 @@ const textTouched = (raw: string | undefined): string | undefined => {
 
 
 
+const OfficerStatsPanel = lazy(() =>
+  import("@/components/officer-stats-panel").then(({ OfficerStatsPanel }) => ({ default: OfficerStatsPanel })),
+)
+
 export function OfficerSettingsScreen(props: {
   agentID: string
+  initialTab?: OfficerSettingsTab
+  statsSession?: string
   onDismiss: () => void
   onChanged?: () => void
 }) {
@@ -132,9 +141,11 @@ export function OfficerSettingsScreen(props: {
   const [renamed, setRenamed] = createSignal<string | undefined>()
   const [title, setTitle] = createSignal<string | undefined>()
   const [job, setJob] = createSignal<string | undefined>()
+  const [personality, setPersonality] = createSignal<string | undefined>()
   const [avatarFile, setAvatarFile] = createSignal<File | undefined>()
   const [avatarRemoved, setAvatarRemoved] = createSignal(false)
   const [horizonDays, setHorizonDays] = createSignal<string | undefined>()
+  const [scratchCleanup, setScratchCleanup] = createSignal<boolean | undefined>()
   const [model, setModel] = createSignal<string | undefined>()
   const [reasoningBudget, setReasoningBudget] = createSignal<string | undefined>()
   const [maxToolTimeoutMinutes, setMaxToolTimeoutMinutes] = createSignal<string | undefined>()
@@ -142,12 +153,13 @@ export function OfficerSettingsScreen(props: {
   const [schedulerSliceMinutes, setSchedulerSliceMinutes] = createSignal<string | undefined>()
   const [noSubstitute, setNoSubstitute] = createSignal<boolean | undefined>()
   const [unansweredMessageNudges, setUnansweredMessageNudges] = createSignal<boolean | undefined>()
+  const [exitReminders, setExitReminders] = createSignal<boolean | undefined>()
   const [colleagueMessageIntervalMinutes, setColleagueMessageIntervalMinutes] = createSignal<string | undefined>()
   const [needsTaxonomy, setNeedsTaxonomy] = createSignal<string | undefined>()
   const [superior, setSuperior] = createSignal<string | undefined>()
   const [directory, setDirectory] = createSignal<string | undefined>()
   const [posture, setPosture] = createSignal<"agent" | "chat" | "human" | undefined>()
-  const [permissionMode, setPermissionMode] = createSignal<string | undefined>()
+  const [fullAccess, setFullAccess] = createSignal<boolean | undefined>()
   const [strict, setStrict] = createSignal<boolean | undefined>()
   const [operationMode, setOperationMode] = createSignal<"interactive" | "unattended" | undefined>()
   const [goal, setGoal] = createSignal<string | undefined>()
@@ -171,16 +183,8 @@ export function OfficerSettingsScreen(props: {
   const [computerUse, setComputerUse] = createSignal<boolean | undefined>()
   const models = useModels()
   const [saving, setSaving] = createSignal(false)
-  type SettingsTab =
-    | "work"
-    | "capabilities"
-    | "profile"
-    | "mind"
-    | "context"
-    | "quality"
-    | "nudges"
-    | "schedule"
-  const [activeTab, setActiveTab] = createSignal<SettingsTab>("work")
+  type SettingsTab = OfficerSettingsTab
+  const [activeTab, setActiveTab] = createSignal<SettingsTab>(props.initialTab ?? "work")
   const desktopSettings = createMediaQuery("(min-width: 768px)")
   let tabList: HTMLElement | undefined
   createEffect(() => {
@@ -189,11 +193,17 @@ export function OfficerSettingsScreen(props: {
     const selected = tabList.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')
     selected?.scrollIntoView({ block: "nearest", inline: "nearest" })
   })
+  const hasStats = () => !owner() && postureValue() !== "human"
+  createEffect(() => {
+    if (activeTab() === "stats" && !hasStats()) setActiveTab("work")
+  })
   const settingsTabs = () => [
+    ...(hasStats() ? [{ id: "stats" as const, label: "Stats", icon: "status" as const }] : []),
     { id: "work" as const, label: "Work", icon: "task" as const },
     { id: "capabilities" as const, label: "Capabilities", icon: "shield" as const },
     { id: "profile" as const, label: "Profile", icon: "user" as const },
     { id: "mind" as const, label: "Mind", icon: "brain" as const },
+    { id: "delivery" as const, label: "Delivery", icon: "speaker" as const },
     { id: "context" as const, label: "Context", icon: "archive" as const },
     { id: "quality" as const, label: "Quality", icon: "checklist" as const },
     { id: "nudges" as const, label: "Nudges", icon: "prompt" as const },
@@ -204,6 +214,12 @@ export function OfficerSettingsScreen(props: {
   const nameValue = () => renamed() ?? agent()?.name ?? displayName(props.agentID)
   const titleValue = () => title() ?? agent()?.title ?? ""
   const jobValue = () => job() ?? agent()?.system ?? OfficerPrompt.DEFAULT_OFFICER_PROMPT
+  const defaultPersonality = () => (postureValue() === "agent" ? OfficerPrompt.DEFAULT_PERSONALITY : "")
+  const personalityValue = () => personality() ?? agent()?.personality ?? defaultPersonality()
+  const customPersonality = () => {
+    const trimmed = personalityValue().trim()
+    return trimmed === "" || trimmed === OfficerPrompt.DEFAULT_PERSONALITY ? undefined : trimmed
+  }
   const directoryValue = () => {
     const draft = directory()
     if (draft !== undefined) return draft.trim() === "" ? undefined : draft
@@ -214,11 +230,9 @@ export function OfficerSettingsScreen(props: {
     if (owner()) return "human"
     const draft = posture()
     if (draft !== undefined) return draft
-    const stored = agent()?.config?.["kind"]
-    if (stored === "agent" || stored === "chat" || stored === "human") return stored
-    return agent()?.config?.["shortChat"] === true ? "chat" : "agent"
+    return AgentV2.kindOf(agent()?.config)
   }
-  const permissionModeValue = () => permissionMode() ?? capabilities().permissionMode
+  const fullAccessValue = () => fullAccess() ?? capabilities().fullAccess
   const operationModeValue = () =>
     operationMode() ??
     ((agent()?.config?.["operationMode"] as string | undefined) === "unattended" ? "unattended" : "interactive")
@@ -323,9 +337,7 @@ export function OfficerSettingsScreen(props: {
   }
 
   const computerUseValue = () => computerUse() ?? capabilities().computerUse
-  const computerRuleset = () => {
-    return withComputerUse(capabilities().rules, computerUse() !== false)
-  }
+  const computerTools = () => withComputerUse(officerTools(), computerUse() !== false)
   const workspacePath = () => {
     const raw = (agent() as unknown as { readonly workspace?: unknown } | undefined)?.workspace
     return typeof raw === "string" && raw.trim() ? raw.trim() : undefined
@@ -414,6 +426,7 @@ export function OfficerSettingsScreen(props: {
   const runtimeHeartbeatMinutesValue = () => integerValue(runtimeHeartbeatMinutes(), "runtimeHeartbeatMinutes", 60)
   const unansweredMessageNudgesValue = () =>
     unansweredMessageNudges() ?? agent()?.config?.["unansweredMessageNudges"] !== false
+  const exitRemindersValue = () => exitReminders() ?? agent()?.config?.["exitReminders"] !== false
   const colleagueMessageIntervalMinutesValue = () =>
     integerValue(colleagueMessageIntervalMinutes(), "colleagueMessageIntervalMinutes", 60)
   const parsedColleagueMessageIntervalMinutes = () => {
@@ -439,6 +452,7 @@ export function OfficerSettingsScreen(props: {
   const noSubstituteValue = () =>
     noSubstitute() ?? (agent()?.config as Record<string, unknown> | undefined)?.["noSubstitute"] === true
   const horizonDaysValue = () => integerValue(horizonDays(), "horizonDays", DEFAULT_HORIZON_DAYS)
+  const scratchCleanupValue = () => scratchCleanup() ?? agent()?.config?.["scratchCleanup"] !== false
   const parsedHorizonDays = () => {
     const value = Number(horizonDaysValue())
     return Number.isSafeInteger(value) && value > 0 ? value : Number.NaN
@@ -447,15 +461,22 @@ export function OfficerSettingsScreen(props: {
     const chosen = reasoningBudget()
     if (chosen !== undefined) return chosen
     const stored = (agent()?.config as Record<string, unknown> | undefined)?.["reasoningBudget"]
-    return typeof stored === "number" ? String(stored) : ""
+    return typeof stored === "number" || stored === "unlimited" ? String(stored) : ""
   }
-  const parsedReasoningBudget = () => {
+  const parsedReasoningBudget = (): number | "unlimited" | undefined => {
     const value = reasoningBudgetValue().trim()
     if (value === "") return undefined
+    if (value === "unlimited") return "unlimited"
     const parsed = Number(value)
     return Number.isSafeInteger(parsed) && parsed >= 0 ? parsed : Number.NaN
   }
   const reasoningBudgetValid = () => !Number.isNaN(parsedReasoningBudget())
+  const reasoningBudgetOptions = () => {
+    const sizes = ["0", ...Array.from({ length: 11 }, (_, step) => String(64 * 2 ** step))]
+    const current = reasoningBudgetValue().trim()
+    const listed = current === "" || current === "unlimited" || sizes.includes(current) ? sizes : [...sizes, current]
+    return ["", ...listed.toSorted((a, b) => Number(a) - Number(b)), "unlimited"]
+  }
   const maxToolTimeoutMinutesValue = () => {
     const chosen = maxToolTimeoutMinutes()
     if (chosen !== undefined) return chosen
@@ -503,10 +524,12 @@ export function OfficerSettingsScreen(props: {
     renamed() !== undefined ||
     title() !== undefined ||
     job() !== undefined ||
+    personality() !== undefined ||
     horizonDays() !== undefined ||
+    scratchCleanup() !== undefined ||
     directory() !== undefined ||
     posture() !== undefined ||
-    permissionMode() !== undefined ||
+    fullAccess() !== undefined ||
     strict() !== undefined ||
     operationMode() !== undefined ||
     goal() !== undefined ||
@@ -533,6 +556,7 @@ export function OfficerSettingsScreen(props: {
     schedulerSliceMinutes() !== undefined ||
     noSubstitute() !== undefined ||
     unansweredMessageNudges() !== undefined ||
+    exitReminders() !== undefined ||
     colleagueMessageIntervalMinutes() !== undefined ||
     superior() !== undefined ||
     avatarFile() !== undefined ||
@@ -595,6 +619,7 @@ export function OfficerSettingsScreen(props: {
       profile: {
         name: nameValue(),
         title: titleValue(),
+        ...(customPersonality() === undefined ? {} : { personality: customPersonality() }),
         job: jobValue(),
       },
     })
@@ -608,6 +633,7 @@ export function OfficerSettingsScreen(props: {
     }
     if (parsed.profile.name !== undefined) setRenamed(parsed.profile.name)
     if (parsed.profile.title !== undefined) setTitle(parsed.profile.title)
+    if (parsed.profile.personality !== undefined) setPersonality(parsed.profile.personality)
     if (parsed.profile.job !== undefined) setJob(parsed.profile.job)
     showToast({ variant: "success", title: "Profile loaded — review it before leaving" })
   }
@@ -825,12 +851,13 @@ export function OfficerSettingsScreen(props: {
     try {
       const requirement = classifyRequirement(needsTaxonomyValue())
       const binding: Pick<ConfigV2Agent, "model" | "needsTaxonomy"> & {
-        reasoningBudget?: number
+        reasoningBudget?: number | "unlimited"
         maxToolTimeoutMs?: number
         runtimeHeartbeatMinutes?: number
         schedulerSliceMinutes?: number
         noSubstitute?: boolean
         unansweredMessageNudges?: boolean
+        exitReminders?: boolean
         colleagueMessageIntervalMinutes?: number
         surgicalEdits?: boolean
       } = {
@@ -850,6 +877,7 @@ export function OfficerSettingsScreen(props: {
           : { schedulerSliceMinutes: parsedSchedulerSliceMinutes() }),
         ...(noSubstitute() === undefined ? {} : { noSubstitute: noSubstitute()! }),
         ...(unansweredMessageNudges() === undefined ? {} : { unansweredMessageNudges: unansweredMessageNudges()! }),
+        ...(exitReminders() === undefined ? {} : { exitReminders: exitReminders()! }),
         ...(colleagueMessageIntervalMinutes() === undefined
           ? {}
           : { colleagueMessageIntervalMinutes: parsedColleagueMessageIntervalMinutes() }),
@@ -893,7 +921,11 @@ export function OfficerSettingsScreen(props: {
             ...(renamed() === undefined && agent()?.name === undefined ? {} : { name: nameValue() }),
             ...(title() === undefined && agent()?.title === undefined ? {} : { title: titleValue() }),
             ...(job() === undefined && agent()?.system === undefined ? {} : { system: jobValue() }),
+            ...(personality() === undefined || customPersonality() === undefined
+              ? {}
+              : { personality: customPersonality() }),
             ...(horizonDays() === undefined ? {} : { horizonDays: parsedHorizonDays() }),
+            ...(scratchCleanup() === undefined ? {} : { scratchCleanup: scratchCleanup()! }),
             ...(fixedIdentity()
               ? {}
               : postureValue() !== "agent"
@@ -902,7 +934,7 @@ export function OfficerSettingsScreen(props: {
                   ? {}
                   : { directory: directory()!.trim() }),
             ...(posture() === undefined ? {} : { kind: posture()! }),
-            ...(permissionMode() === undefined ? {} : { permissionMode: permissionMode()! }),
+            ...(fullAccess() === undefined ? {} : { fullAccess: fullAccess()! }),
             ...(strictPatch === undefined ? {} : { strict: strictPatch }),
             ...(affectivePatch === undefined ? {} : { affective: affectivePatch }),
             ...(parsedStuckThreshold() === undefined ? {} : { stuckCompactionThreshold: parsedStuckThreshold()! }),
@@ -910,9 +942,9 @@ export function OfficerSettingsScreen(props: {
             ...(goal() === undefined ? {} : { goal: goalValue() }),
             ...(teamCoordination() === undefined ? {} : { teamCoordination: teamCoordination()! }),
             ...(toolLabels() === undefined ? {} : { toolLabels: toolLabels()! }),
-            ...(computerUse() === undefined || computerRuleset().length === 0
+            ...(computerUse() === undefined || Object.keys(computerTools()).length === 0
               ? {}
-              : { permissions: computerRuleset() }),
+              : { tools: computerTools() }),
             ...(fixedIdentity() || superior() === undefined || superior() === "" ? {} : { superior: superior()! }),
             ...binding,
           },
@@ -942,7 +974,14 @@ export function OfficerSettingsScreen(props: {
         ...(maxToolTimeoutMinutes() === "" ? [["agents", id, "maxToolTimeoutMs"]] : []),
         ...(schedulerSliceMinutes()?.trim() === "" ? [["agents", id, "schedulerSliceMinutes"]] : []),
         ...(superior() === "" ? [["agents", id, "superior"]] : []),
-        ...(computerUse() !== undefined && computerRuleset().length === 0 ? [["agents", id, "permissions"]] : []),
+        ...(personality() !== undefined && customPersonality() === undefined && agent()?.personality !== undefined
+          ? [["agents", id, "personality"]]
+          : []),
+        ...(computerUse() !== undefined &&
+        Object.keys(computerTools()).length === 0 &&
+        agent()?.config?.["tools"] !== undefined
+          ? [["agents", id, "tools"]]
+          : []),
       ])
       const current = conn()
       if (current === undefined) throw new Error("No instance is connected")
@@ -951,12 +990,14 @@ export function OfficerSettingsScreen(props: {
       setRenamed(undefined)
       setTitle(undefined)
       setJob(undefined)
+      setPersonality(undefined)
       setAvatarFile(undefined)
       setAvatarRemoved(false)
       setHorizonDays(undefined)
+      setScratchCleanup(undefined)
       setDirectory(undefined)
       setPosture(undefined)
-      setPermissionMode(undefined)
+      setFullAccess(undefined)
       setStrict(undefined)
       setOperationMode(undefined)
       setGoal(undefined)
@@ -982,6 +1023,7 @@ export function OfficerSettingsScreen(props: {
       setSchedulerSliceMinutes(undefined)
       setNoSubstitute(undefined)
       setUnansweredMessageNudges(undefined)
+      setExitReminders(undefined)
       setColleagueMessageIntervalMinutes(undefined)
       setSuperior(undefined)
       setNeedsTaxonomy(undefined)
@@ -1147,10 +1189,23 @@ export function OfficerSettingsScreen(props: {
         </KobalteTabs.List>
         <KobalteTabs.Content
           value={activeTab()}
-          class="agent-settings-panels min-h-0 min-w-0 flex-1 overflow-y-auto px-3 py-3 sm:px-4 md:px-5 md:py-4"
+          class="agent-settings-panels min-h-0 min-w-0 flex-1"
+          classList={{
+            "overflow-y-auto px-3 py-3 sm:px-4 md:px-5 md:py-4": activeTab() !== "stats",
+            "overflow-hidden": activeTab() === "stats",
+          }}
           data-active-tab={activeTab()}
         >
-          <div class="mx-auto w-full max-w-4xl">
+          <div class="mx-auto w-full" classList={{ "max-w-4xl": activeTab() !== "stats", "h-full": activeTab() === "stats" }}>
+            <Show when={activeTab() === "stats" && hasStats() ? props.agentID : undefined} keyed>
+              {(agentID) => (
+                <section class="h-full min-h-0" data-settings-tab="stats" data-section="stats">
+                  <Suspense>
+                    <OfficerStatsPanel agentID={agentID} sessionID={props.statsSession} />
+                  </Suspense>
+                </section>
+              )}
+            </Show>
             <section class="agent-settings-card" data-section="profile" data-settings-tab="profile">
               {/* 🔴 NOVA'S PROFILE IS THE USER'S TO SHAPE, exactly like any other colleague's (owner
                   ruling 2026-09-15). The tree root is not a locked record — the whole editable form is
@@ -1221,7 +1276,7 @@ export function OfficerSettingsScreen(props: {
                   Export profile
                 </button>
               </div>
-              <p class="mt-2 text-[11px] leading-relaxed text-v2-text-text-faint">Exports identity and job only.</p>
+              <p class="mt-2 text-[11px] leading-relaxed text-v2-text-text-faint">Exports identity, personality and job only.</p>
               {/* Why this is a profile field and not something you type into the chat. */}
               <div class="mt-3 text-xs text-v2-text-text-muted">
                 {language.t("agentConfig.portrait")}
@@ -1299,6 +1354,27 @@ export function OfficerSettingsScreen(props: {
               </Show>
             </section>
 
+            <Show when={postureValue() !== "human"}>
+              <section class="agent-settings-card" data-section="personality" data-settings-tab="profile">
+                <h3 class="text-xs font-semibold uppercase tracking-wide text-v2-text-text-muted">Personality</h3>
+                <textarea
+                  aria-label="Personality"
+                  data-field="personality"
+                  class="mt-2 min-h-24 w-full rounded-md border border-v2-border-border-base bg-v2-background-bg-layer-01 px-2 py-1.5 text-sm"
+                  value={personalityValue()}
+                  onInput={(event) => setPersonality(event.currentTarget.value)}
+                  placeholder="Optional. Who this officer is, whatever the job: temperament, values, voice."
+                />
+                <p class="mt-1 text-[11px] leading-relaxed text-v2-text-text-faint">
+                  The officer's true self, kept when the job or the model changes. Job instructions say what to do;
+                  personality says who does it.{" "}
+                  {postureValue() === "agent"
+                    ? "It opens the system prompt in place of the standard NovaClaw character. Clear it to go back to the standard one."
+                    : "It opens the system prompt, before the job instructions. Leave it empty for none."}
+                </p>
+              </section>
+            </Show>
+
             <section class="agent-settings-card" data-section="model" data-settings-tab="mind">
               <h3 class="text-xs font-semibold uppercase tracking-wide text-v2-text-text-muted">
                 {language.t("agentConfig.mind")}
@@ -1347,23 +1423,30 @@ export function OfficerSettingsScreen(props: {
               <label class="mt-3 block text-xs text-v2-text-text-muted" for="agent-reasoning-budget">
                 {language.t("agentConfig.reasoningBudget")}
               </label>
-              <input
+              <SelectV2
                 id="agent-reasoning-budget"
                 aria-label={language.t("agentConfig.reasoningBudget")}
-                class="mt-1 w-full rounded-md border border-v2-border-border-base bg-v2-background-bg-layer-01 px-2 py-1.5 text-sm"
-                type="number"
-                min="0"
-                step="1"
-                value={reasoningBudgetValue()}
-                placeholder={language.t("agentConfig.reasoningBudgetModel")}
-                onInput={(event) => setReasoningBudget(event.currentTarget.value)}
+                class="mt-1 w-full"
+                options={reasoningBudgetOptions()}
+                current={reasoningBudgetValue()}
+                value={(option) => option}
+                label={(option) =>
+                  option === ""
+                    ? language.t("agentConfig.reasoningBudgetModel")
+                    : option === "unlimited"
+                      ? language.t("agentConfig.reasoningBudgetUnlimited")
+                      : `${option} tokens`
+                }
+                onSelect={(option) => setReasoningBudget(option ?? "")}
               />
               <p class="mt-1 text-[11px] text-v2-text-text-faint">
                 {reasoningBudgetValue().trim() === ""
                   ? language.t("agentConfig.reasoningBudgetDefault")
                   : parsedReasoningBudget() === 0
                     ? language.t("agentConfig.reasoningBudgetOff")
-                    : language.t("agentConfig.reasoningBudgetCustom", { tokens: reasoningBudgetValue() })}
+                    : parsedReasoningBudget() === "unlimited"
+                      ? language.t("agentConfig.reasoningBudgetUnlimitedHelp")
+                      : language.t("agentConfig.reasoningBudgetCustom", { tokens: reasoningBudgetValue() })}
               </p>
               {/* 🔴 The class this ROLE needs, which is a different statement from the model bound
                 above. A colleague can end up on the instance default without anyone choosing it —
@@ -1390,6 +1473,69 @@ export function OfficerSettingsScreen(props: {
               <p class="mt-1 text-[11px] text-v2-text-text-faint">{language.t("agentConfig.needsTaxonomyHelp")}</p>
               <Show when={belowFloor()}>
                 <p class="mt-1 text-[11px] text-v2-state-fg-warning">{language.t("agentConfig.needsTaxonomyBelow")}</p>
+              </Show>
+            </section>
+
+            <Show when={postureValue() !== "human"}>
+              <section class="agent-settings-card" data-section="visceral-mode" data-settings-tab="mind">
+                <Show when={activeTab() === "mind" ? props.agentID : undefined} keyed>
+                  {(id) => (
+                    <OfficerVisceralMode
+                      agentID={id}
+                      config={() => agent()?.config as Record<string, unknown> | undefined}
+                      onChanged={props.onChanged}
+                    />
+                  )}
+                </Show>
+              </section>
+            </Show>
+
+            <section class="agent-settings-card" data-section="voice" data-settings-tab="delivery">
+              <Show when={activeTab() === "delivery" ? props.agentID : undefined} keyed>
+                {(id) => (
+                  <OfficerVoice
+                    agentID={id}
+                    config={() => agent()?.config as Record<string, unknown> | undefined}
+                    onChanged={props.onChanged}
+                  />
+                )}
+              </Show>
+            </section>
+
+            <section class="agent-settings-card" data-section="visual-delivery" data-settings-tab="delivery">
+              <Show when={activeTab() === "delivery" ? props.agentID : undefined} keyed>
+                {(id) => (
+                  <OfficerVisualDelivery
+                    agentID={id}
+                    name={() => agent()?.name}
+                    config={() => agent()?.config as Record<string, unknown> | undefined}
+                    onChanged={props.onChanged}
+                  />
+                )}
+              </Show>
+            </section>
+
+            <section class="agent-settings-card" data-section="emoji-delivery" data-settings-tab="delivery">
+              <Show when={activeTab() === "delivery" ? props.agentID : undefined} keyed>
+                {(id) => (
+                  <OfficerEmojiDelivery
+                    agentID={id}
+                    config={() => agent()?.config as Record<string, unknown> | undefined}
+                    onChanged={props.onChanged}
+                  />
+                )}
+              </Show>
+            </section>
+
+            <section class="agent-settings-card" data-section="touch-delivery" data-settings-tab="delivery">
+              <Show when={activeTab() === "delivery" ? props.agentID : undefined} keyed>
+                {(id) => (
+                  <OfficerTouchDelivery
+                    agentID={id}
+                    config={() => agent()?.config as Record<string, unknown> | undefined}
+                    onChanged={props.onChanged}
+                  />
+                )}
               </Show>
             </section>
 
@@ -1439,7 +1585,7 @@ export function OfficerSettingsScreen(props: {
                 </div>
                 {/* 🔴 BOTH FOLDERS, and this is the half the user could not see (owner, 2026-08-22: *"please
                 ensure user can browse the agent's Scratch folder"*). A colleague keeps its own workspace
-                even when assigned to a project — `AgentPlugin.scratchDirsFor` grants it and its prompt
+                even when assigned to a project — `Access` lets it work there and its prompt
                 names it — so the notes, drafts and probe scripts it writes there were real files nobody
                 had a way to open.
 
@@ -1463,6 +1609,26 @@ export function OfficerSettingsScreen(props: {
                     </a>
                   )}
                 </Show>
+              </section>
+              <section class="agent-settings-card" data-section="access" data-settings-tab="work">
+                <h3 class="text-xs font-semibold uppercase tracking-wide text-v2-text-text-muted">
+                  {language.t("agentConfig.fullAccess")}
+                </h3>
+                <label class="mt-2 flex items-start gap-2 text-xs">
+                  <input
+                    type="checkbox"
+                    class="mt-0.5"
+                    aria-label={language.t("agentConfig.fullAccess")}
+                    checked={fullAccessValue()}
+                    onChange={(event) => setFullAccess(event.currentTarget.checked)}
+                  />
+                  <span>
+                    <span class="block">{language.t("agentConfig.fullAccessLabel", { name: name() })}</span>
+                    <span class="mt-1 block text-[11px] leading-relaxed text-v2-text-text-faint">
+                      {language.t("agentConfig.fullAccessHelp", { name: name() })}
+                    </span>
+                  </span>
+                </label>
               </section>
             </Show>
 
@@ -1574,6 +1740,23 @@ export function OfficerSettingsScreen(props: {
                       <span class="block">Unanswered message reminders</span>
                       <span class="mt-1 block text-[11px] leading-relaxed text-v2-text-text-faint">
                         Remind this officer once when a colleague has not answered for 30 minutes.
+                      </span>
+                    </span>
+                  </label>
+                  <label class="mt-2 flex items-start gap-2 text-xs">
+                    <input
+                      type="checkbox"
+                      class="mt-0.5"
+                      data-field="calls-exit"
+                      checked={exitRemindersValue()}
+                      onChange={(event) => setExitReminders(event.currentTarget.checked)}
+                    />
+                    <span>
+                      <span class="block">Calls exit to end turn</span>
+                      <span class="mt-1 block text-[11px] leading-relaxed text-v2-text-text-faint">
+                        On: in an interactive chat this officer hands in its answer through the exit tool, and NovaClaw
+                        reviews it before the turn ends. Off: it has no exit tool; a normal reply ends the turn and it
+                        waits for you. Delegated workers and unattended goals always end with exit.
                       </span>
                     </span>
                   </label>
@@ -1837,35 +2020,29 @@ export function OfficerSettingsScreen(props: {
                   onChange={(event) => setAffective(event.currentTarget.checked)}
                 />
                 <span>
-                  <span class="block">Mood sampling</span>
+                  <span class="block">Emotions steer the next sentence</span>
                   <span class="mt-1 block text-[11px] leading-relaxed text-v2-text-text-faint">
-                    Adapts the model’s sampling to its appraised mood — steadier when frustrated, freer when exploring.
+                    Experimental. Each time this colleague finishes a sentence, while thinking or while answering, it is
+                    asked which of 100 emotion states it was in, and the next sentence is written at that state’s
+                    temperature: the dial that sets how freely a model picks its words. Frustration, excitement and
+                    boredom turn it up, so a colleague going in circles tries something else. Focus, doubt and fear
+                    turn it down, so it treads carefully. The answer is the model describing itself, which may not
+                    be what really happens inside it. Replies take somewhat longer, because writing pauses for each
+                    question. With Visual delivery on, the capsule follows the state as it changes.
                   </span>
                 </span>
               </label>
               <div class="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-v2-border-border-muted pt-3 text-xs">
-                <span class="min-w-0">Calm-baseline temperature</span>
+                <span class="min-w-0" title="The temperature of a neutral state. Emotions move it up or down from here, between 0.2 and 1.2.">
+                  Calm temperature
+                </span>
                 <PresetFieldV2
                   field="temperature"
                   value={affTemperatureValue}
                   onValue={(next) => setAffTemperature(next)}
-                  ariaLabel="Calm-baseline temperature"
+                  ariaLabel="Calm temperature"
                 />
               </div>
-              <label class="mt-3 flex items-start gap-2 text-xs">
-                <input
-                  type="checkbox"
-                  class="mt-0.5"
-                  checked={affExtendedValue()}
-                  onChange={(event) => setAffExtended(event.currentTarget.checked)}
-                />
-                <span>
-                  <span class="block">Extended parameters</span>
-                  <span class="mt-1 block text-[11px] leading-relaxed text-v2-text-text-faint">
-                    Also modulate extended sampling parameters, for engines that accept them.
-                  </span>
-                </span>
-              </label>
               <div class="mt-3 border-t border-v2-border-border-muted pt-3">
                 <button
                   type="button"
@@ -1901,19 +2078,6 @@ export function OfficerSettingsScreen(props: {
 
             <section class="agent-settings-card" data-settings-tab="capabilities" data-section="capabilities">
               <h3 class="text-xs font-semibold uppercase tracking-wide text-v2-text-text-muted">Capabilities</h3>
-              <div class="flex items-center justify-between gap-2 text-xs">
-                <span>{language.t("prompt.permissionMode.title")}</span>
-                <SelectV2
-                  appearance="inline"
-                  aria-label={language.t("prompt.permissionMode.title")}
-                  options={PERMISSION_MODE_CHOICES}
-                  current={
-                    PERMISSION_MODE_CHOICES.find((mode) => mode === permissionModeValue()) ?? PERMISSION_MODE_CHOICES[2]
-                  }
-                  label={(mode) => language.t(`prompt.permissionMode.${mode}`)}
-                  onSelect={(mode) => mode && setPermissionMode(mode)}
-                />
-              </div>
               <label class="mt-3 block text-xs text-v2-text-text-muted" for="agent-tool-timeout">
                 {language.t("agentConfig.maxToolTimeout")}
               </label>
@@ -1943,9 +2107,6 @@ export function OfficerSettingsScreen(props: {
                   </span>
                 </span>
               </label>
-              {/* Officers are granted Computer Use by the floor, so the switch is an OPT-OUT and this
-                  row only exists where that grant actually reaches. A subagent has no grant to opt out
-                  of, and showing it a switch reading "on" would be a control that lies. */}
               <Show when={agent() !== undefined && isColleague(agent()!)}>
                 <label class="flex items-start gap-2 text-xs">
                   <input
@@ -2052,6 +2213,22 @@ export function OfficerSettingsScreen(props: {
 
             <Show when={postureValue() === "agent"}>
               <section class="agent-settings-card" data-settings-tab="work" data-section="scratch-horizon">
+                <label class="mb-3 flex items-start gap-2 text-xs">
+                  <input
+                    type="checkbox"
+                    class="mt-0.5"
+                    data-field="scratch-cleanup"
+                    checked={scratchCleanupValue()}
+                    onChange={(event) => setScratchCleanup(event.currentTarget.checked)}
+                  />
+                  <span>
+                    <span class="block">{language.t("agentConfig.scratchCleanup")}</span>
+                    <span class="mt-1 block text-[11px] leading-relaxed text-v2-text-text-faint">
+                      {language.t("agentConfig.scratchCleanupHelp")}
+                    </span>
+                  </span>
+                </label>
+                <Show when={scratchCleanupValue()}>
                 <label class="flex items-center justify-between gap-3 text-xs">
                   <span>{language.t("agentConfig.horizonLength")}</span>
                   <span class="flex items-center gap-2">
@@ -2068,6 +2245,7 @@ export function OfficerSettingsScreen(props: {
                   </span>
                 </label>
                 <p class="mt-2 text-[11px] text-v2-text-text-faint">{language.t("agentConfig.horizonHelp")}</p>
+                </Show>
               </section>
             </Show>
 

@@ -1,3 +1,4 @@
+import { officerSettingsHref } from "@/apps/officer-settings-href"
 import { createSignal, For, Match, Show, Switch, type JSX } from "solid-js"
 import { Dialog } from "@novaclaw/ui/v2/dialog-v2"
 import { useDialog } from "@novaclaw/ui/context/dialog"
@@ -16,7 +17,6 @@ export type ComposerFeature =
   | "affective"
   | "thinkingBudget"
   | "surgicalEdits"
-  | "askBeforeChanges"
   | "safeMode"
   | "contextBudget"
   | "shortChat"
@@ -80,7 +80,6 @@ export type ComposerFeaturesControlState = {
 
 const COMPOSER_FEATURES: readonly ComposerFeature[] = [
   "safeMode",
-  "askBeforeChanges",
   "surgicalEdits",
   "contextBudget",
   "quality",
@@ -416,7 +415,7 @@ function composerTunePanel(props: { state: ComposerFeaturesControlState }) {
       return
     }
     const returnTo = `${location.pathname}${location.search}`
-    navigate(`/officers/${encodeURIComponent(agentID)}/settings?returnTo=${encodeURIComponent(returnTo)}`)
+    navigate(officerSettingsHref({ agentID, returnTo }))
   }
   return { open: openPanel, modeSuffix: triggerSuffix, unattended, enabledCount }
 }

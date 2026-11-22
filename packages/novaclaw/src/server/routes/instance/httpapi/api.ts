@@ -7,6 +7,8 @@ import { Integration } from "@novaclaw/core/integration"
 import { AdhocApi } from "./groups/adhoc"
 import { CapabilityApi } from "./groups/capability"
 import { CommunityApi, CommunityPeerApi } from "./groups/community"
+import { ClientStateApi } from "./groups/client-state"
+import { DeviceLinkApi } from "./groups/device-link"
 import { ConfigApi } from "./groups/config"
 import { ControlApi } from "./groups/control"
 import { ControlPlaneApi } from "./groups/control-plane"
@@ -54,6 +56,8 @@ export const InstanceHttpApi = HttpApi.make("novaclaw-instance")
   .addHttpApi(UsageApi)
   .addHttpApi(CommunityApi)
   .addHttpApi(CommunityPeerApi)
+  .addHttpApi(ClientStateApi)
+  .addHttpApi(DeviceLinkApi)
   .addHttpApi(ConfigApi)
   .addHttpApi(ExperimentalApi)
   .addHttpApi(FileApi)

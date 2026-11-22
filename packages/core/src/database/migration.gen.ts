@@ -155,6 +155,14 @@ import migration_152 from "./migration/20261015134053_cynical_the_captain"
 import migration_153 from "./migration/20261020100813_session_message_prefix_fingerprint_index"
 import migration_154 from "./migration/20261020112445_compaction_request_mode"
 import migration_155 from "./migration/20261020130000_outage_notices_leave_compaction_tails"
+import migration_156 from "./migration/20261022194213_permissions_become_folder_access"
+import migration_157 from "./migration/20261024034747_bash_job_survivors"
+import migration_158 from "./migration/20261115042627_session_voice_hold"
+import migration_159 from "./migration/20261115140000_officer_kind_replaces_short_chat"
+import migration_160 from "./migration/20261116151138_swarm_identity_and_announcements"
+import migration_161 from "./migration/20261116173725_client_state"
+import migration_162 from "./migration/20261116212418_device_consent"
+import migration_163 from "./migration/20261119180746_session_sense"
 
 export const migrations = [
   migration_0,
@@ -313,4 +321,12 @@ export const migrations = [
   migration_153,
   migration_154,
   migration_155,
+  migration_156,
+  migration_157,
+  migration_158,
+  migration_159,
+  migration_160,
+  migration_161,
+  migration_162,
+  migration_163,
 ] satisfies DatabaseMigration.Migration[]

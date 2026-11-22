@@ -4,8 +4,8 @@ import { ToolFailure } from "@novaclaw/llm"
 import { AppEvent } from "@novaclaw/schema/app-event"
 import { Effect, Layer, Schema } from "effect"
 import { makeLocationNode } from "../effect/app-node"
+import { Access } from "../access"
 import { EventV2 } from "../event"
-import { PermissionV2 } from "../permission"
 import { saveApp, type ManifestOpen } from "../app-registry"
 import { MANIFEST_ROUTE_IDS } from "../app-route"
 import { ToolRegistry } from "./registry"
@@ -70,8 +70,8 @@ export const metadata = {
 export const layer = Layer.effectDiscard(
   Effect.gen(function* () {
     const tools = yield* Tools.Service
-    const permission = yield* PermissionV2.Service
     const events = yield* EventV2.Service
+    const access = yield* Access.Service
 
     yield* tools
       .register({
@@ -81,17 +81,11 @@ export const layer = Layer.effectDiscard(
             toModelOutput: ({ output }) => [{ type: "text", text: toModelOutput(output) }],
             execute: (input, context) =>
               Effect.gen(function* () {
-                yield* permission.assert({
-                  action: name,
-                  resources: [input.id?.trim() || input.title],
-                  save: ["*"],
+                yield* access.check({
                   sessionID: context.sessionID,
                   agent: context.agent,
-                  source: {
-                    type: "tool" as const,
-                    messageID: context.assistantMessageID,
-                    callID: context.toolCallID,
-                  },
+                  need: "privileged",
+                  subjects: [`a Home tile named "${input.title}"`],
                 })
                 const manifest = yield* Effect.tryPromise(() =>
                   saveApp({
@@ -108,7 +102,7 @@ export const layer = Layer.effectDiscard(
               }).pipe(
                 Effect.mapError((error) => {
                   if (error instanceof ToolFailure) return error
-                  const denial = PermissionV2.denialMessage(error)
+                  const denial = Access.denialMessage(error)
                   if (denial) return new ToolFailure({ message: denial })
                   return new ToolFailure({
                     message: `Unable to register app: ${
@@ -131,5 +125,5 @@ export const layer = Layer.effectDiscard(
 export const node = makeLocationNode({
   name: "tool/register-app",
   layer,
-  deps: [ToolRegistry.node, PermissionV2.node, EventV2.node],
+  deps: [ToolRegistry.node, EventV2.node, Access.node],
 })

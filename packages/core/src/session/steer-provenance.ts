@@ -16,6 +16,8 @@ export const applyHarnessProvenance = (text: string) =>
 
 export const isHarnessNoticeText = (text: string) => text.startsWith(HARNESS_NOTICE_PREFIX)
 
+export const AUTOMATED_PREFIXES: readonly string[] = [STEER_PROVENANCE_PREFIX, HARNESS_NOTICE_PREFIX]
+
 export const stripHarnessProvenance = (text: string) =>
   isHarnessNoticeText(text) ? text.slice(HARNESS_NOTICE_PREFIX.length) : text
 

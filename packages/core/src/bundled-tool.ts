@@ -9,7 +9,11 @@ export function bundledToolRoot(
 ): string | undefined {
   if (fromEnv) return fromEnv
   const beside = dirname(execPath)
-  for (const candidate of [join(beside, "third-party", tool), join(beside, "..", "third-party", tool)]) {
+  for (const candidate of [
+    join(beside, "third-party", tool),
+    join(beside, "..", "third-party", tool),
+    join(beside, "resources", "third-party", tool),
+  ]) {
     if (existsSync(candidate)) return candidate
   }
   if (

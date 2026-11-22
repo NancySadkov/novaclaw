@@ -145,8 +145,6 @@ export const dict = {
   "dialog.server.edit.title": "Editar servidor",
 
   "dialog.server.menu.edit": "Editar",
-  "dialog.server.menu.default": "Establecer como predeterminado",
-  "dialog.server.menu.defaultRemove": "Quitar predeterminado",
   "dialog.server.menu.delete": "Eliminar",
   "dialog.server.status.default": "Predeterminado",
 
@@ -175,7 +173,8 @@ export const dict = {
   "context.systemPrompt.title": "Prompt del Sistema",
 
   "context.stats.messages": "Mensajes",
-  "context.officerStats.title": "Estadísticas del oficial",
+  "context.officerStats.noChat": "Aún no hay chat: las estadísticas aparecen cuando este oficial haya hablado.",
+  "context.files.title": "Cambios y archivos",
 
   "context.usage.tokens": "Tokens",
   "context.usage.usage": "Uso",
@@ -358,8 +357,6 @@ export const dict = {
 
   "settings.general.sounds.agent.title": "Agente",
   "settings.general.sounds.agent.description": "Reproducir sonido cuando el agente termine o necesite atención",
-  "settings.general.sounds.permissions.title": "Permisos",
-  "settings.general.sounds.permissions.description": "Reproducir sonido cuando se requiera un permiso",
   "settings.general.sounds.errors.title": "Errores",
   "settings.general.sounds.errors.description": "Reproducir sonido cuando ocurra un error",
 
@@ -384,19 +381,6 @@ export const dict = {
 
   "settings.models.title": "Modelos",
 
-  "settings.permissions.tool.read.title": "Leer",
-  "settings.permissions.tool.read.description": "Leer un archivo (coincide con la ruta del archivo)",
-  "settings.permissions.tool.edit.title": "Editar",
-  "settings.permissions.tool.edit.description":
-    "Modificar archivos, incluyendo ediciones, escrituras, parches y multi-ediciones",
-  "settings.permissions.tool.bash.title": "Bash",
-  "settings.permissions.tool.bash.description": "Ejecutar comandos de shell",
-  "settings.permissions.tool.todowrite.title": "Escribir Todo",
-  "settings.permissions.tool.todowrite.description": "Actualizar la lista de tareas",
-  "settings.permissions.tool.webfetch.title": "Web Fetch",
-  "settings.permissions.tool.webfetch.description": "Obtener contenido de una URL",
-  "settings.permissions.tool.websearch.title": "Búsqueda Web",
-  "settings.permissions.tool.websearch.description": "Buscar en la web",
 
   "workspace.new": "Nuevo espacio de trabajo",
   "workspace.type.local": "local",

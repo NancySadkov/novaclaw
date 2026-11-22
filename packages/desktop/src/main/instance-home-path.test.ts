@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { readFileSync } from "node:fs"
+import { existsSync, readFileSync } from "node:fs"
 import { join, resolve } from "node:path"
 import {
   desktopProfilePaths,
@@ -99,6 +99,5 @@ test("desktop startup has no AppData persistence escape hatch", async () => {
   }
   expect(escaped).toEqual([])
 
-  const store = readFileSync(join(import.meta.dir, "store.ts"), "utf8")
-  expect(store).toContain('cwd: electron.app.getPath("userData")')
+  expect(existsSync(join(import.meta.dir, "store.ts")), "the client keeps no store of its own: state lives on the home server").toBe(false)
 })

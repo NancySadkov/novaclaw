@@ -10,7 +10,6 @@ import {
 } from "../middleware/workspace-routing"
 import { described } from "./metadata"
 import { QueryBoolean } from "./query"
-import { Permission } from "@novaclaw/schema/permission"
 
 const WorktreeErrorName = Schema.Union([
   Schema.Literal("WorktreeNotGitError"),

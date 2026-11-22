@@ -12,7 +12,7 @@ import { LayerNode } from "@novaclaw/core/effect/layer-node"
 import { FSUtil } from "@novaclaw/core/fs-util"
 import { Location } from "@novaclaw/core/location"
 import { LocationMutation } from "@novaclaw/core/location-mutation"
-import { PermissionV2 } from "@novaclaw/core/permission"
+import { Access } from "@novaclaw/core/access"
 import { AbsolutePath } from "@novaclaw/core/schema"
 import { SessionV2 } from "@novaclaw/core/session"
 import { SessionExecutionAttempt } from "@novaclaw/core/session/execution-attempt"
@@ -26,10 +26,9 @@ import { testEffect } from "./lib/effect"
 import { toolIdentity, executeTool, settleTool, toolDefinitions } from "./lib/tool"
 
 const sessionID = SessionV2.ID.make("ses_write_tool_test")
-const assertions: PermissionV2.AssertInput[] = []
 const writes: string[] = []
-let denyAction: string | undefined
-let onAssert: ((input: PermissionV2.AssertInput) => Promise<void>) | undefined
+let refuse = false
+const checks: Access.Request[] = []
 
 const observations = Layer.succeed(
   FileObservation.Service,
@@ -47,26 +46,33 @@ const observations = Layer.succeed(
 )
 
 const permission = Layer.succeed(
-  PermissionV2.Service,
-  PermissionV2.Service.of({
-    assert: (input) =>
-      Effect.promise(async () => {
-        assertions.push(input)
-        await onAssert?.(input)
+  Access.Service,
+  Access.Service.of({
+    check: (request) =>
+      Effect.sync(() => {
+        checks.push(request)
       }).pipe(
         Effect.andThen(
-          input.action === denyAction ? Effect.fail(new PermissionV2.DeniedError({ rules: [] })) : Effect.void,
+          refuse
+            ? Effect.fail(
+                new Access.DeniedError({
+                  need: request.need,
+                  subjects: request.subjects,
+                  reason: "outside-folders",
+                  folders: ["/project"],
+                }),
+              )
+            : Effect.void,
         ),
       ),
-    ask: () => Effect.die("unused"),
+    fullAccess: () => Effect.succeed(false),
   }),
 )
 
 const reset = () => {
-  assertions.length = 0
+  checks.length = 0
   writes.length = 0
-  denyAction = undefined
-  onAssert = undefined
+  refuse = false
 }
 
 const filesystem = Layer.effect(
@@ -104,7 +110,7 @@ const withTool = <A, E, R>(directory: string, body: (registry: ToolRegistry.Inte
         [
           [FSUtil.node, filesystem],
           [Location.node, activeLocation],
-          [PermissionV2.node, permission],
+          [Access.node, permission],
           [FileObservation.node, observations],
           [ToolOutputStore.node, ToolOutputStore.nodeWithoutConfig],
         ],
@@ -149,7 +155,7 @@ const withObservedTools = <A, E, R>(
         [
           [FSUtil.node, filesystem],
           [Location.node, activeLocation],
-          [PermissionV2.node, permission],
+          [Access.node, permission],
           [Image.node, noImage],
           [ToolOutputStore.node, ToolOutputStore.nodeWithoutConfig],
         ],
@@ -167,12 +173,11 @@ const call = (input: typeof WriteTool.Input.Type, id = "call-write") => ({
 const it = testEffect(Layer.empty)
 
 describe("WriteTool", () => {
-  it.live("writes a Bash drive path into its Windows project without external approval", () =>
+  it.live("writes a Bash drive path into its Windows project as an inside path", () =>
     Effect.acquireUseRelease(
       Effect.promise(() => tmpdir()),
       (tmp) => {
         reset()
-        denyAction = "external_directory_write"
         return withTool(tmp.path, (registry) =>
           Effect.gen(function* () {
             if (process.platform !== "win32") return
@@ -181,7 +186,7 @@ describe("WriteTool", () => {
             const bashPath = `/${normalized[0]!.toLowerCase()}${normalized.slice(2)}`
             const result = yield* executeTool(registry, call({ path: bashPath, content: "right file" }))
             expect(result).toEqual({ type: "text", value: "Created file successfully: bash-alias.txt" })
-            expect(assertions.map((input) => input.action)).toEqual(["create"])
+            expect(checks).toMatchObject([{ need: "write", subjects: [nativePath] }])
             expect(yield* Effect.promise(() => fs.readFile(nativePath, "utf8"))).toBe("right file")
           }),
         )
@@ -214,7 +219,9 @@ describe("WriteTool", () => {
             expect(yield* Effect.promise(() => fs.readFile(path.join(tmp.path, "src", "new.txt"), "utf8"))).toBe(
               "created",
             )
-            expect(assertions).toMatchObject([{ sessionID, action: "create", resources: ["src/new.txt"], save: ["*"] }])
+            expect(checks).toMatchObject([
+              { sessionID, need: "write", subjects: [path.join(yield* Effect.promise(() => fs.realpath(tmp.path)), "src", "new.txt")] },
+            ])
             expect(writes).toEqual([path.join(yield* Effect.promise(() => fs.realpath(tmp.path)), "src", "new.txt")])
           }),
         )
@@ -267,7 +274,7 @@ describe("WriteTool", () => {
               expect(settled.result).toMatchObject({ type: "error" })
               expect(String(settled.result.value)).toContain("complete, current read")
               expect(yield* Effect.promise(() => fs.readFile(target, "utf8"))).toBe("before")
-              expect(assertions).toEqual([])
+              expect(checks.map((request) => request.need)).toEqual(["write"])
               expect(writes).toEqual([])
             }),
           ),
@@ -349,69 +356,6 @@ describe("WriteTool", () => {
     ),
   )
 
-  it.live("refuses to overwrite an existing file changed during permission approval", () =>
-    Effect.acquireUseRelease(
-      Effect.promise(() => tmpdir()),
-      (tmp) => {
-        reset()
-        const target = path.join(tmp.path, "raced.txt")
-        return Effect.promise(() => fs.writeFile(target, "before")).pipe(
-          Effect.andThen(
-            withTool(tmp.path, (registry) => {
-              onAssert = async (input) => {
-                if (input.action === "write") await fs.writeFile(target, "changed by the user")
-              }
-              return settleTool(
-                registry,
-                call({ path: "raced.txt", content: "agent overwrite", observation: "observed" }),
-              )
-            }),
-          ),
-          Effect.andThen((settled) =>
-            Effect.gen(function* () {
-              expect(settled.result).toEqual({
-                type: "error",
-                value:
-                  "File changed since the observed version. Read it fully again before replacing it, or use edit/apply_patch for a surgical change.",
-              })
-              expect(yield* Effect.promise(() => fs.readFile(target, "utf8"))).toBe("changed by the user")
-              expect(writes).toEqual([])
-            }),
-          ),
-        )
-      },
-      (tmp) => Effect.promise(() => tmp[Symbol.asyncDispose]()),
-    ),
-  )
-
-  it.live("refuses to replace a new file that appears during permission approval", () =>
-    Effect.acquireUseRelease(
-      Effect.promise(() => tmpdir()),
-      (tmp) => {
-        reset()
-        const target = path.join(tmp.path, "appeared.txt")
-        return withTool(tmp.path, (registry) => {
-          onAssert = async (input) => {
-            if (input.action === "create") await fs.writeFile(target, "created by the user")
-          }
-          return settleTool(registry, call({ path: "appeared.txt", content: "agent overwrite" }))
-        }).pipe(
-          Effect.andThen((settled) =>
-            Effect.gen(function* () {
-              expect(settled.result).toEqual({
-                type: "error",
-                value: "File appeared after permission approval. Read it before replacing it.",
-              })
-              expect(yield* Effect.promise(() => fs.readFile(target, "utf8"))).toBe("created by the user")
-              expect(writes).toEqual([])
-            }),
-          ),
-        )
-      },
-      (tmp) => Effect.promise(() => tmp[Symbol.asyncDispose]()),
-    ),
-  )
-
   it.live("accepts an absolute file path inside the active Location", () =>
     Effect.acquireUseRelease(
       Effect.promise(() => tmpdir()),
@@ -422,7 +366,7 @@ describe("WriteTool", () => {
           Effect.andThen((result) =>
             Effect.gen(function* () {
               expect(result).toEqual({ type: "text", value: "Created file successfully: absolute.txt" })
-              expect(assertions.map((input) => input.action)).toEqual(["create"])
+              expect(checks.map((request) => request.need)).toEqual(["write"])
               expect(yield* Effect.promise(() => fs.readFile(target, "utf8"))).toBe("inside")
             }),
           ),
@@ -432,7 +376,7 @@ describe("WriteTool", () => {
     ),
   )
 
-  it.live("approves an explicit external absolute path before edit", () =>
+  it.live("checks an explicit external absolute path by its real path before writing", () =>
     Effect.acquireUseRelease(
       Effect.promise(() => Promise.all([tmpdir(), tmpdir()])),
       ([active, outside]) => {
@@ -444,15 +388,7 @@ describe("WriteTool", () => {
           Effect.andThen((settled) =>
             Effect.gen(function* () {
               const canonicalTarget = path.join(yield* Effect.promise(() => fs.realpath(outside.path)), "external.txt")
-              const resource = canonicalTarget.replaceAll("\\", "/")
-              const save = path.join(yield* Effect.promise(() => fs.realpath(outside.path)), "*").replaceAll("\\", "/")
-              expect(assertions.map((input) => input.action)).toEqual(["external_directory_write", "create"])
-              expect(assertions[0]).toMatchObject({
-                resources: [resource],
-                save: [save],
-                metadata: { targets: [resource] },
-              })
-              expect(assertions[1]).toMatchObject({ resources: [resource], save: ["*"] })
+              expect(checks).toMatchObject([{ need: "write", subjects: [canonicalTarget] }])
               expect(settled.output?.structured).toMatchObject({
                 target: canonicalTarget,
                 resource: canonicalTarget.replaceAll("\\", "/"),
@@ -471,30 +407,20 @@ describe("WriteTool", () => {
     ),
   )
 
-  it.live("does not write when external_directory or edit approval is denied", () =>
+  it.live("does not write when access is refused", () =>
     Effect.acquireUseRelease(
       Effect.promise(() => Promise.all([tmpdir(), tmpdir()])),
       ([active, outside]) =>
         Effect.gen(function* () {
           const external = path.join(outside.path, "denied.txt")
           reset()
-          denyAction = "external_directory_write"
-          expect(
-            yield* withTool(active.path, (registry) =>
-              executeTool(registry, call({ path: external, content: "blocked" })),
-            ),
-          ).toMatchObject({ type: "error" })
-          expect(assertions.map((input) => input.action)).toEqual(["external_directory_write"])
-          expect(writes).toEqual([])
-
-          reset()
-          denyAction = "create"
-          expect(
-            yield* withTool(active.path, (registry) =>
-              executeTool(registry, call({ path: "denied.txt", content: "blocked" })),
-            ),
-          ).toMatchObject({ type: "error" })
-          expect(assertions.map((input) => input.action)).toEqual(["create"])
+          refuse = true
+          const refused = yield* withTool(active.path, (registry) =>
+            executeTool(registry, call({ path: external, content: "blocked" })),
+          )
+          expect(refused).toMatchObject({ type: "error" })
+          expect(String((refused as { value: unknown }).value)).toContain("Not allowed")
+          expect(checks.map((request) => request.need)).toEqual(["write"])
           expect(writes).toEqual([])
         }),
       ([active, outside]) =>

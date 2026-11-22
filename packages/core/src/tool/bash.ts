@@ -19,7 +19,7 @@ import { Offline } from "../offline"
 import { AppProcess } from "../process"
 import { BashJobs } from "./bash-jobs"
 import { MessengerStore } from "../messenger/store"
-import { PermissionV2 } from "../permission"
+import { Access } from "../access"
 import { PositiveInt } from "../schema"
 import { attendedRoot, rootSessionType, stanceOf } from "../session/config-resolve"
 import type { SessionV2 } from "../session"
@@ -73,6 +73,7 @@ const StructuredOutput = Schema.Struct({
   background: Schema.Boolean.pipe(Schema.optional),
   job: Schema.String.pipe(Schema.optional),
   running: Schema.Boolean.pipe(Schema.optional),
+  survivors: Schema.Array(Schema.Number).pipe(Schema.optional),
 })
 
 const Output = Schema.Struct({
@@ -88,6 +89,13 @@ const modelOutput = (output: Output) => {
     ? `\n\nWarnings:\n${output.warnings.map((warning) => `- ${warning}`).join("\n")}`
     : ""
   const prefix = `${warnings.trimStart()}${warnings ? "\n\n" : ""}`
+  if (output.running && output.job && output.survivors?.length)
+    return (
+      `${prefix}The command's shell exited${output.exit === undefined ? "" : ` with code ${output.exit}`}, but ` +
+      `${output.survivors.length} process${output.survivors.length === 1 ? "" : "es"} it started ` +
+      `${output.survivors.length === 1 ? "is" : "are"} still alive (pid ${output.survivors.join(", ")}). ` +
+      `The job is not finished: terminate them with {"job": "${output.job}", "action": "stop"}.`
+    )
   if (output.running && output.job)
     return (
       `${prefix}${output.background ? "Started in the background" : "Still running after the soft deadline — the command was NOT killed"}; it continues as job "${output.job}". ` +
@@ -107,6 +115,7 @@ const jobSnapshotOutput = (job: BashJobs.Snapshot): Output => ({
   job: job.id,
   running: job.running,
   ...(job.exit !== undefined ? { exit: job.exit } : {}),
+  ...(job.survivors !== undefined ? { survivors: job.survivors } : {}),
 })
 
 
@@ -132,7 +141,7 @@ export const layer = Layer.effectDiscard(
     const fs = yield* FSUtil.Service
     const config = yield* Config.Service
     const settingsStore = yield* SettingsConfigStore.Service
-    const permission = yield* PermissionV2.Service
+    const access = yield* Access.Service
     const bashJobs = yield* BashJobs.Service
     const sessions = yield* SessionStore.Service
     const effective = yield* SessionEffectiveConfig.Service
@@ -169,6 +178,7 @@ export const layer = Layer.effectDiscard(
             ...(output.background === undefined ? {} : { background: output.background }),
             ...(output.job === undefined ? {} : { job: output.job }),
             ...(output.running === undefined ? {} : { running: output.running }),
+            ...(output.survivors === undefined ? {} : { survivors: output.survivors }),
           }),
           toModelOutput: ({ output }) => [
             { type: "text", text: output.output },
@@ -207,11 +217,6 @@ export const layer = Layer.effectDiscard(
                   return { output: ImageShortcut.refusal(commandText), truncated: false }
               }
 
-              const source = {
-                type: "tool" as const,
-                messageID: context.assistantMessageID,
-                callID: context.toolCallID,
-              }
               const target = yield* mutation.resolve({
                 path: input.workdir ?? ".",
                 kind: "directory",
@@ -232,14 +237,12 @@ export const layer = Layer.effectDiscard(
 
               const shell = HostExec.resolveShell()
 
-              const external = target.externalDirectory
-              if (external)
-                yield* permission.assert({
-                  ...LocationMutation.externalDirectoryPermission(external, "write"),
-                  sessionID: context.sessionID,
-                  agent: context.agent,
-                  source,
-                })
+              yield* access.check({
+                sessionID: context.sessionID,
+                agent: context.agent,
+                need: "write",
+                subjects: [target.canonical],
+              })
               const warnings = externalCommandDirectories(commandText, target.canonical, shell).map(
                 (directory) =>
                   `Command argument references external directory ${path.join(directory, "*").replaceAll("\\", "/")}. Bash runs with host-user filesystem, process, and network authority; this scan is advisory only.`,
@@ -248,20 +251,6 @@ export const layer = Layer.effectDiscard(
               const approval = ShellApproval.analyze(commandText, shell)
               const background =
                 input.background === true || (approval.status === "parsed" && approval.background === true)
-              const approvalSegments = approval.status === "parsed" ? approval.segments : [commandText]
-              for (const segment of approvalSegments)
-                yield* permission.assert({
-                  action: name,
-                  resources: [segment],
-                  save: [segment],
-                  denyAliases: [commandText],
-                  sessionID: context.sessionID,
-                  agent: context.agent,
-                  source,
-                  ...(approval.status === "unparseable"
-                    ? { minimumEffect: "ask" as const, metadata: { approvalReduction: approval.reason } }
-                    : {}),
-                })
 
               if (approval.status === "parsed")
                 for (const redirect of approval.redirects) {
@@ -272,41 +261,12 @@ export const layer = Layer.effectDiscard(
                     kind: "file",
                     readsContent: false,
                   })
-                  if (redirectTarget.externalDirectory)
-                    yield* permission.assert({
-                      ...LocationMutation.externalDirectoryPermission(redirectTarget.externalDirectory, "write"),
-                      sessionID: context.sessionID,
-                      agent: context.agent,
-                      source,
-                    })
-                  const existed = yield* fs.stat(redirectTarget.canonical).pipe(
-                    Effect.as(true),
-                    Effect.catchReason("PlatformError", "NotFound", () => Effect.succeed(false)),
-                  )
-                  yield* permission.assert({
-                    action: existed ? "write" : "create",
-                    resources: [redirectTarget.resource],
-                    targets: [{ resource: redirectTarget.resource, canonical: redirectTarget.canonical }],
-                    attachmentPaths: [...(context.attachmentPaths ?? [])],
-                    save: ["*"],
+                  yield* access.check({
                     sessionID: context.sessionID,
                     agent: context.agent,
-                    source,
-                    metadata: { shellRedirect: true, append: redirect.append },
-                    ...(existed ? { minimumEffect: "ask" as const } : {}),
+                    need: "write",
+                    subjects: [redirectTarget.canonical],
                   })
-                  if (!existed) {
-                    const appeared = yield* fs.stat(redirectTarget.canonical).pipe(
-                      Effect.as(true),
-                      Effect.catchReason("PlatformError", "NotFound", () => Effect.succeed(false)),
-                    )
-                    if (appeared)
-                      return yield* Effect.fail(
-                        new ToolFailure({
-                          message: `Redirect target appeared after approval: ${redirectTarget.resource}. Review it before running the command.`,
-                        }),
-                      )
-                  }
                 }
 
               if ((yield* fs.stat(target.canonical)).type !== "Directory")
@@ -390,6 +350,7 @@ export const layer = Layer.effectDiscard(
                   ...(background ? { background: true } : { timeout: true }),
                   job: job.id,
                   running: true,
+                  ...(job.survivors === undefined ? {} : { survivors: job.survivors }),
                   ...(warnings.length ? { warnings } : {}),
                 }
               }
@@ -414,7 +375,7 @@ export const layer = Layer.effectDiscard(
             }).pipe(
               Effect.mapError((error) => {
                 if (error instanceof ToolFailure) return error
-                const denial = PermissionV2.denialMessage(error)
+                const denial = Access.denialMessage(error)
                 if (denial) return new ToolFailure({ message: denial })
                 if (error instanceof BashJobs.JobNotFoundError)
                   return new ToolFailure({
@@ -450,7 +411,7 @@ export const node = makeLocationNode({
     AppProcess.node,
     Config.node,
     SettingsConfigStore.node,
-    PermissionV2.node,
+    Access.node,
     BashJobs.node,
     SessionStore.node,
     SessionEffectiveConfig.node,

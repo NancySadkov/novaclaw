@@ -7,7 +7,7 @@ import { CatalogStore } from "../../catalog-store"
 import { CommandConfigStore } from "../../command-config-store"
 import { Database } from "../../database/database"
 import { CapabilityRegistry } from "../../effect/capability-registry"
-import { PermissionV2 } from "../../permission"
+import { Access } from "../../access"
 import { ReferenceConfigStore } from "../../reference-config-store"
 import { SettingsConfigStore } from "../../settings-config-store"
 import { SessionScheduler } from "../../session/scheduler"
@@ -210,7 +210,7 @@ load: () => import("../configure"),
 }),
 deps: [
     ToolRegistry.node,
-    PermissionV2.node,
+    Access.node,
     Database.node,
     SettingsConfigStore.node,
     CatalogStore.node,

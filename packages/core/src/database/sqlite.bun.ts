@@ -1,4 +1,5 @@
 import { Database } from "bun:sqlite"
+import { StallLabel } from "../util/stall-label"
 import * as Context from "effect/Context"
 import { Duration } from "effect"
 import * as Effect from "effect/Effect"
@@ -6,7 +7,7 @@ import * as Fiber from "effect/Fiber"
 import { identity } from "effect/Function"
 import * as Layer from "effect/Layer"
 import * as Scope from "effect/Scope"
-import * as Semaphore from "effect/Semaphore"
+import { ConnectionPermit } from "./connection-permit"
 import * as Stream from "effect/Stream"
 import * as Reactivity from "effect/unstable/reactivity/Reactivity"
 import * as Client from "effect/unstable/sql/SqlClient"
@@ -54,6 +55,7 @@ const make = (options: Config) =>
       ? Statement.defaultTransforms(options.transformResultNames).array
       : undefined
 
+    const statementHead = (query: string) => query.replace(/\s+/g, " ").slice(0, 72)
     const BUSY_RETRY_DEADLINE_MS = 30_000
     const BUSY_RETRY_DELAY_MS = 20
     const isBusyMessage = (message: string) =>
@@ -153,19 +155,23 @@ const make = (options: Config) =>
           const at = Date.now()
           if (process.env.NOVACLAW_BEAT_PROBE !== "0" && LOCK_TAKEN.test(query) && !txOpen)
             report(`[lock] taking stmt=${headOf(query)} site=${siteOf()}`)
-          const statement = native.query(query)
-          // @ts-ignore bun-types is missing the safeIntegers method tracked as Bun issue 26627
-          statement.safeIntegers(Context.get(fiber.context, Client.SafeIntegers))
+          StallLabel.enter(`sql ${headOf(query)}`)
           try {
+            const statement = native.query(query)
+            // @ts-ignore bun-types is missing the safeIntegers method tracked as Bun issue 26627
+            statement.safeIntegers(Context.get(fiber.context, Client.SafeIntegers))
             const rows = (statement.all(...(params as any)) ?? []) as Array<Record<string, unknown>>
             settled(query, at)
             return Effect.succeed(rows)
           } catch (cause) {
             return busyFailure(cause, deadline, attempt, retryable, query)
+          } finally {
+            StallLabel.leave()
+            StallLabel.worked()
           }
         }
         return Effect.suspend(attempt)
-      })
+      }).pipe(Effect.withSpan(`sql ${statementHead(query)}`))
 
     const runValues = (query: string, params: ReadonlyArray<unknown> = []) =>
       Effect.withFiber<Array<unknown[]>, SqlError>((fiber) => {
@@ -175,19 +181,23 @@ const make = (options: Config) =>
           const at = Date.now()
           if (process.env.NOVACLAW_BEAT_PROBE !== "0" && LOCK_TAKEN.test(query) && !txOpen)
             report(`[lock] taking stmt=${headOf(query)} site=${siteOf()}`)
-          const statement = native.query(query)
-          // @ts-ignore bun-types is missing the safeIntegers method tracked as Bun issue 26627
-          statement.safeIntegers(Context.get(fiber.context, Client.SafeIntegers))
+          StallLabel.enter(`sql ${headOf(query)}`)
           try {
+            const statement = native.query(query)
+            // @ts-ignore bun-types is missing the safeIntegers method tracked as Bun issue 26627
+            statement.safeIntegers(Context.get(fiber.context, Client.SafeIntegers))
             const rows = (statement.values(...(params as any)) ?? []) as Array<unknown[]>
             settled(query, at)
             return Effect.succeed(rows)
           } catch (cause) {
             return busyFailure(cause, deadline, attempt, retryable, query)
+          } finally {
+            StallLabel.leave()
+            StallLabel.worked()
           }
         }
         return Effect.suspend(attempt)
-      })
+      }).pipe(Effect.withSpan(`sql ${statementHead(query)}`))
 
     const connection = identity<SqliteConnection>({
       execute(query, params, transformRows) {
@@ -222,11 +232,7 @@ const make = (options: Config) =>
         }),
     })
 
-    const semaphore = yield* Semaphore.make(1)
-    const acquirer = semaphore.withPermits(1)(Effect.succeed(connection))
-    const transactionAcquirer = Effect.uninterruptibleMask(() =>
-      Effect.acquireRelease(semaphore.take(1), () => semaphore.release(1)).pipe(Effect.as(connection)),
-    )
+    const { acquirer, transactionAcquirer } = yield* ConnectionPermit.make(connection)
 
     const client = Object.assign(
       (yield* Client.make({

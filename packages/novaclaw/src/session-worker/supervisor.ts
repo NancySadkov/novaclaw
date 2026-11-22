@@ -1,5 +1,6 @@
 import { Presence } from "@novaclaw/core/presence"
 import { killTree, killTreeSync } from "@novaclaw/core/util/kill-tree"
+import { errorChain } from "@novaclaw/core/util/error"
 import { ProcessCommit } from "@novaclaw/core/util/process-commit"
 import { SessionWorkerProtocol } from "@novaclaw/core/session/execution/worker-protocol"
 import type { SessionExecutionAttempt } from "@novaclaw/core/session/execution-attempt"
@@ -65,6 +66,7 @@ export interface Input {
   readonly cleanupTimeoutMs?: number
   readonly memoryLimitBytes?: number
   readonly reapRecordFile?: string
+  readonly stallRecordFile?: string
   readonly onMessage?: (message: SessionWorkerProtocol.WorkerMessage) => void
   readonly onConfigChanged?: (domains: readonly string[]) => void
   readonly onHeartbeat?: (
@@ -107,14 +109,14 @@ export interface Input {
   readonly onInteractionRequest?: (
     message: Extract<
       SessionWorkerProtocol.WorkerMessage,
-      { readonly type: "permission-assert" | "colleague-request" | "project-request" }
+      { readonly type: "access-check" | "colleague-request" | "project-request" }
     >,
     signal: AbortSignal,
   ) => Promise<
     Extract<
       SessionWorkerProtocol.HostMessage,
       {
-        readonly type: "permission-result" | "colleague-result" | "project-result"
+        readonly type: "access-result" | "colleague-result" | "project-result"
       }
     >
   >
@@ -126,6 +128,10 @@ export interface Input {
     message: Extract<SessionWorkerProtocol.WorkerMessage, { readonly type: "drive-state-request" }>,
     signal: AbortSignal,
   ) => Promise<Extract<SessionWorkerProtocol.HostMessage, { readonly type: "drive-state-result" }>>
+  readonly onLinkRequest?: (
+    message: Extract<SessionWorkerProtocol.WorkerMessage, { readonly type: "link-request" }>,
+    signal: AbortSignal,
+  ) => Promise<Extract<SessionWorkerProtocol.HostMessage, { readonly type: "link-result" }>>
   readonly onExecutionRequest?: (
     message: SessionWorkerProtocol.ExecutionRequest,
     signal: AbortSignal,
@@ -178,7 +184,10 @@ const installReaper = () => {
   process.once("exit", reapActiveWorkers)
 }
 
-type RPCMessage = Extract<SessionWorkerProtocol.WorkerMessage, { readonly requestID: string }>
+type RPCMessage = Exclude<
+  Extract<SessionWorkerProtocol.WorkerMessage, { readonly requestID: string }>,
+  { readonly type: "rpc-cancel" }
+>
 
 const ORDERED_RPC = {
   "publish-event": true,
@@ -192,7 +201,7 @@ const ORDERED_RPC = {
   "execution-provider-recovery": true,
   "execution-served-by": true,
   "execution-context-updated": true,
-  "permission-assert": false,
+  "access-check": false,
   "colleague-request": false,
   "project-request": false,
   "device-admit": false,
@@ -203,6 +212,7 @@ const ORDERED_RPC = {
   "device-report": false,
   "local-model-request": false,
   "drive-state-request": true,
+  "link-request": false,
 } satisfies Record<RPCMessage["type"], boolean>
 
 export const REJECTION_REPLY = {
@@ -213,11 +223,12 @@ export const REJECTION_REPLY = {
   "device-slice-held": "device-rejected",
   "device-refresh": "device-rejected",
   "device-report": "device-rejected",
-  "permission-assert": "named-failure",
+  "access-check": "named-failure",
   "colleague-request": "named-failure",
   "project-request": "named-failure",
   "local-model-request": "named-failure",
   "drive-state-request": "named-failure",
+  "link-request": "named-failure",
   "execution-advance": "named-failure",
   "execution-cooperate": "named-failure",
   "execution-tool-dispatched": "named-failure",
@@ -281,6 +292,15 @@ export function spawn(input: Input): Handle {
   let rpcTail = Promise.resolve()
   const rpcInFlight = new Set<Promise<void>>()
   const lifetime = new AbortController()
+  const requestControllers = new Map<string, AbortController>()
+  const cancelledRequests = new Set<string>()
+  const signalFor = (requestID: string): AbortSignal => {
+    const controller = new AbortController()
+    requestControllers.set(requestID, controller)
+    if (lifetime.signal.aborted) controller.abort()
+    else lifetime.signal.addEventListener("abort", () => controller.abort(), { once: true })
+    return controller.signal
+  }
   const result = new Promise<Outcome>((resolve) => {
     resolveResult = resolve
   })
@@ -313,18 +333,19 @@ export function spawn(input: Input): Handle {
       return
     }
     ProtocolWrite.write(child.stdin, SessionWorkerFraming.encode(SessionWorkerProtocol.encodeLine(message)), (error) =>
-      finish({ type: "protocol-error", detail: `failed to write worker message: ${error.message}` }),
+      finish({ type: "protocol-error", detail: `failed to write worker message: ${errorChain(error)}` }),
     )
   }
 
   ProtocolWrite.observeErrors(child.stdin, (error) =>
-    finish({ type: "protocol-error", detail: `worker input pipe failed: ${error.message}` }),
+    finish({ type: "protocol-error", detail: `worker input pipe failed: ${errorChain(error)}` }),
   )
 
   const dispatchRPC = (message: RPCMessage, run: () => Promise<SessionWorkerProtocol.HostMessage>) => {
     const settle = async () => {
-      if (done) return
+      if (done || cancelledRequests.has(message.requestID)) return
       const reply = await run()
+      if (cancelledRequests.has(message.requestID)) return
       if (!("requestID" in reply) || reply.requestID !== message.requestID) {
         finish({ type: "protocol-error", detail: "RPC reply request id does not match" })
         return
@@ -332,7 +353,8 @@ export function spawn(input: Input): Handle {
       send(reply)
     }
     const pending = (ORDERED_RPC[message.type] ? rpcTail.then(settle) : settle()).catch((error: unknown) => {
-      const reason = error instanceof Error ? error.message : String(error)
+      if (cancelledRequests.has(message.requestID)) return
+      const reason = errorChain(error)
       const shape = REJECTION_REPLY[message.type]
       if (shape !== "named-failure") {
         send({
@@ -350,7 +372,11 @@ export function spawn(input: Input): Handle {
     })
     if (ORDERED_RPC[message.type]) rpcTail = pending
     rpcInFlight.add(pending)
-    void pending.finally(() => rpcInFlight.delete(pending))
+    void pending.finally(() => {
+      rpcInFlight.delete(pending)
+      requestControllers.delete(message.requestID)
+      cancelledRequests.delete(message.requestID)
+    })
   }
 
   const accept = (message: SessionWorkerProtocol.WorkerMessage) => {
@@ -365,6 +391,13 @@ export function spawn(input: Input): Handle {
       lastHeardAt = Date.now()
     }
     switch (message.type) {
+      case "rpc-cancel": {
+        const controller = requestControllers.get(message.requestID)
+        if (controller === undefined) return
+        cancelledRequests.add(message.requestID)
+        controller.abort()
+        return
+      }
       case "ready":
         ready = true
         lastHeartbeatAt = Date.now()
@@ -414,7 +447,7 @@ export function spawn(input: Input): Handle {
           return
         }
         dispatchRPC(message, async () => {
-          const reply = await publish(message, lifetime.signal)
+          const reply = await publish(message, signalFor(message.requestID))
           return reply
         })
         return
@@ -442,10 +475,10 @@ export function spawn(input: Input): Handle {
           })
           return
         }
-        dispatchRPC(message, () => request(message, lifetime.signal))
+        dispatchRPC(message, () => request(message, signalFor(message.requestID)))
         return
       }
-      case "permission-assert":
+      case "access-check":
       case "colleague-request":
       case "project-request": {
         if (!ready) {
@@ -470,7 +503,7 @@ export function spawn(input: Input): Handle {
                 }
               : {
                   version: SessionWorkerProtocol.VERSION,
-                  type: "permission-result",
+                  type: "access-result",
                   sessionID: input.lease.sessionID,
                   attemptID: input.lease.attemptID,
                   generation: input.lease.generation,
@@ -480,7 +513,7 @@ export function spawn(input: Input): Handle {
           )
           return
         }
-        dispatchRPC(message, () => request(message, lifetime.signal))
+        dispatchRPC(message, () => request(message, signalFor(message.requestID)))
         return
       }
       case "local-model-request": {
@@ -502,7 +535,7 @@ export function spawn(input: Input): Handle {
           })
           return
         }
-        dispatchRPC(message, () => request(message, lifetime.signal))
+        dispatchRPC(message, () => request(message, signalFor(message.requestID)))
         return
       }
       case "drive-state-request": {
@@ -524,7 +557,29 @@ export function spawn(input: Input): Handle {
           })
           return
         }
-        dispatchRPC(message, () => request(message, lifetime.signal))
+        dispatchRPC(message, () => request(message, signalFor(message.requestID)))
+        return
+      }
+      case "link-request": {
+        if (!ready) {
+          finish({ type: "protocol-error", detail: "link request arrived before ready" })
+          return
+        }
+        const request = input.onLinkRequest
+        if (!request) {
+          send({
+            version: SessionWorkerProtocol.VERSION,
+            type: "link-result",
+            sessionID: input.lease.sessionID,
+            attemptID: input.lease.attemptID,
+            generation: input.lease.generation,
+            requestID: message.requestID,
+            outcome: "rejected",
+            reason: "devices are reached through the host and this host exposes no device link",
+          })
+          return
+        }
+        dispatchRPC(message, () => request(message, signalFor(message.requestID)))
         return
       }
       case "execution-advance":
@@ -559,7 +614,7 @@ export function spawn(input: Input): Handle {
           commandLaunchPending.set(message.callID, Date.now())
         if (message.type === "execution-tool-settled") commandLaunchPending.delete(message.callID)
         dispatchRPC(message, async () => {
-          const reply = await request(message, lifetime.signal)
+          const reply = await request(message, signalFor(message.requestID))
           return reply
         })
         return
@@ -577,7 +632,7 @@ export function spawn(input: Input): Handle {
   }).catch((error) =>
     finish({
       type: "protocol-error",
-      detail: `failed to read worker output: ${error instanceof Error ? error.message : String(error)}`,
+      detail: `failed to read worker output: ${errorChain(error)}`,
     }),
   )
 
@@ -636,6 +691,9 @@ export function spawn(input: Input): Handle {
         ...(reaped === undefined ? {} : { reaped }),
         marks: stderrTail.marks(),
         tail: stderrTail.lines(),
+        ...(input.stallRecordFile === undefined
+          ? {}
+          : { stalls: await ReapRecord.stallsFor(input.stallRecordFile, childPID) }),
       }
       const failure =
         input.reapRecordFile === undefined ? undefined : await ReapRecord.append(input.reapRecordFile, entry)

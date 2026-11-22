@@ -2,22 +2,18 @@ import { Component, createSignal, onCleanup } from "solid-js"
 import { ButtonV2 } from "@novaclaw/ui/v2/button-v2"
 import { useLanguage } from "@/context/language"
 import { usePlatform } from "@/context/platform"
-import { removePersisted } from "@/utils/persist"
-import { HELP_SEEN_KEY } from "@/pages/home-screen/help-tour"
+import { Persist, removePersisted } from "@/utils/persist"
 import { NovaHealthBoard } from "./nova-health"
 import { SettingsListV2 } from "./parts/list"
 import { SettingsRowV2 } from "./parts/row"
 import { SettingsExplainV2 } from "./explain"
 
-const UI_PREF_TARGETS = [{ key: "settings.v3" }]
-const UI_PREF_RAW_KEYS = [
-  HELP_SEEN_KEY,
-  "novaclaw.home.order", // home-screen ORDER_KEY — drag-reorder arrangement is a UI pref, so reset it too (L6)
-  "novaclaw-app-theme", // color-scheme preset mirror (uix.md §7)
-  "novaclaw-theme-id",
-  "novaclaw-color-scheme",
-  "novaclaw-theme-css-light",
-  "novaclaw-theme-css-dark",
+const UI_PREF_TARGETS = [
+  { key: "settings.v3" },
+  Persist.global("home"),
+  Persist.global("emotion-capsule"),
+  Persist.global("novaclaw-theme-id"),
+  Persist.global("novaclaw-color-scheme"),
 ]
 
 export const SettingsRecoveryV2: Component = () => {
@@ -36,12 +32,7 @@ export const SettingsRecoveryV2: Component = () => {
       return
     }
     for (const target of UI_PREF_TARGETS) removePersisted(target, platform)
-    try {
-      for (const key of UI_PREF_RAW_KEYS) localStorage.removeItem(key)
-    } catch {
-      // localStorage unavailable — the persisted-store removal above still applies.
-    }
-    location.reload()
+    void platform.storage?.flush?.().finally(() => location.reload())
   }
 
   return (

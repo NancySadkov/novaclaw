@@ -4,6 +4,8 @@ import { ChildProcess } from "effect/unstable/process"
 import { ChildProcessSpawner } from "effect/unstable/process/ChildProcessSpawner"
 import iconv from "iconv-lite"
 import { execFileSync } from "node:child_process"
+import { StallLabel } from "./util/stall-label"
+import { ChildLiveness } from "./util/child-liveness"
 import { CrossSpawnSpawner } from "./cross-spawn-spawner"
 import { makeGlobalNode } from "./effect/app-node"
 
@@ -45,11 +47,13 @@ const windowsOutputEncoding = (): iconv.Encoding => {
     configured ||
     (() => {
       try {
-        const output = execFileSync(process.env.ComSpec ?? "cmd.exe", ["/d", "/c", "chcp"], {
-          encoding: "buffer",
-          timeout: 1_000,
-          windowsHide: true,
-        })
+        const output = StallLabel.within("execFileSync chcp", () =>
+          execFileSync(process.env.ComSpec ?? "cmd.exe", ["/d", "/c", "chcp"], {
+            encoding: "buffer",
+            timeout: 1_000,
+            windowsHide: true,
+          }),
+        )
         return /\b(\d{3,5})\b/.exec(output.toString("ascii"))?.[1]
       } catch {
         return undefined
@@ -201,7 +205,7 @@ export const layer = Layer.effect(
       const description = describeCommand(command)
       const collect = Effect.scoped(
         Effect.gen(function* () {
-          const handle = yield* spawner.spawn(command)
+          const handle = yield* spawner.spawn(ChildLiveness.markRunToCompletion(command))
           if (options?.combineOutput) {
             const [output, exitCode] = yield* Effect.all(
               [collectStream(handle.all, options.maxOutputBytes), handle.exitCode],

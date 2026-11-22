@@ -77,6 +77,30 @@ describe("detectDoomLoop", () => {
     const c = call("bash", '{"command":"loop"}')
     expect(detectDoomLoop([...noise, c, c, c])).toEqual(c)
   })
+
+  test("🔴 three identical world actions are progress, not a loop: pressing Tab moves focus each time", () => {
+    const tab = {
+      name: "tool_call",
+      input: '{"input":{"action":"key","keys":"Tab"},"name":"computer"}',
+      sideEffect: "non-idempotent" as const,
+    }
+    expect(detectDoomLoop([tab, tab, tab])).toBeUndefined()
+  })
+
+  test("a world action in the window does not hide an identical read loop behind it", () => {
+    const tab = {
+      name: "tool_call",
+      input: '{"input":{"action":"key","keys":"Tab"},"name":"computer"}',
+      sideEffect: "non-idempotent" as const,
+    }
+    const read = call("read", '{"path":"a"}')
+    expect(detectDoomLoop([tab, read, read, read])).toEqual(read)
+  })
+
+  test("an identical read is still a loop: repeating it cannot produce new information", () => {
+    const read = { name: "read", input: '{"path":"a"}', sideEffect: "read" as const }
+    expect(detectDoomLoop([read, read, read])).toEqual(read)
+  })
 })
 
 describe("redirectMessage", () => {
@@ -237,6 +261,24 @@ describe("toolCallsSinceLastUser", () => {
     const structured = { completed: false, terminal: false }
     const context = [userMsg("go"), assistantMsg([toolPart("wait", { sessionID: "ses_child" }, false, structured)])]
     expect(toolCallsSinceLastUser(context)[0]?.structured).toEqual(structured)
+  })
+
+  test("reads the side effect of the tool a deferred tool_call invokes, not of the dispatcher", () => {
+    const context = [
+      userMsg("go"),
+      assistantMsg([toolPart("tool_call", { name: "computer", input: { action: "key", keys: "Tab" } }, false)]),
+    ]
+    expect(toolCallsSinceLastUser(context)[0]?.sideEffect).toBeUndefined()
+    const sideEffects = { tool_call: "external-unknown", computer: "non-idempotent" } as const
+    expect(toolCallsSinceLastUser(context, sideEffects)[0]?.sideEffect).toBe("non-idempotent")
+  })
+
+  test("a world action that keeps failing is still a failure streak", () => {
+    const click = () => assistantMsg([toolPart("tool_call", { name: "computer", input: { action: "click" } }, true)])
+    const context = [userMsg("go"), click(), click(), click()]
+    const calls = toolCallsSinceLastUser(context, { tool_call: "external-unknown", computer: "non-idempotent" })
+    expect(detectDoomLoop(calls)).toBeUndefined()
+    expect(detectFailureStreak(calls)?.name).toBe("tool_call")
   })
 })
 

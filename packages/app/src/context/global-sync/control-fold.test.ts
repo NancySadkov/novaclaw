@@ -22,10 +22,7 @@ describe("controlPatch", () => {
     expect(
       controlPatch(envelope("session.next.responder.switched", { sessionID: "s", responder: "operator" })),
     ).toEqual({ sessionID: "s", patch: { responder: "operator" } })
-    expect(controlPatch(envelope("session.next.mode.switched", { sessionID: "s", permissionMode: "bypass" }))).toEqual({
-      sessionID: "s",
-      patch: { permissionMode: "bypass" },
-    })
+    expect(controlPatch(envelope("session.next.mode.switched", { sessionID: "s", permissionMode: "bypass" }))).toBeUndefined()
     expect(
       controlPatch(envelope("session.next.strict.switched", { sessionID: "s", strict: { enabled: true } })),
     ).toEqual({ sessionID: "s", patch: { strict: { enabled: true } } })

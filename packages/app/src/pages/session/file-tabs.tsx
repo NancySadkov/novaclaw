@@ -391,7 +391,7 @@ export function FileTabContent(props: { tab: string }) {
   })
 
   const renderFile = (source: string) => (
-    <div class="relative overflow-hidden pb-40">
+    <div class="relative overflow-clip pb-40">
       <Dynamic
         component={fileComponent}
         mode="text"

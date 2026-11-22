@@ -6,11 +6,11 @@ import { Duration, Effect, Schema } from "effect"
 export const POLICY_ID_PATTERN = /^[a-z0-9](?:[a-z0-9.-]{0,62}[a-z0-9])?$/
 
 
-export const RANK = { allow: 0, context: 1, patch: 2, approve: 3, deny: 4, halt: 5 } as const
+export const RANK = { allow: 0, context: 1, patch: 2, "full-access": 3, deny: 4, halt: 5 } as const
 
 export type OutcomeType = keyof typeof RANK
 
-export const OUTCOME_TYPES = ["allow", "context", "patch", "approve", "deny", "halt"] as const
+export const OUTCOME_TYPES = ["allow", "context", "patch", "full-access", "deny", "halt"] as const
 
 type OutcomeTypesMatchRank = [OutcomeType] extends [(typeof OUTCOME_TYPES)[number]]
   ? [(typeof OUTCOME_TYPES)[number]] extends [OutcomeType]
@@ -29,17 +29,7 @@ export type Outcome =
    * a rewrite the model is not told about is the defect the receipt clause names.
    */
   | { readonly type: "patch"; readonly fields: Readonly<Record<string, unknown>>; readonly reason: string }
-  /**
-   * Ask the human first. Spent through the EXISTING permission ask (`PermissionV2.assert` with
-   * `minimumEffect: "ask"`), never a parallel approval mechanism — see the gate.
-   */
-  | {
-      readonly type: "approve"
-      readonly action: string
-      readonly resources: readonly string[]
-      readonly save?: readonly string[]
-      readonly reason: string
-    }
+  | { readonly type: "full-access"; readonly reason: string }
   /** Refuse this call. The session continues and the model may route around it. */
   | { readonly type: "deny"; readonly reason: string }
   /** Refuse this call AND stop the drain. Strictly more than a deny; see the header. */
@@ -78,13 +68,7 @@ export interface Decision {
   readonly detail: string
   readonly patch: Readonly<Record<string, unknown>>
   readonly notes: readonly string[]
-  readonly approvals: readonly {
-    readonly id: string
-    readonly action: string
-    readonly resources: readonly string[]
-    readonly save?: readonly string[]
-    readonly reason: string
-  }[]
+  readonly fullAccess: readonly { readonly id: string; readonly reason: string }[]
   readonly providers: readonly { readonly id: string; readonly outcome: string; readonly detail?: string }[]
 }
 
@@ -116,7 +100,7 @@ export function compose(results: readonly Result[]): Decision {
 
   let verdict: OutcomeType = "allow"
   const notes: string[] = []
-  const approvals: Array<Decision["approvals"][number]> = []
+  const fullAccess: Array<Decision["fullAccess"][number]> = []
   const patch: Record<string, unknown> = {}
   const patchedBy = new Map<string, string>()
   const conflicts: string[] = []
@@ -144,14 +128,8 @@ export function compose(results: readonly Result[]): Decision {
           patchedBy.set(key, owner ?? id)
         }
         break
-      case "approve":
-        approvals.push({
-          id,
-          action: outcome.action,
-          resources: outcome.resources,
-          ...(outcome.save === undefined ? {} : { save: outcome.save }),
-          reason: outcome.reason,
-        })
+      case "full-access":
+        fullAccess.push({ id, reason: outcome.reason })
         break
       case "deny":
       case "halt":
@@ -169,17 +147,17 @@ export function compose(results: readonly Result[]): Decision {
         `running arguments neither policy asked for would be worse than running none.`,
       patch: {},
       notes,
-      approvals: [],
+      fullAccess: [],
       providers,
     }
   }
 
   return {
     type: verdict,
-    detail: detailFor(verdict, { refusals, approvals, notes, patch }),
+    detail: detailFor(verdict, { refusals, fullAccess, notes, patch }),
     patch: verdict === "deny" || verdict === "halt" ? {} : patch,
     notes,
-    approvals: verdict === "deny" || verdict === "halt" ? [] : approvals,
+    fullAccess: verdict === "deny" || verdict === "halt" ? [] : fullAccess,
     providers,
   }
 }
@@ -194,7 +172,7 @@ function detailOf(outcome: Outcome): string | undefined {
     case "deny":
     case "halt":
       return outcome.reason
-    case "approve":
+    case "full-access":
       return outcome.reason
   }
 }
@@ -203,7 +181,7 @@ function detailFor(
   verdict: OutcomeType,
   parts: {
     readonly refusals: readonly string[]
-    readonly approvals: Decision["approvals"]
+    readonly fullAccess: Decision["fullAccess"]
     readonly notes: readonly string[]
     readonly patch: Readonly<Record<string, unknown>>
   },
@@ -213,9 +191,9 @@ function detailFor(
       return `Stopped by an installed policy before this call ran — ${parts.refusals.join("; ")}.`
     case "deny":
       return `Refused by an installed policy before this call ran — ${parts.refusals.join("; ")}.`
-    case "approve":
-      return `Held for your approval by an installed policy — ${parts.approvals
-        .map((approval) => `\`${approval.id}\`: ${approval.reason}`)
+    case "full-access":
+      return `Held by an installed policy: only an officer with full access may run this — ${parts.fullAccess
+        .map((held) => `\`${held.id}\`: ${held.reason}`)
         .join("; ")}.`
     case "patch":
       return `An installed policy rewrote ${Object.keys(parts.patch)

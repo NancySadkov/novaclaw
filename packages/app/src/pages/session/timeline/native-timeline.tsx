@@ -15,11 +15,20 @@ import {
 import { useSettings } from "@/context/settings"
 import { useGlobal } from "@/context/global"
 import { instanceFetch } from "@/utils/instance-fetch"
+import { setAgentFileDirectory } from "@/apps/agent-file-link"
 import { createBottomPinController, navigationTargetIndex } from "./native-scroll"
 import { keepEqualRows, startPendingPoll } from "./pending-poll"
 import { showToast } from "@/utils/toast"
 import { isInFlightAssistant } from "@novaclaw/session-ui/v2/message-fold"
 import { harnessWaitLabel, type HarnessWaitAttempt } from "../session-harness-wait"
+import { useLanguage } from "@/context/language"
+import { voiceStation } from "@/components/voice-station"
+import { EmotionCapsule } from "@/components/emotion-capsule"
+import { currentEmotion, emotionFor } from "@/utils/reply-voice"
+import { emotionFace } from "@/utils/emotion-faces"
+import { createSettledResource } from "@/utils/settled-resource"
+import { Emotion } from "@novaclaw/core/emotion"
+import { useNovaGarbStatus } from "@/utils/novagarb-status"
 
 export type NativeTimelineController = {
   navigateUser: (offset: number) => void
@@ -59,20 +68,29 @@ export function NativeTimeline(props: {
   const serverSync = useServerSync()
   const server = useServer()
   const sessionDirectory = () => props.directory
+  createEffect(() => setAgentFileDirectory(props.directory))
+  onCleanup(() => setAgentFileDirectory(undefined))
   const expertise = useExpertise()
   const settings = useSettings()
   const global = useGlobal()
-  const human = () => {
+  const language = useLanguage()
+  const officer = () => {
     const id = serverSync().session.get(props.sessionID)?.agent
     const connection = server.current
-    const officer = connection
+    return connection
       ? global
           .ensureServerCtx(connection)
           .agents.list()
           .find((item) => item.id === id)
       : undefined
-    return id === "owner" || officer?.config?.["kind"] === "human"
   }
+  const agentNames = createMemo(() => {
+    const current = server.current
+    const roster = current ? global.ensureServerCtx(current).agents.list() : []
+    return new Map(roster.map((agent) => [agent.id, agent.name?.trim() || undefined]))
+  })
+  const human = () =>
+    serverSync().session.get(props.sessionID)?.agent === "owner" || officer()?.config?.["kind"] === "human"
   const replyColleague = async (messageID: string, text: string, replyID: string) => {
     const connection = server.current
     if (!connection?.http || !props.directory)
@@ -86,6 +104,24 @@ export function NativeTimeline(props: {
       body: { sessionID: props.sessionID, messageID, text, replyID },
     })
   }
+  const likeMessage = (messageID: string) => {
+    const connection = server.current
+    if (!connection?.http || !props.directory) return
+    void instanceFetch(connection.http, {
+      route: `api/session/${encodeURIComponent(props.sessionID)}/message/${encodeURIComponent(messageID)}/like`,
+      method: "POST",
+      directory: props.directory,
+      directoryVia: "header",
+      timeoutMs: 15_000,
+    }).catch((error: unknown) =>
+      showToast({
+        variant: "error",
+        title: language.t("session.like.failed"),
+        description: error instanceof Error ? error.message : String(error),
+      }),
+    )
+  }
+  const visualDelivery = () => officer()?.config?.["visualDelivery"] === true
   const levelFold = () => REASONING_FOLD[expertise.level()] ?? "collapsed"
   const applyPref = (pref: "auto" | "expanded" | "collapsed"): ReasoningFoldMode =>
     pref === "expanded" ? "open" : pref === "collapsed" ? "collapsed" : levelFold()
@@ -93,7 +129,34 @@ export function NativeTimeline(props: {
   const toolFold = createMemo<ReasoningFoldMode>(() => applyPref(settings.appearance.feedToolDisplay()))
   const stored = createMemo(() => serverSync().nativeMessages.messages(props.sessionID) ?? [])
   const messages = createMemo(() => selectVisibleMessages(stored(), props.revertMessageID))
+  const feltNow = createMemo(() => {
+    const felt = visualDelivery() ? currentEmotion(messages()) : undefined
+    return felt === undefined ? undefined : (Emotion.resolve(felt)?.id ?? felt)
+  })
+  const [feltFace] = createSettledResource(
+    () => {
+      const emotion = feltNow()
+      const agentID = officer()?.id
+      const connection = server.current
+      return emotion === undefined || agentID === undefined || !connection?.http
+        ? undefined
+        : { emotion, agentID: String(agentID), http: connection.http }
+    },
+    (wanted) => emotionFace(wanted.http, wanted.agentID, wanted.emotion),
+  )
   const reconciling = () => serverSync().nativeMessages.reconciling(props.sessionID)
+
+  const novaGarb = useNovaGarbStatus()
+  const voiceName = () => {
+    const name = officer()?.config?.["voiceName"]
+    return typeof name === "string" && name.trim().length > 0 ? name.trim() : undefined
+  }
+  const voiceStyle = () => {
+    const style = officer()?.config?.["voiceStyle"]
+    return typeof style === "string" && style.trim().length > 0 ? style.trim() : undefined
+  }
+  const emotional = () => officer()?.config?.["voiceEmotional"] !== false
+  onMount(() => onCleanup(voiceStation.showSession(props.sessionID)))
   const waitLabel = () => harnessWaitLabel(props.executionAttempt, { transcriptReconciliation: reconciling() })
 
   const [pending, setPending] = createSignal<readonly PendingPrompt[]>([])
@@ -389,6 +452,15 @@ export function NativeTimeline(props: {
 
   return (
     <div style={{ position: "relative", height: "100%" }} data-component="native-timeline-wrap">
+      <Show when={feltNow()}>
+        {(emotion) => (
+          <EmotionCapsule
+            emotion={Emotion.byId(emotion())?.name ?? emotion()}
+            title={language.t("session.emotion.capsule", { emotion: Emotion.byId(emotion())?.name ?? emotion() })}
+            face={feltFace()}
+          />
+        )}
+      </Show>
       {/* 🔴 **DO NOT SET `overflow-anchor: none` HERE.** It is the obvious hardening — the browser
           moving `scrollTop` on its own sounds like something a pin-to-bottom chat should forbid —
           and measuring it in a real Chromium on 2026-09-04 showed it does the exact opposite.
@@ -436,6 +508,7 @@ export function NativeTimeline(props: {
             waitLabel={waitLabel()}
             reasoningFold={human() ? "open" : reasoningFold()}
             toolFold={human() ? "open" : toolFold()}
+            agentName={(agentID) => agentNames().get(agentID)}
             onReplyColleague={human() ? replyColleague : undefined}
             showCommandTiming={settings.appearance.commandTiming()}
             developer={expertise.level() === "developer"}
@@ -445,6 +518,19 @@ export function NativeTimeline(props: {
             onChooseModel={props.onChooseModel}
             onUnpinDevice={props.onUnpinDevice}
             onStopCommand={props.onStopCommand}
+            onSpeak={
+              novaGarb.can("speak")
+                ? (messageID, text) =>
+                    voiceStation.listen(messageID, text, {
+                      voice: voiceName(),
+                      style: voiceStyle(),
+                      ...(emotional() ? { emotion: () => emotionFor(messages(), messageID, text) } : {}),
+                    })
+                : undefined
+            }
+            speakingMessageID={voiceStation.speaking()}
+            onLike={human() ? undefined : likeMessage}
+            shown={voiceStation.shown}
             onCancelQueued={(messageID) => cancelQueued(messageID)}
             onEditQueued={(messageID) => cancelQueued(messageID, true)}
             status={serverSync().session.data.session_status[props.sessionID]}

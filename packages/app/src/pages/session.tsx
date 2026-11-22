@@ -51,6 +51,7 @@ import { formatServerError } from "@/utils/server-errors"
 import { shouldSuppressSessionExecutionError } from "@/utils/session-execution-error"
 import { PromptInput } from "@/components/prompt-input"
 import { SessionContextUsage } from "@/components/session-context-usage"
+import { voiceStation } from "@/components/voice-station"
 import { TeamChatButton } from "@/components/team-chat-button"
 import { type FollowupDraft, sendFollowupDraft } from "@/components/prompt-input/submit"
 import {
@@ -72,7 +73,7 @@ import { createReviewNavigation } from "@/pages/session/review-navigation"
 import { type DiffStyle, SessionReviewTab, type SessionReviewTabProps } from "@/pages/session/review-tab"
 import { useSessionLayout } from "@/pages/session/session-layout"
 import { syncSessionModel } from "@/pages/session/session-model-helpers"
-import { OfficerStatsScreen } from "@/pages/session/officer-stats-screen"
+import { SessionFilesScreen } from "@/pages/session/session-files-screen"
 import { TerminalPanel } from "@/pages/session/terminal-panel"
 import { useComposerCommands } from "@/pages/session/use-composer-commands"
 import { useSessionCommands } from "@/pages/session/use-session-commands"
@@ -327,6 +328,29 @@ export default function Page() {
   })
   const wantsReview = createMemo(() => view().reviewPanel.opened() || store.mobileTab === "changes")
   const sessionStatus = () => sync().data.session_status[params.id ?? ""]?.type ?? "idle"
+  const revertController = createSessionRevertController({
+    sessionID: () => params.id,
+    revertMessageID,
+    userMessages,
+    sdk,
+    serverSync,
+    sync,
+    prompt,
+    language,
+    confirm,
+  })
+  const {
+    busy,
+    chooseAnotherModel,
+    discardRolled,
+    restore,
+    restoring,
+    retryFailedTurn,
+    revert,
+    reverting,
+    revertToPrompt,
+    rolled,
+  } = revertController
   const executionQuery = createQuery(() => ({
     queryKey: ["session-execution", server.current?.http.url ?? "", params.id ?? ""],
     enabled: !!server.current && !!params.id,
@@ -375,6 +399,7 @@ export default function Page() {
     stopInflight = (async () => {
       try {
         await stopSessionExecution(conn.http, id, sdk().directory)
+        voiceStation.stopSession(id)
         setStopConfirmed({ sessionID: id, attemptID })
         setSubmittedFrom(undefined)
         void executionQuery.refetch()
@@ -657,29 +682,6 @@ export default function Page() {
     inputRef?.focus()
   }
 
-  const revertController = createSessionRevertController({
-    sessionID: () => params.id,
-    revertMessageID,
-    userMessages,
-    sdk,
-    serverSync,
-    sync,
-    prompt,
-    language,
-    confirm,
-  })
-  const {
-    busy,
-    chooseAnotherModel,
-    discardRolled,
-    restore,
-    restoring,
-    retryFailedTurn,
-    revert,
-    reverting,
-    revertToPrompt,
-    rolled,
-  } = revertController
   const unpinDevice = async (sessionID: string) => {
     try {
       await unpinSessionDevice(sdk().client, sessionID)
@@ -825,10 +827,10 @@ export default function Page() {
   const reviewPanel = () => (
     <div
       classList={{
-        "flex flex-col h-full overflow-hidden contain-strict bg-v2-background-bg-base": true,
+        "flex flex-col h-full overflow-clip contain-strict bg-v2-background-bg-base": true,
       }}
     >
-      <div class="relative pt-2 flex-1 min-h-0 overflow-hidden">
+      <div class="relative pt-2 flex-1 min-h-0 overflow-clip">
         {reviewContent({
           diffStyle: layout.review.diffStyle(),
           onDiffStyleChange: layout.review.setDiffStyle,
@@ -1034,7 +1036,7 @@ export default function Page() {
   const transcriptGateFallback = () => (timeline.failed() ? transcriptUnavailable() : transcriptPending())
 
   return (
-    <div class="relative size-full overflow-hidden flex flex-col">
+    <div class="relative size-full overflow-clip flex flex-col">
       {/*
         Presence. Deliberately NOT styled as a warning: two people in one chat is an ordinary thing
         that happens, and rendering it in the same red as a stalled execution would teach a normal
@@ -1074,8 +1076,8 @@ export default function Page() {
         >
           {/* The conversation IS the window here — no rounding, no elevation. A radius and a drop
               shadow describe something lying on top of a surface; the chat is the surface. */}
-          <div class="flex-1 min-h-0 flex flex-col bg-v2-background-bg-base overflow-hidden">
-            <div class="flex-1 min-h-0 overflow-hidden">
+          <div class="flex-1 min-h-0 flex flex-col bg-v2-background-bg-base overflow-clip">
+            <div class="flex-1 min-h-0 overflow-clip">
               <Switch>
                 <Match when={params.id}>
                   <Show
@@ -1144,7 +1146,7 @@ export default function Page() {
 
         </div>
 
-        <OfficerStatsScreen
+        <SessionFilesScreen
           canReview={canReview}
           diffs={reviewDiffs}
           diffsReady={reviewReady}

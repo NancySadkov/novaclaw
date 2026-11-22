@@ -1,5 +1,5 @@
 import type { SessionMessageSynthetic } from "@novaclaw/sdk/v2"
-import { isNotice, isOutage } from "@novaclaw/core/session/notice"
+import { isFelt, isNotice, isOutage } from "@novaclaw/core/session/notice"
 import { isSteerText } from "@novaclaw/core/session/steer-provenance"
 import type { TranscriptRow } from "./tool-runs"
 import type { FaultFoldRow } from "./fault-runs"
@@ -14,7 +14,7 @@ export type NoticeFoldRow = FaultFoldRow | NoticeRun
 
 function noticeSignature(message: SessionMessageSynthetic): string | undefined {
   if (message.repair !== undefined) return undefined
-  if (isNotice(message.id) || isOutage(message.id)) return undefined
+  if (isNotice(message.id) || isOutage(message.id) || isFelt(message.id)) return undefined
   if (isSteerText(message.text)) return undefined
   return message.text
 }

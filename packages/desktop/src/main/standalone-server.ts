@@ -5,6 +5,7 @@ import { join } from "node:path"
 import { app } from "electron"
 import { ServerToken } from "@novaclaw/core/server-token"
 import { killTreeSync } from "@novaclaw/core/util/kill-tree"
+import { ProcessClaim } from "@novaclaw/core/util/process-claim"
 import type { SuperviseStatus } from "@novaclaw/script/supervise"
 import type { ServerReadyData } from "../preload/types"
 import type { DesktopLaunchOptions } from "./desktop-cli"
@@ -13,11 +14,13 @@ import { serviceHomeArgs, type ServiceInstancePaths } from "./instance-home-path
 import { probeLocalPort } from "./local-instance"
 import type { LocalInstanceOwner } from "./lifecycle"
 import { write as writeLog } from "./logging"
-import { checkHealth, createLocalServerEnvironment } from "./server"
+import { checkHealth, createLocalServerEnvironment, probeHealth } from "./server"
 import { StartupFaultServer } from "@novaclaw/core/startup-fault-server"
 import { StartupFault } from "@novaclaw/schema/startup-fault"
+import { StartupProgress } from "@novaclaw/core/startup-progress"
 
 const START_TIMEOUT_MS = 60_000
+const START_CEILING_MS = 30 * 60_000
 const STOP_TIMEOUT_MS = 8_000
 const HEALTH_INTERVAL_MS = 100
 const FAULT_PROBE_MS = 3_000
@@ -31,6 +34,16 @@ export function bundledServerBinary(): string | undefined {
   return binary
 }
 
+export function nodeWorkerArgs(
+  appPath: string = app.getAppPath(),
+  runtime: string = process.execPath,
+): string[] {
+  return [
+    `--worker-runtime=${runtime}`,
+    `--worker-entry=${join(appPath, "out", "main", "server-runtime", "novaclaw-session-worker.js")}`,
+  ]
+}
+
 function serverExecutableName() {
   return process.platform === "win32" ? "novaclaw.exe" : "novaclaw"
 }
@@ -42,6 +55,7 @@ type StandaloneDescriptor = {
   readonly username: string
   readonly password: string
   readonly pid: number
+  readonly startedAt: number
 }
 
 function descriptorPath(instanceRoot: string) {
@@ -59,7 +73,9 @@ function readDescriptor(instanceRoot: string): StandaloneDescriptor | undefined 
       typeof parsed.username === "string" &&
       typeof parsed.password === "string" &&
       Number.isInteger(parsed.pid) &&
-      parsed.pid! > 0
+      parsed.pid! > 0 &&
+      typeof parsed.startedAt === "number" &&
+      Number.isFinite(parsed.startedAt)
     )
       return parsed as StandaloneDescriptor
   } catch {}
@@ -77,15 +93,6 @@ function clearDescriptor(instanceRoot: string, id: string) {
   try {
     rmSync(descriptorPath(instanceRoot), { force: true })
   } catch {}
-}
-
-function alive(pid: number) {
-  try {
-    process.kill(pid, 0)
-    return true
-  } catch {
-    return false
-  }
 }
 
 function loopbackUrl(hostname: string, port: number) {
@@ -190,18 +197,29 @@ export function createStandaloneServer(
     ...(options.maxUptime ? [`--max-uptime=${options.maxUptime}`] : []),
     ...(options.mdns ? ["--mdns", `--mdns-domain=${options.mdnsDomain}`] : []),
     ...serviceHomeArgs(instance),
+    ...nodeWorkerArgs(),
   ]
 
   const command = launch?.command ?? bundledServerBinary()
   if (!command) throw new Error("the standalone NovaClaw server binary is not present in this build")
   const argsFor = launch?.args ?? serveArgs
 
+  let progressedAt: number | undefined
+  const noticeProgress = (message: string) => {
+    if (StartupProgress.isBeat(message)) progressedAt = Date.now()
+  }
   const waitHealthy = (url: string, password: string, cancelled: () => boolean) =>
     pollUntilHealthy({
-      probe: () => checkHealth(url, password),
+      probe: async () => {
+        const answer = await probeHealth(url, password)
+        if (answer === "starting") progressedAt = Date.now()
+        return answer === "healthy"
+      },
       cancelled,
       intervalMs: HEALTH_INTERVAL_MS,
       timeoutMs: START_TIMEOUT_MS,
+      ceilingMs: START_CEILING_MS,
+      progressedAt: () => progressedAt,
     })
 
   return {
@@ -217,7 +235,7 @@ export function createStandaloneServer(
       signal.throwIfAborted()
       stopPublication()
       const existing = readDescriptor(instance.instanceRoot)
-      if (existing && existing.hostname === options.hostname && alive(existing.pid)) {
+      if (existing && existing.hostname === options.hostname && ProcessClaim.held(existing)) {
         const url = loopbackUrl(existing.hostname, existing.port)
         if (await checkHealth(url, existing.password)) {
           writeLog("server", "reusing the running NovaClaw server", { url })
@@ -243,11 +261,15 @@ export function createStandaloneServer(
       child = started
       const url = loopbackUrl(options.hostname, port)
       const id = randomUUID()
-      started.stdout?.on("data", (chunk: Buffer) =>
-        writeLog("server", "stdout", { message: chunk.toString("utf8").trimEnd() }),
-      )
+      progressedAt = undefined
+      started.stdout?.on("data", (chunk: Buffer) => {
+        const message = chunk.toString("utf8").trimEnd()
+        noticeProgress(message)
+        writeLog("server", "stdout", { message })
+      })
       started.stderr?.on("data", (chunk: Buffer) => {
         const message = chunk.toString("utf8").trimEnd()
+        noticeProgress(message)
         writeLog("server", "stderr", { message }, "warn")
         faultTail.push(message)
       })
@@ -268,6 +290,7 @@ export function createStandaloneServer(
         username: options.username,
         password,
         pid: started.pid,
+        startedAt: Date.now(),
       })
 
       const healthy = waitHealthy(url, password, () => signal.aborted || stopped || child !== started)
@@ -306,7 +329,7 @@ export function createStandaloneServer(
         await disposeRemote(loopbackUrl(descriptor.hostname, descriptor.port), descriptor.password)
       }
       if (current) await stopChild(current)
-      else if (descriptor && alive(descriptor.pid)) killTreeSync(descriptor.pid)
+      else if (descriptor && ProcessClaim.held(descriptor)) killTreeSync(descriptor.pid)
       if (descriptor) clearDescriptor(instance.instanceRoot, descriptor.id)
     },
   }

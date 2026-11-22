@@ -4,8 +4,8 @@ import path from "node:path"
 import { ToolFailure } from "@novaclaw/llm"
 import { Effect, Layer, Schema } from "effect"
 import { makeLocationNode } from "../effect/app-node"
+import { Access } from "../access"
 import { Global } from "../global"
-import { PermissionV2 } from "../permission"
 import { Recipe } from "../recipe"
 import { RecipeOfficers } from "@novaclaw/schema/recipe-officer"
 import { RecipeBuiltin } from "../recipe-builtin"
@@ -130,7 +130,7 @@ export const metadata = { description, input: Input, output: Output } as const
 export const layer = Layer.effectDiscard(
   Effect.gen(function* () {
     const tools = yield* Tools.Service
-    const permission = yield* PermissionV2.Service
+    const access = yield* Access.Service
     const root = Recipe.rootIn((yield* Global.Service).data)
     const options = { root }
 
@@ -190,18 +190,11 @@ export const layer = Layer.effectDiscard(
                       catch: (error) => failure(`Unable to check for an existing recipe: ${String(error)}`),
                     })
                     if (existing && !requested) return yield* failure(collisionMessage(title, slug))
-
-                    yield* permission.assert({
-                      action: name,
-                      resources: [slug],
-                      save: [slug],
+                    yield* access.check({
                       sessionID: context.sessionID,
                       agent: context.agent,
-                      source: {
-                        type: "tool" as const,
-                        messageID: context.assistantMessageID,
-                        callID: context.toolCallID,
-                      },
+                      need: "privileged",
+                      subjects: [`saving the shared recipe "${slug}"`],
                     })
 
                     const saved = yield* Effect.tryPromise({
@@ -228,14 +221,7 @@ export const layer = Layer.effectDiscard(
                     }
                   }
                 }
-              }).pipe(
-                Effect.mapError((error) => {
-                  if (error instanceof ToolFailure) return error
-                  const denial = PermissionV2.denialMessage(error)
-                  if (denial) return failure(denial)
-                  return failure(`Recipe tool failed: ${error instanceof Error ? error.message : String(error)}`)
-                }),
-              ),
+              }).pipe(Effect.mapError(Tool.absorb("Recipe tool failed"))),
           }),
         ),
       })
@@ -246,5 +232,5 @@ export const layer = Layer.effectDiscard(
 export const node = makeLocationNode({
   name: "tool/recipe",
   layer,
-  deps: [ToolRegistry.node, PermissionV2.node, Global.node],
+  deps: [ToolRegistry.node, Global.node, Access.node],
 })

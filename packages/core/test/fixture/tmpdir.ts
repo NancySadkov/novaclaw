@@ -41,6 +41,8 @@ export function reapAbandonedRoots(): void {
   }
 }
 
+export const tmpdirPath = (name: string): string => path.join(testRoot(), name)
+
 export const tmpdir = async () => {
   const dir = await fs.realpath(await fs.mkdtemp(path.join(testRoot(), "t")))
   return {

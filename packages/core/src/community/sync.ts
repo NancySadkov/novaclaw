@@ -3,7 +3,7 @@ export * as CommunitySync from "./sync"
 import { randomBytes } from "node:crypto"
 
 import { Context, Effect, Layer, Schema } from "effect"
-import { HttpClient, HttpClientRequest } from "effect/unstable/http"
+import { HttpClient } from "effect/unstable/http"
 import { CommunityChannels } from "./channels"
 import { CommunityContacts } from "./contacts"
 import { CommunityDirect } from "./dm"
@@ -16,11 +16,13 @@ import { CommunityRoute } from "./route"
 import { CommunityReconcile } from "./reconcile"
 import { CommunitySuccession } from "./succession"
 import { CommunityTopic } from "./topic"
-import { askPeerJson, MAX_ANSWER_BYTES, MAX_PEER_RESPONSE_BYTES, typedRoutes } from "./transport"
+import { askPeerAnswer, askPeerJson, MAX_ANSWER_BYTES, MAX_PEER_RESPONSE_BYTES, typedRoutes } from "./transport"
 import { makeGlobalNode } from "../effect/app-node"
 import { httpClient } from "../effect/app-node-platform"
 import { InstanceIdentityStore } from "../instance-identity-store"
 import { CommunityAnswer } from "./answer"
+import { CommunityAnnouncement } from "./announcement"
+import { CommunityAgentInbox } from "./agent-inbox"
 import { CommunityConsent } from "./consent"
 import { Offline } from "../offline"
 
@@ -38,6 +40,7 @@ export const PEERS_PATH = "/api/community/peers"
 export const LISTED_PATH = "/api/community/listed"
 export const SUCCESSION_PATH = "/api/community/succession"
 export const DM_PATH = "/api/community/dm"
+export const ANNOUNCEMENTS_PATH = "/api/community/announcements"
 
 export const ASK_PATH = "/api/community/ask"
 export const OFFER_PATH = "/api/community/offer"
@@ -67,18 +70,50 @@ export interface Result {
   readonly fetched: number
 }
 
+export type SendFailure =
+  | "offline"
+  | "no-route"
+  | "unreachable"
+  | "not-joined"
+  | "busy"
+  | "wrong-identity"
+  | "no-sealing-key"
+  | "refused"
+  | CommunityDirect.Rejection
+
+export interface Sent {
+  readonly sent: boolean
+  readonly reason?: SendFailure
+  readonly detail?: string
+  readonly agent?: string
+}
+
+export interface Verified {
+  readonly verified: boolean
+  readonly route?: string
+  readonly name?: string
+  readonly reason?: "offline" | "no-route" | "unreachable" | "not-joined" | "busy" | "wrong-identity"
+}
+
 export interface Interface {
   readonly sync: (channel: string) => Effect.Effect<Result>
   readonly discover: () => Effect.Effect<{ readonly asked: number; readonly learned: number }>
   readonly identify: (
     address: string,
-  ) => Effect.Effect<{ readonly networkID: string; readonly route: string } | undefined>
+  ) => Effect.Effect<{ readonly networkID: string; readonly route: string; readonly name: string } | undefined>
   readonly learnFrom: (addresses: readonly string[], source?: string) => Effect.Effect<number>
   readonly channelsNearby: () => Effect.Effect<ReadonlyArray<string>>
   readonly sendDirect: (
     to: string,
     body: string,
-  ) => Effect.Effect<{ readonly sent: boolean; readonly reason?: string }>
+    options?: { readonly kind?: CommunityDirect.Kind },
+  ) => Effect.Effect<Sent>
+  readonly verifyPeer: (networkID: string) => Effect.Effect<Verified>
+  readonly spreadAnnouncement: (
+    announcement: CommunityAnnouncement.Signed,
+    except?: string,
+  ) => Effect.Effect<number>
+  readonly exchangeAnnouncements: () => Effect.Effect<{ readonly learned: number; readonly gave: number }>
   readonly askPeer: (
     to: string,
     question: string,
@@ -126,6 +161,7 @@ export const IDENTITY_PATH = "/api/community/identity"
 
 const Health = Schema.Struct({
   networkID: Schema.String,
+  name: Schema.optional(Schema.String),
   sealingKey: Schema.optional(Schema.String),
   sealingSignature: Schema.optional(Schema.String),
   proof: Schema.optional(Schema.String),
@@ -158,8 +194,22 @@ const Messages = Schema.Struct({
   ),
 })
 
+const AnnouncementList = Schema.Struct({
+  announcements: Schema.Array(
+    Schema.Struct({
+      key: Schema.String,
+      at: Schema.Number,
+      title: Schema.String,
+      body: Schema.String,
+      signature: Schema.String,
+    }),
+  ),
+})
+
 const Ack = Schema.Struct({
   received: Schema.Boolean,
+  refused: Schema.optional(Schema.String),
+  agent: Schema.optional(Schema.String),
   by: Schema.optional(Schema.String),
   at: Schema.optional(Schema.Number),
   signature: Schema.optional(Schema.String),
@@ -186,6 +236,7 @@ export const layer = Layer.effect(
     const successions = yield* CommunitySuccession.Store
     const direct = yield* CommunityDirect.Service
     const offers = yield* CommunityOffer.Service
+    const announcements = yield* CommunityAnnouncement.Service
     const http = yield* HttpClient.HttpClient
 
     const ask = <A, I>(
@@ -212,21 +263,112 @@ export const layer = Layer.effect(
       return yield* CommunityReach.reachable({ contacts, peers, limit: MAX_PEERS_ASKED })
     })
 
-    const probeIdentity = Effect.fn("CommunitySync.probeIdentity")(function* (route: string, budgetMs?: number) {
-      const challenge = randomBytes(InstanceIdentityStore.CHALLENGE_BYTES).toString("base64url")
-      const health = yield* ask(
-        route,
-        `${IDENTITY_PATH}?challenge=${challenge}`,
-        undefined,
-        Health,
-        "GET",
-        budgetMs,
-        MAX_SMALL_RESPONSE_BYTES,
-      )
-      if (health === undefined) return undefined
-      if (!InstanceIdentityStore.verifyIdentityProof(health.networkID, challenge, health.proof)) return undefined
-      return health
+    const exchangeWith = Effect.fn("CommunitySync.exchangeWith")(function* <Wire, Answer, AnswerWire, Theirs>(options: {
+      readonly route: string
+      readonly path: string
+      readonly schema: Schema.Codec<Answer, AnswerWire>
+      readonly items: (answer: Answer) => ReadonlyArray<Theirs>
+      readonly take: (theirs: Theirs) => Effect.Effect<{ readonly key: string; readonly learned: boolean }>
+      readonly held: ReadonlyArray<Wire>
+      readonly keyOf: (held: Wire) => string
+    }) {
+      const answer = yield* ask(options.route, options.path, undefined, options.schema, "GET", undefined, MAX_SMALL_RESPONSE_BYTES)
+      if (answer === undefined) return undefined
+      const theirKeys = new Set<string>()
+      let learned = 0
+      for (const item of options.items(answer)) {
+        const taken = yield* options.take(item)
+        theirKeys.add(taken.key)
+        if (taken.learned) learned++
+      }
+      let gave = 0
+      for (const held of options.held) {
+        if (theirKeys.has(options.keyOf(held))) continue
+        const ack = yield* ask(options.route, options.path, held, Ack, "POST", undefined, MAX_SMALL_RESPONSE_BYTES)
+        if (ack?.received === true) gave++
+      }
+      return { learned, gave }
     })
+
+    type ProbeFailure = "unreachable" | "not-joined" | "busy" | "wrong-identity"
+    type Proven = typeof Health.Type & { readonly name: string }
+
+    const probeDetailed = Effect.fn("CommunitySync.probeDetailed")(function* (route: string, budgetMs?: number) {
+      const challenge = randomBytes(InstanceIdentityStore.CHALLENGE_BYTES).toString("base64url")
+      const answer = yield* askPeerAnswer({
+        http,
+        route,
+        path: `${IDENTITY_PATH}?challenge=${challenge}`,
+        schema: Health,
+        method: "GET",
+        timeoutMs: budgetMs ?? PER_REQUEST_TIMEOUT_MS,
+        ceilingBytes: MAX_SMALL_RESPONSE_BYTES,
+      })
+      if (answer.kind === "unreachable") return { ok: false as const, failure: "unreachable" as ProbeFailure }
+      if (answer.kind === "refused")
+        return { ok: false as const, failure: (answer.status === 429 ? "busy" : "not-joined") as ProbeFailure }
+      const name = answer.value.name ?? ""
+      if (!InstanceIdentityStore.verifyIdentityProof(answer.value.networkID, challenge, answer.value.proof, name))
+        return { ok: false as const, failure: "wrong-identity" as ProbeFailure }
+      return { ok: true as const, health: { ...answer.value, name } as Proven }
+    })
+
+    const probeIdentity = Effect.fn("CommunitySync.probeIdentity")(function* (route: string, budgetMs?: number) {
+      const probed = yield* probeDetailed(route, budgetMs)
+      return probed.ok ? probed.health : undefined
+    })
+
+    const failureRank: Record<ProbeFailure, number> = { unreachable: 0, busy: 1, "not-joined": 2, "wrong-identity": 3 }
+    const worse = (current: ProbeFailure | undefined, next: ProbeFailure): ProbeFailure =>
+      current === undefined || failureRank[next] > failureRank[current] ? next : current
+
+    const proveAt = Effect.fn("CommunitySync.proveAt")(function* (to: string, addresses: readonly string[]) {
+      let failure: ProbeFailure | undefined
+      for (const address of addresses) {
+        const probed = yield* probeDetailed(address)
+        if (!probed.ok) {
+          failure = worse(failure, probed.failure)
+          continue
+        }
+        if (probed.health.networkID !== to) {
+          failure = worse(failure, "wrong-identity")
+          continue
+        }
+        yield* peers.verified(to, InstanceIdentityStore.cleanName(probed.health.name))
+        return { ok: true as const, address, health: probed.health }
+      }
+      return { ok: false as const, failure: (failure ?? "unreachable") as ProbeFailure }
+    })
+
+    const describeProbeFailure = (failure: ProbeFailure, tried: number): string => {
+      switch (failure) {
+        case "unreachable":
+          return `Nothing answered at ${tried === 1 ? "the one address" : `any of the ${tried} addresses`} known for them. Their instance may be off, or not reachable from this network.`
+        case "busy":
+          return "Their instance is turning requests away for now (too many at once). Try again in a minute."
+        case "not-joined":
+          return "Their instance answered, but its Swarm is switched off or it is in offline mode."
+        case "wrong-identity":
+          return "Something answered at their address but could not prove it holds their key. Nothing was sent to it."
+      }
+    }
+
+    const describeRefusal = (refused: string): string => {
+      switch (refused) {
+        case "unreadable":
+          return "Their instance could not open the sealed message, so it was not kept."
+        case "unverified":
+          return "Their instance could not verify this instance's signature on the message."
+        case "unproven":
+          return "Their instance rejected the message's proof of work."
+        case "not-for-us":
+          return "The instance that answered is not the one the message was sealed to."
+        case "too-large":
+          return `The message is larger than ${CommunityDirect.MAX_BODY_BYTES / 1024} KB.`
+        default:
+          return "Their instance refused it, for a reason this version does not recognise."
+      }
+    }
 
     const failedAt = new Map<string, number>()
     const noteFailure = (route: string) => {
@@ -262,50 +404,146 @@ export const layer = Layer.effect(
       return yield* CommunityReach.routesFor({ contacts, peers, to })
     })
     return Service.of({
-      sendDirect: Effect.fn("CommunitySync.sendDirect")(function* (to: string, body: string) {
-        if (!speaks()) return { sent: false, reason: "offline" }
+      sendDirect: Effect.fn("CommunitySync.sendDirect")(function* (
+        to: string,
+        body: string,
+        options?: { readonly kind?: CommunityDirect.Kind },
+      ) {
+        if (!speaks())
+          return {
+            sent: false,
+            reason: "offline",
+            detail: "This instance's Swarm is switched off or it is in offline mode, so nothing was sent.",
+          } satisfies Sent
+        if (Buffer.byteLength(body, "utf8") > CommunityDirect.MAX_BODY_BYTES)
+          return { sent: false, reason: "too-large", detail: describeRefusal("too-large") } satisfies Sent
 
         const addresses = yield* dialableRoutes(to)
-        if (addresses.length === 0) return { sent: false, reason: "no-route" }
+        if (addresses.length === 0)
+          return {
+            sent: false,
+            reason: "no-route",
+            detail: "No address is known for this instance. Ask its owner for one, or find it on your network.",
+          } satisfies Sent
+
+        const proven = yield* proveAt(to, addresses)
+        if (!proven.ok)
+          return {
+            sent: false,
+            reason: proven.failure,
+            detail: describeProbeFailure(proven.failure, addresses.length),
+          } satisfies Sent
+        const { health } = proven
+        if (health.sealingKey === undefined || health.sealingSignature === undefined)
+          return {
+            sent: false,
+            reason: "no-sealing-key",
+            detail: "Their instance proved who it is but published no key to seal a message to.",
+          } satisfies Sent
 
         const me = (yield* identity.identity()).networkID
-        let lastRejection: string | undefined
-        for (const address of addresses) {
-          const health = yield* probeIdentity(address)
-          if (health === undefined || health.networkID !== to) continue
-          if (health.sealingKey === undefined || health.sealingSignature === undefined) continue
+        const composed = yield* direct.compose({
+          to,
+          sealingKey: health.sealingKey,
+          sealingSignature: health.sealingSignature,
+          body,
+          kind: options?.kind ?? "operator",
+        })
+        if ("rejected" in composed)
+          return {
+            sent: false,
+            reason: composed.rejected,
+            detail:
+              composed.rejected === "unverified"
+                ? "Their sealing key is not signed by their identity key, so nothing was sealed to it."
+                : describeRefusal(composed.rejected),
+          } satisfies Sent
 
-          const composed = yield* direct.compose({
-            to,
-            sealingKey: health.sealingKey,
-            sealingSignature: health.sealingSignature,
-            body,
-          })
-          if ("rejected" in composed) {
-            lastRejection = composed.rejected
-            continue
-          }
-
+        const id = CommunityDirect.messageID(composed.message)
+        const routes = [proven.address, ...addresses.filter((entry) => entry !== proven.address)]
+        let refused: string | undefined
+        for (const address of routes) {
           const ack = yield* ask(address, DM_PATH, composed.message, Ack, "POST", undefined, MAX_SMALL_RESPONSE_BYTES)
+          if (ack === undefined) continue
+          if (!ack.received) {
+            refused = ack.refused ?? "refused"
+            break
+          }
           const delivered =
-            ack !== undefined &&
             ack.signature !== undefined &&
             CommunityDirect.verifyDelivery(
-              {
-                recipient: ack.by ?? "",
-                sender: me,
-                message: CommunityDirect.messageID(composed.message),
-                at: ack.at ?? 0,
-                signature: ack.signature,
-              },
-              { recipient: to, sender: me, message: CommunityDirect.messageID(composed.message) },
+              { recipient: ack.by ?? "", sender: me, message: id, at: ack.at ?? 0, signature: ack.signature },
+              { recipient: to, sender: me, message: id },
             )
           if (delivered) {
             yield* reached(to, address)
-            return { sent: true }
+            const agent = CommunityAgentInbox.OUTCOMES.find((outcome) => outcome === ack.agent)
+            return { sent: true, ...(agent === undefined ? {} : { agent }) } satisfies Sent
           }
         }
-        return { sent: false, reason: lastRejection ?? "unreachable" }
+        if (refused !== undefined) return { sent: false, reason: "refused", detail: describeRefusal(refused) } satisfies Sent
+        return {
+          sent: false,
+          reason: "unreachable",
+          detail: "Their instance proved who it is, then stopped answering before it confirmed the message.",
+        } satisfies Sent
+      }),
+
+      verifyPeer: Effect.fn("CommunitySync.verifyPeer")(function* (networkID: string) {
+        if (!speaks()) return { verified: false, reason: "offline" } satisfies Verified
+        const addresses = yield* dialableRoutes(networkID)
+        if (addresses.length === 0) return { verified: false, reason: "no-route" } satisfies Verified
+        const proven = yield* proveAt(networkID, addresses)
+        if (!proven.ok) return { verified: false, reason: proven.failure } satisfies Verified
+        yield* reached(networkID, proven.address)
+        const name = InstanceIdentityStore.cleanName(proven.health.name)
+        return { verified: true, route: proven.address, ...(name === "" ? {} : { name }) } satisfies Verified
+      }),
+
+      spreadAnnouncement: Effect.fn("CommunitySync.spreadAnnouncement")(function* (
+        announcement: CommunityAnnouncement.Signed,
+        except?: string,
+      ) {
+        if (!speaks()) return 0
+        const targets = (yield* reachable).filter((peer) => peer.networkID !== except)
+        const attempts = yield* Effect.all(
+          targets.map((peer) =>
+            ask(peer.route, ANNOUNCEMENTS_PATH, announcement, Ack, "POST", undefined, MAX_SMALL_RESPONSE_BYTES),
+          ),
+          { concurrency: 8 },
+        )
+        return attempts.filter((ack) => ack?.received === true).length
+      }),
+
+      exchangeAnnouncements: Effect.fn("CommunitySync.exchangeAnnouncements")(function* () {
+        if (!speaks()) return { learned: 0, gave: 0 }
+        const held = (yield* announcements.latest(CommunityAnnouncement.MAX_PER_ANSWER)).map((entry) => ({
+          key: entry.key,
+          at: entry.at,
+          title: entry.title,
+          body: entry.body,
+          signature: entry.signature,
+        }))
+        let learned = 0
+        let gave = 0
+        for (const peer of yield* reachable) {
+          const swapped = yield* exchangeWith({
+            route: peer.route,
+            path: ANNOUNCEMENTS_PATH,
+            schema: AnnouncementList,
+            items: (answer) => answer.announcements.slice(0, CommunityAnnouncement.MAX_PER_ANSWER),
+            held,
+            keyOf: CommunityAnnouncement.idOf,
+            take: (candidate) =>
+              announcements.receive(candidate).pipe(
+                Effect.map((result) => ({ key: CommunityAnnouncement.idOf(candidate), learned: "stored" in result })),
+              ),
+          })
+          if (swapped === undefined) continue
+          learned += swapped.learned
+          gave += swapped.gave
+        }
+        return { learned, gave }
       }),
 
       askPeer: Effect.fn("CommunitySync.askPeer")(function* (to: string, question: string) {
@@ -333,6 +571,7 @@ export const layer = Layer.effect(
 
           const health = yield* probeIdentity(address, Math.min(remaining, PER_REQUEST_TIMEOUT_MS))
           if (health === undefined || health.networkID !== to) continue
+          yield* peers.verified(to, InstanceIdentityStore.cleanName(health.name))
 
           lastAsked.set(repeat, now)
           if (lastAsked.size > MAX_SYNC_STAMPS) {
@@ -402,6 +641,7 @@ export const layer = Layer.effect(
 
       successions: Effect.fn("CommunitySync.successions")(function* (announce) {
         if (!speaks()) return { told: 0, learned: 0 }
+        const held = [...(yield* successions.known())].slice(0, MAX_SUCCESSIONS_PER_ANSWER)
         let told = 0
         let learned = 0
         for (const peer of yield* reachable) {
@@ -409,11 +649,24 @@ export const layer = Layer.effect(
             const ack = yield* ask(peer.route, SUCCESSION_PATH, announce, Ack, "POST", undefined, MAX_SMALL_RESPONSE_BYTES)
             if (ack !== undefined) told++
           }
-          const theirs = yield* ask(peer.route, SUCCESSION_PATH, undefined, Successions, "GET", undefined, MAX_SMALL_RESPONSE_BYTES)
-          if (theirs === undefined) continue
+          const claimed: CommunitySuccession.Statement[] = []
+          const swapped = yield* exchangeWith({
+            route: peer.route,
+            path: SUCCESSION_PATH,
+            schema: Successions,
+            items: (answer) => answer.statements.slice(0, MAX_SUCCESSIONS_PER_ANSWER),
+            held,
+            keyOf: (statement) => statement.signature,
+            take: (statement) =>
+              Effect.gen(function* () {
+                claimed.push(statement)
+                return { key: statement.signature, learned: yield* successions.remember(statement) }
+              }),
+          })
+          if (swapped === undefined) continue
           yield* reached(peer.networkID, peer.route)
-          const claimed = [...theirs.statements].slice(0, MAX_SUCCESSIONS_PER_ANSWER)
-          for (const statement of claimed) if (yield* successions.remember(statement)) learned++
+          learned += swapped.learned
+          told += swapped.gave
           yield* contacts.followAll(claimed)
         }
         return { told, learned }
@@ -440,7 +693,8 @@ export const layer = Layer.effect(
         if (!speaks()) return undefined
         for (const route of typedRoutes(address)) {
           const health = yield* probeIdentity(route)
-          if (health !== undefined) return { networkID: health.networkID, route }
+          if (health !== undefined)
+            return { networkID: health.networkID, route, name: InstanceIdentityStore.cleanName(health.name) }
         }
         return undefined
       }),
@@ -455,6 +709,7 @@ export const layer = Layer.effect(
             const health = yield* probeIdentity(route)
             if (health === undefined) continue
             if (yield* peers.learn(health.networkID, [route], source)) learned++
+            yield* peers.verified(health.networkID, InstanceIdentityStore.cleanName(health.name))
             break
           }
         }
@@ -565,6 +820,7 @@ export const node = makeGlobalNode({
     CommunitySuccession.node,
     CommunityDirect.node,
     CommunityOffer.node,
+    CommunityAnnouncement.node,
     CommunityObservation.node,
     InstanceIdentityStore.node,
     httpClient,

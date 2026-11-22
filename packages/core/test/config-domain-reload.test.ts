@@ -129,7 +129,7 @@ describe("the reload guard is per-key, and a failed reload is described honestly
       yield* ConfigStoreWrite.apply(decodeInfo({ agents: { [PROBE]: { description: "d" } } }))
       expect(seen).toEqual(["agents"])
 
-      yield* ConfigStoreWrite.apply(decodeInfo({ permissions: [{ action: "read", resource: "*", effect: "allow" }] }))
+      yield* ConfigStoreWrite.apply(decodeInfo({ default_agent: PROBE }))
       expect(seen).toEqual(["agents", "agents"])
     }),
   )
@@ -158,48 +158,5 @@ describe("the reload guard is per-key, and a failed reload is described honestly
       const store = yield* AgentConfigStore.Service
       expect((yield* store.agents())[PROBE]?.at(-1)?.description).toBe("durable")
     }),
-  )
-})
-
-describe("the agents reload hook derives the scratch grant instead of carrying it", () => {
-  const OFFICER = "scratch-door-probe"
-
-  it.live("a stored layer naming ANOTHER officer's scratch is rewritten by the hook, not by the writer", () =>
-    Effect.scoped(
-      withLocation((location) =>
-        Effect.gen(function* () {
-          const plugins = yield* PluginV2.Service
-          yield* plugins.ready
-          const agents = yield* AgentV2.Service
-          const store = yield* AgentConfigStore.Service
-          const id = AgentV2.ID.make(OFFICER)
-          const own = `${Scratch.forAgent(OFFICER).replaceAll("\\", "/")}/*`
-          const foreign = own.replace(`/${OFFICER}/*`, "/some-colleague/*")
-          const grant = (resource: string) => [
-            { action: "external_directory_read" as const, resource, effect: "allow" as const },
-            { action: "external_directory_write" as const, resource, effect: "allow" as const },
-          ]
-
-          yield* ConfigStoreWrite.apply(
-            decodeInfo({ agents: { [OFFICER]: { description: "first write", permissions: grant(foreign) } } }),
-          )
-
-          const held = (yield* store.agents())[OFFICER]?.flatMap((layer) => layer.permissions ?? []) ?? []
-          const materialized = (yield* agents.get(id))?.permissions ?? []
-          const resources = materialized.map((rule) => String(rule.resource))
-
-          expect(held.map((rule) => String(rule.resource).replaceAll("\\", "/"))).toContain(foreign)
-          expect(resources.some((resource) => resource.includes("scratch/some-colleague"))).toBe(false)
-          expect(resources.map((resource) => resource.replaceAll("\\", "/"))).toContain(own)
-
-          yield* ConfigStoreWrite.apply(
-            decodeInfo({ agents: { [OFFICER]: { description: "second write", permissions: grant(foreign) } } }),
-          )
-          const again = (yield* agents.get(id))?.permissions.map((rule) => String(rule.resource)) ?? []
-          expect(again.some((resource) => resource.includes("scratch/some-colleague"))).toBe(false)
-          expect(again.map((resource) => resource.replaceAll("\\", "/"))).toContain(own)
-        }).pipe(Effect.provide(LocationServiceMap.Service.get(location))),
-      ),
-    ),
   )
 })

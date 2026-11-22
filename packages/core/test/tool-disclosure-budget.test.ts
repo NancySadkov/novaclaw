@@ -97,7 +97,7 @@ describe("an installed tool runs whether or not its schema was disclosed", () =>
     Effect.gen(function* () {
       const service = yield* ToolRegistry.Service
       yield* service.register({ read: echo(), rare: Tool.withDeferred(echo()) })
-      const denied = yield* service.materialize([{ action: "rare", resource: "*", effect: "deny" }])
+      const denied = yield* service.materialize((name) => name !== "rare")
 
       expect(message(yield* denied.settle(call("rare")))).toContain("Available tools: read.")
     }),

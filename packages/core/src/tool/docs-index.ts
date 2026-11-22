@@ -1,9 +1,9 @@
 export * as DocsIndex from "./docs-index"
 
 import GETTING_STARTED from "./docs/getting-started.txt"
+import ACCESS from "./docs/access.txt"
 import INSTANCES from "./docs/instances.txt"
 import MODELS from "./docs/models.txt"
-import PERMISSIONS from "./docs/permissions.txt"
 import PRIVACY from "./docs/privacy.txt"
 import RECIPES from "./docs/recipes.txt"
 import SESSIONS from "./docs/sessions.txt"
@@ -15,7 +15,7 @@ const PAGES: Readonly<Record<string, string>> = {
   "getting-started": GETTING_STARTED,
   models: MODELS,
   sessions: SESSIONS,
-  permissions: PERMISSIONS,
+  access: ACCESS,
   tools: TOOLS,
   recipes: RECIPES,
   settings: SETTINGS,

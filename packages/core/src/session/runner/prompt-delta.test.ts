@@ -57,4 +57,24 @@ describe("PromptDelta.render", () => {
     expect(announced).toContain("- Doomed line.")
     expect(announced).not.toContain("Kept line.")
   })
+
+  test("a long removed line is quoted only where the system copy can be found", () => {
+    const long = "reconstruct the original source one function at a time. ".repeat(20)
+    const before = PromptManager.generate({ ...input("Windows_NT", "10.0.26200"), jobInstructions: long })
+    const after = PromptManager.generate({
+      ...input("Windows_NT", "10.0.26200"),
+      jobInstructions: "You're an expert at reverse engineering quirky DOS software.",
+    })
+
+    const announced = PromptDelta.render(before, after)
+
+    expect(announced, "the new instructions arrive whole - this message is the only copy the agent gets").toContain(
+      "+ Job Instructions: You're an expert at reverse engineering quirky DOS software.",
+    )
+    expect(announced, "the old instructions are not repeated back in full").toContain(
+      "- Job Instructions: reconstruct the original source one function at a time.",
+    )
+    expect(announced).toContain("…")
+    expect(announced.length).toBeLessThan(long.length)
+  })
 })

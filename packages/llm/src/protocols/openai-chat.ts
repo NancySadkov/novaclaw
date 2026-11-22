@@ -66,13 +66,16 @@ const OpenAIChatMessage = Schema.Union([
   Schema.Struct({ role: Schema.Literal("system"), content: Schema.String }),
   Schema.Struct({
     role: Schema.Literal("user"),
+    name: Schema.optional(Schema.String),
     content: Schema.Union([Schema.String, Schema.Array(OpenAIChatUserContent)]),
   }),
   Schema.Struct({
     role: Schema.Literal("assistant"),
+    name: Schema.optional(Schema.String),
     content: Schema.NullOr(Schema.String),
     tool_calls: optionalArray(OpenAIChatAssistantToolCall),
     reasoning_content: Schema.optional(Schema.String),
+    reasoning: Schema.optional(Schema.String),
   }),
   Schema.Struct({ role: Schema.Literal("tool"), tool_call_id: Schema.String, content: Schema.String }),
 ]).pipe(Schema.toTaggedUnion("role"))
@@ -228,11 +231,43 @@ const lowerMedia = Effect.fn("OpenAIChat.lowerMedia")(function* (part: MediaPart
   return { type: "image_url" as const, image_url: { url: media.dataUrl } }
 })
 
+export type ReasoningField = "reasoning_content" | "reasoning"
+
+export const reasoningFieldMetadata = (field: ReasoningField) => ({ openaiCompatible: { reasoningField: field } })
+
+const recordedReasoningField = (parts: readonly ReasoningPart[], native: unknown): ReasoningField => {
+  for (const part of parts) {
+    const field = part.providerMetadata?.["openaiCompatible"]?.["reasoningField"]
+    if (field === "reasoning" || field === "reasoning_content") return field
+  }
+  if (isRecord(native) && typeof native.reasoning_content !== "string" && typeof native.reasoning === "string")
+    return "reasoning"
+  return "reasoning_content"
+}
+
 const openAICompatibleReasoningContent = (native: unknown) => {
   if (!isRecord(native)) return undefined
   if (typeof native.reasoning_content === "string") return native.reasoning_content
   if (typeof native.reasoning === "string") return native.reasoning
   return undefined
+}
+
+const SPEAKER_NAME_MAX = 64
+
+export const speakerName = (name: string | undefined): string | undefined => {
+  const wire = (name ?? "")
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .trim()
+    .replace(/\s+/g, "_")
+    .replace(/[^A-Za-z0-9_-]/g, "")
+    .slice(0, SPEAKER_NAME_MAX)
+  return wire === "" ? undefined : wire
+}
+
+const named = (message: OpenAIChatRequestMessage): { readonly name?: string } => {
+  const wire = speakerName(message.name)
+  return wire === undefined ? {} : { name: wire }
 }
 
 const lowerUserMessage = Effect.fn("OpenAIChat.lowerUserMessage")(function* (message: OpenAIChatRequestMessage) {
@@ -249,8 +284,8 @@ const lowerUserMessage = Effect.fn("OpenAIChat.lowerUserMessage")(function* (mes
     return yield* ProviderShared.unsupportedContent("OpenAI Chat", "user", ["text", "media"])
   }
   if (content.every((part) => part.type === "text"))
-    return { role: "user" as const, content: content.map((part) => part.text).join("") }
-  return { role: "user" as const, content }
+    return { role: "user" as const, ...named(message), content: content.map((part) => part.text).join("") }
+  return { role: "user" as const, ...named(message), content }
 })
 
 const lowerAssistantMessage = Effect.fn("OpenAIChat.lowerAssistantMessage")(function* (
@@ -285,9 +320,12 @@ const lowerAssistantMessage = Effect.fn("OpenAIChat.lowerAssistantMessage")(func
   return [
     {
       role: "assistant" as const,
+      ...named(message),
       content: content.length === 0 ? null : ProviderShared.joinText(content),
       tool_calls: toolCalls.length === 0 ? undefined : toolCalls,
-      ...(replayedReasoning === undefined ? {} : { reasoning_content: replayedReasoning }),
+      ...(replayedReasoning === undefined
+        ? {}
+        : { [recordedReasoningField(reasoning, message.native?.openaiCompatible)]: replayedReasoning }),
     },
   ]
 })
@@ -350,10 +388,10 @@ const lowerMessages = Effect.fn("OpenAIChat.lowerMessages")(function* (request: 
       }
       const previous = messages.at(-1)
       if (previous?.role === "user" && typeof previous.content === "string")
-        messages[messages.length - 1] = { role: "user", content: `${previous.content}\n${part.text}` }
+        messages[messages.length - 1] = { ...previous, content: `${previous.content}\n${part.text}` }
       else if (previous?.role === "user" && Array.isArray(previous.content))
         messages[messages.length - 1] = {
-          role: "user",
+          ...previous,
           content: [...previous.content, { type: "text", text: part.text }],
         }
       else messages.push({ role: "user", content: part.text })
@@ -477,7 +515,13 @@ const step = (state: ParserState, event: OpenAIChatEvent) =>
 
     const reasoningDelta = delta?.reasoning_content ?? delta?.reasoning
     if (reasoningDelta)
-      lifecycle = Lifecycle.reasoningDelta(lifecycle, events, `reasoning-${reasoningSegment}`, reasoningDelta)
+      lifecycle = Lifecycle.reasoningDelta(
+        lifecycle,
+        events,
+        `reasoning-${reasoningSegment}`,
+        reasoningDelta,
+        reasoningFieldMetadata(delta?.reasoning_content ? "reasoning_content" : "reasoning"),
+      )
 
     if (delta?.content) {
       endReasoning()

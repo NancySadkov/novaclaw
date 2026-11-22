@@ -1,3 +1,4 @@
+import { testPlatform } from "./lib/test-platform"
 import { afterEach, expect, test } from "bun:test"
 import { render } from "solid-js/web"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
@@ -112,7 +113,7 @@ test("the addressable settings screen opens the selected colleague and returns t
   history.set({ value: "/officers/theron/settings?returnTo=/tasks", replace: true, scroll: false })
   dispose = render(
     () => (
-      <PlatformProvider value={{ platform: "web" } as never}>
+      <PlatformProvider value={testPlatform()}>
         <QueryClientProvider client={new QueryClient()}>
         <SettingsProvider>
           <LanguageContext.Provider value={languageStub as never}>
@@ -241,7 +242,7 @@ test("officer tiles reorder from the keyboard and open their actions by right cl
   history.set({ value: "/tasks", replace: true, scroll: false })
   dispose = render(
     () => (
-      <PlatformProvider value={{ platform: "web" } as never}>
+      <PlatformProvider value={testPlatform()}>
         <QueryClientProvider client={new QueryClient()}>
         <SettingsProvider>
           <LanguageContext.Provider value={languageStub as never}>

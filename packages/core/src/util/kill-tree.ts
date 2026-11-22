@@ -5,6 +5,7 @@ import { spawn, spawnSync, type ChildProcess } from "node:child_process"
 import { readFile, readdir } from "node:fs/promises"
 import { existsSync, readFileSync, readdirSync } from "node:fs"
 import { setTimeout as sleep } from "node:timers/promises"
+import { StallLabel } from "./stall-label"
 
 export const SIGKILL_TIMEOUT_MS = 200
 
@@ -37,10 +38,12 @@ function taskkill(pid: number): Promise<boolean> {
 }
 
 function taskkillSync(pid: number): boolean {
-  const out = spawnSync("taskkill", ["/pid", String(pid), "/f", "/t"], {
-    stdio: "ignore",
-    windowsHide: true,
-  })
+  const out = StallLabel.within(`spawnSync taskkill /pid ${pid} /t`, () =>
+    spawnSync("taskkill", ["/pid", String(pid), "/f", "/t"], {
+      stdio: "ignore",
+      windowsHide: true,
+    }),
+  )
   return out.error === undefined
 }
 
@@ -85,10 +88,10 @@ function parsePs(text: string, into: Map<number, number>): Map<number, number> {
   return into
 }
 
-type ParentSnapshot = { readonly parents: Map<number, number>; readonly available: boolean }
+export type ProcessSnapshot = { readonly parents: ReadonlyMap<number, number>; readonly available: boolean }
 
-async function windowsParentMap(): Promise<ParentSnapshot> {
-  return new Promise<ParentSnapshot>((resolve) => {
+async function windowsParentMap(): Promise<ProcessSnapshot> {
+  return new Promise<ProcessSnapshot>((resolve) => {
     let out = ""
     let settled = false
     const finish = (available: boolean) => {
@@ -122,7 +125,7 @@ async function windowsParentMap(): Promise<ParentSnapshot> {
   })
 }
 
-async function parentSnapshot(): Promise<ParentSnapshot> {
+async function parentSnapshot(): Promise<ProcessSnapshot> {
   if (process.platform === "win32") return windowsParentMap()
   const map = new Map<number, number>()
   if (existsSync("/proc/self/stat")) {
@@ -151,7 +154,7 @@ async function parentSnapshot(): Promise<ParentSnapshot> {
   return { parents: map, available: map.size > 0 }
 }
 
-async function parentMap(): Promise<Map<number, number>> {
+async function parentMap(): Promise<ReadonlyMap<number, number>> {
   return (await parentSnapshot()).parents
 }
 
@@ -178,7 +181,7 @@ function parentMapSync(): Map<number, number> {
     }
     if (map.size) return map
   }
-  const out = spawnSync("ps", ["-A", "-o", "pid=,ppid="], { encoding: "utf8" })
+  const out = StallLabel.within("spawnSync ps", () => spawnSync("ps", ["-A", "-o", "pid=,ppid="], { encoding: "utf8" }))
   return parsePs(out.stdout ?? "", map)
 }
 
@@ -201,6 +204,10 @@ export function descendantsOf(pid: number, parents: ReadonlyMap<number, number>)
   }
   walk(pid)
   return out
+}
+
+export async function processSnapshot(): Promise<ProcessSnapshot> {
+  return parentSnapshot()
 }
 
 export async function descendants(pid: number): Promise<number[] | undefined> {

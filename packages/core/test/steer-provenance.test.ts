@@ -20,7 +20,6 @@ import {
 } from "@novaclaw/core/session/steer-provenance"
 import { SessionTitle } from "@novaclaw/core/session/title"
 import { toolCallsSinceLastUser } from "@novaclaw/core/session/runner/doom-loop"
-import { demoteSystemMessages, isRealUserMessage } from "@novaclaw/core/session/runner/context-pack"
 import type { SessionMessage } from "@novaclaw/core/session/message"
 
 
@@ -99,13 +98,6 @@ describe("the consumers that already filtered still do, through the shared predi
     expect(afterRealUser[0]!.name).toBe("read")
   })
 
-  test("context-pack: the wire-shaped twin agrees with the transcript-shaped predicate", () => {
-    expect(isRealUserMessage(Message.user("task"))).toBe(true)
-    expect(isRealUserMessage(Message.user(applySteerProvenance(NUDGE)))).toBe(false)
-    expect(isRealUserMessage(Message.assistant("hello"))).toBe(false)
-    const demoted = demoteSystemMessages([Message.system("a system note")])
-    expect(isRealUserMessage(demoted[0]!)).toBe(false)
-  })
 })
 
 describe("harness notices are not the user speaking", () => {
@@ -131,14 +123,8 @@ describe("harness notices are not the user speaking", () => {
     expect(isSteerText(HARNESS_NOTICE_PREFIX + NUDGE)).toBe(false)
   })
 
-  test("the wire twin rejects a marked notice that it would otherwise call a real user turn", () => {
-    expect(isRealUserMessage(Message.user(applyHarnessProvenance(SUBSTITUTION)))).toBe(false)
-    expect(isRealUserMessage(Message.user("fix the parser"))).toBe(true)
-  })
-
-  test("the transcript predicate and the wire twin agree about the same message", () => {
+  test("the transcript predicate rejects a harness notice", () => {
     expect(isRealUserTurn(synthetic(SUBSTITUTION))).toBe(false)
-    expect(isRealUserMessage(Message.user(applyHarnessProvenance(SUBSTITUTION)))).toBe(false)
   })
 })
 
@@ -178,6 +164,10 @@ const UNFILTERED_USER_ROLE_READS = new Map<string, string>([
   [
     "runner/strict-drain.ts",
     "DELIBERATE: re-finds the id of the message `SessionStrict.lastUserText` already filtered — the provenance question is answered upstream, not here",
+  ],
+  [
+    "message-updater.ts",
+    "DELIBERATE: an emoji reaction is stored on whichever message it names, a user's or an assistant's; it asks which ROLE the message has, never what the user said",
   ],
   [
     "interrupt-notice.ts",

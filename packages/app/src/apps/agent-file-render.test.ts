@@ -79,7 +79,8 @@ describe("a colleague's file is SAVED by a click, not by an href", () => {
     const source = read("ui", "src", "context", "marked.tsx")
     expect(source).not.toContain("local.url")
     expect(source.match(/class="agent-file-link"/g)?.length).toBe(2)
-    expect(source.match(/<a href="#"/g)?.length).toBe(2)
+    expect(source.match(/class="agent-file-link agent-file-save"/g)?.length).toBe(1)
+    expect(source.match(/<a href="#"/g)?.length).toBe(3)
     expect(source).toContain("AGENT_FILE_PATH_ATTRIBUTE")
   })
 

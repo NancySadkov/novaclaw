@@ -31,10 +31,6 @@ export function dynamicKey(key: string): TranslationKey {
   return key as TranslationKey
 }
 
-function cookie(locale: Locale) {
-  return `oc_locale=${encodeURIComponent(locale)}; Path=/; Max-Age=31536000; SameSite=Lax`
-}
-
 const INTL: Record<Locale, string> = {
   en: "en",
   zh: "zh-Hans",
@@ -91,20 +87,7 @@ export function loadLocaleDict(locale: Locale) {
   return loadDict(locale).then(() => undefined)
 }
 
-function readStoredLocale() {
-  if (typeof localStorage !== "object") return
-  try {
-    const raw = localStorage.getItem("novaclaw.global.dat:language")
-    if (!raw) return
-    const next = JSON.parse(raw) as { locale?: string }
-    if (typeof next?.locale !== "string") return
-    return normalizeLocale(next.locale)
-  } catch {
-    return
-  }
-}
-
-const warm = readStoredLocale() ?? detectLocale()
+const warm = detectLocale()
 if (warm !== "en") void loadDict(warm)
 
 export const {
@@ -115,7 +98,7 @@ export const {
   name: "Language",
   gate: false,
   init: (props: { locale?: Locale }) => {
-    const initial = props.locale ?? readStoredLocale() ?? detectLocale()
+    const initial = props.locale ?? detectLocale()
     const [store, setStore, _, ready] = persisted(
       Persist.global("language", ["language.v1"]),
       createStore({
@@ -143,7 +126,6 @@ export const {
     createEffect(() => {
       if (typeof document !== "object") return
       document.documentElement.lang = locale()
-      document.cookie = cookie(locale())
     })
 
     return {

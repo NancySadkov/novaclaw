@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test"
 
 const titlebar = await Bun.file(new URL("./titlebar.tsx", import.meta.url)).text()
 const strip = await Bun.file(new URL("./titlebar-tab-strip.tsx", import.meta.url)).text()
-const statsScreen = await Bun.file(new URL("../pages/session/officer-stats-screen.tsx", import.meta.url)).text()
+const filesScreen = await Bun.file(new URL("../pages/session/session-files-screen.tsx", import.meta.url)).text()
 
 describe("narrow-window navigation remains reachable", () => {
   test("the home badge keeps All Officers available without taking tab width", () => {
@@ -28,9 +28,9 @@ describe("narrow-window navigation remains reachable", () => {
     expect(titlebar).not.toContain("scrollIntoView")
   })
 
-  test("officer stats occupies the session screen at every width", () => {
-    expect(statsScreen).toContain("<Show when={!!params.id && view().reviewPanel.opened()}>")
-    expect(statsScreen).toContain('<AppPage data-screen="officer-stats"')
-    expect(statsScreen).not.toContain("Kobalte")
+  test("the changes-and-files screen occupies the session screen at every width", () => {
+    expect(filesScreen).toContain("<Show when={!!params.id && view().reviewPanel.opened()}>")
+    expect(filesScreen).toContain('<AppPage data-screen="session-files"')
+    expect(filesScreen).not.toContain("Kobalte")
   })
 })

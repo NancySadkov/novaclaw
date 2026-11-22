@@ -10,9 +10,9 @@ import { LocationMutation } from "@novaclaw/core/location-mutation"
 import { MessengerDrivers } from "@novaclaw/core/messenger/drivers"
 import { MessengerGatewayHandle } from "@novaclaw/core/messenger/gateway-handle"
 import { MessengerStore } from "@novaclaw/core/messenger/store"
-import { PermissionV2 } from "@novaclaw/core/permission"
+import { Access } from "@novaclaw/core/access"
+import { recording } from "./lib/access"
 import { AbsolutePath } from "@novaclaw/core/schema"
-import { MODE_RULES } from "@novaclaw/core/session/config-resolve"
 import { SessionV2 } from "@novaclaw/core/session"
 import { SessionStore } from "@novaclaw/core/session/store"
 import { ToolOutputStore } from "@novaclaw/core/tool-output-store"
@@ -99,39 +99,9 @@ const otherAccount = new Messenger.AccountInfo({
   settings: {},
 })
 
-type Asserted = { action: string; resources: readonly string[]; save?: readonly string[] }
-let asserted: Asserted[] = []
-let denyAction: string | undefined
+const access = recording()
 
-const permissionLayer = Layer.mock(PermissionV2.Service)({
-  assert: (input) => {
-    asserted.push({
-      action: input.action,
-      resources: input.resources,
-      ...(input.save === undefined ? {} : { save: input.save }),
-    })
-    return input.action === denyAction
-      ? Effect.fail(
-          new PermissionV2.DeniedError({
-            rules: [{ action: input.action, resource: input.resources[0] ?? "*", effect: "deny" }],
-          }),
-        )
-      : Effect.void
-  },
-})
 
-const withPermission = <A, E, R>(options: { deny?: string }, body: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
-  Effect.suspend(() => {
-    asserted = []
-    denyAction = options.deny
-    return body.pipe(
-      Effect.ensuring(
-        Effect.sync(() => {
-          denyAction = undefined
-        }),
-      ),
-    )
-  })
 
 const storeLayer = Layer.mock(MessengerStore.Service)({
   listAccounts: () => Effect.succeed([account]),
@@ -207,7 +177,7 @@ const runtime = (store: typeof storeLayer) =>
   testEffect(
     AppNodeBuilder.build(LayerNode.group([ToolRegistry.node, ToolRegistry.toolsNode, MessengerTool.node]), [
       [ToolOutputStore.node, ToolOutputStore.nodeWithoutConfig],
-      [PermissionV2.node, permissionLayer],
+      [Access.node, access.layer],
       [Location.node, locationLayer],
       [LocationMutation.node, Layer.mock(LocationMutation.Service)({})],
       [SessionStore.node, Layer.mock(SessionStore.Service)({ get: () => Effect.succeed(undefined) })],
@@ -402,111 +372,66 @@ describe("MessengerTool send", () => {
   )
 
 
-  it.effect("an ordinary send raises ONE gate and never asks the gateway to cold-start", () =>
+  it.effect("an ordinary send never asks the gateway to cold-start", () =>
     Effect.gen(function* () {
       const registry = yield* ToolRegistry.Service
       const asked: Record<string, unknown>[] = []
-      const result = yield* withPermission(
-        {},
-        withGateway(
-          (input) => {
-            asked.push(input)
-            return Effect.succeed({ kind: "sent" } as StubOutcome)
-          },
-          executeTool(registry, sendCall("call-send-no-initiate")),
-        ),
+      const result = yield* withGateway(
+        (input) => {
+          asked.push(input)
+          return Effect.succeed({ kind: "sent" } as StubOutcome)
+        },
+        executeTool(registry, sendCall("call-send-no-initiate")),
       )
       expect(String(result.value)).toContain("Sent (paced at human typing speed).")
       expect(asked).toHaveLength(1)
       expect(asked[0]).not.toHaveProperty("initiate")
-      expect(asserted.map((entry) => entry.action)).toEqual(["messenger.send"])
     }),
   )
 
-  it.effect("`initiate: true` reaches the gateway ONLY after messenger.initiate is granted", () =>
+  it.effect("`initiate: true` reaches the gateway only for an officer with full access", () =>
     Effect.gen(function* () {
       const registry = yield* ToolRegistry.Service
       const asked: Record<string, unknown>[] = []
-      const result = yield* withPermission(
-        {},
-        withGateway(
-          (input) => {
-            asked.push(input)
-            return Effect.succeed({ kind: "sent" } as StubOutcome)
-          },
-          executeTool(registry, sendCall("call-send-initiate", { initiate: true })),
-        ),
+      access.reset()
+      access.state.fullAccess = true
+      const result = yield* withGateway(
+        (input) => {
+          asked.push(input)
+          return Effect.succeed({ kind: "sent" } as StubOutcome)
+        },
+        executeTool(registry, sendCall("call-send-initiate", { initiate: true })),
       )
       expect(String(result.value)).toContain("Sent (paced at human typing speed).")
       expect(asked).toHaveLength(1)
       expect(asked[0]).toHaveProperty("initiate", true)
-
-      expect(asserted).toEqual([
-        { action: "messenger.send", resources: [CHAT_RESOURCE], save: ["*"] },
-        { action: "messenger.initiate", resources: [CHAT_RESOURCE], save: [CHAT_RESOURCE] },
-      ])
-      const initiate = asserted.find((entry) => entry.action === "messenger.initiate")
-      expect(initiate?.save).toEqual([CHAT_RESOURCE])
-      expect(initiate?.save).not.toContain("*")
+      expect(access.checks).toMatchObject([{ need: "privileged" }])
     }),
   )
 
-  it.effect("a DENIED messenger.initiate sends nothing at all", () =>
+  it.effect("without full access, `initiate: true` sends nothing at all", () =>
     Effect.gen(function* () {
       const registry = yield* ToolRegistry.Service
       const asked: Record<string, unknown>[] = []
-      const result = yield* withPermission(
-        { deny: "messenger.initiate" },
-        withGateway(
-          (input) => {
-            asked.push(input)
-            return Effect.succeed({ kind: "sent" } as StubOutcome)
-          },
-          executeTool(registry, sendCall("call-send-initiate-denied", { initiate: true })),
-        ),
+      access.reset()
+      access.state.allow = false
+      const result = yield* withGateway(
+        (input) => {
+          asked.push(input)
+          return Effect.succeed({ kind: "sent" } as StubOutcome)
+        },
+        executeTool(registry, sendCall("call-send-initiate-refused", { initiate: true })),
       )
+      access.reset()
       expect(asked).toHaveLength(0)
       expect(result.type).toBe("error")
-      expect(String(result.value)).toContain("Permission denied")
+      expect(String(result.value)).toContain("full access")
       expect(String(result.value)).not.toContain("Sent (paced")
-      expect(asserted.map((entry) => entry.action)).toEqual(["messenger.send", "messenger.initiate"])
     }),
   )
+
 })
 
-describe("MessengerTool connect", () => {
-  it.effect("each conversation requires its own exact durable grant", () =>
-    Effect.gen(function* () {
-      const registry = yield* ToolRegistry.Service
-      const first = `${account.id}:chat-one`
-      const second = `${account.id}:chat-two`
-
-      const results = yield* withPermission(
-        {},
-        Effect.gen(function* () {
-          const firstResult = yield* executeTool(registry, connectCall("call-connect-one", "  chat-one  "))
-          const secondResult = yield* executeTool(registry, connectCall("call-connect-two", "chat-two"))
-          return [firstResult, secondResult]
-        }),
-      )
-
-      expect(results.every((result) => String(result.value).includes("Bound this session"))).toBe(true)
-      expect(asserted).toEqual([
-        { action: "messenger.connect", resources: [first], save: [first] },
-        { action: "messenger.connect", resources: [second], save: [second] },
-      ])
-      expect(asserted.flatMap((entry) => entry.save ?? [])).not.toContain("*")
-
-      const persisted = asserted[0]?.save ?? []
-      const rules = persisted.map((resource) => ({
-        action: "messenger.connect",
-        resource,
-        effect: "allow" as const,
-      }))
-      expect(PermissionV2.evaluate("messenger.connect", second, rules).effect).toBe("ask")
-    }),
-  )
-})
 
 
 describe("MessengerTool send — initiation from an untrusted chain", () => {
@@ -514,20 +439,16 @@ describe("MessengerTool send — initiation from an untrusted chain", () => {
     Effect.gen(function* () {
       const registry = yield* ToolRegistry.Service
       const asked: Record<string, unknown>[] = []
-      const result = yield* withPermission(
-        {},
-        withGateway(
-          (input) => {
-            asked.push(input)
-            return Effect.succeed({ kind: "sent" } as StubOutcome)
-          },
-          executeTool(registry, sendCall("call-send-hostile-initiate", { initiate: true })),
-        ),
+      const result = yield* withGateway(
+        (input) => {
+          asked.push(input)
+          return Effect.succeed({ kind: "sent" } as StubOutcome)
+        },
+        executeTool(registry, sendCall("call-send-hostile-initiate", { initiate: true })),
       )
       expect(String(result.value)).toContain("client or an audience")
       expect(String(result.value)).toContain("Nothing was sent")
       expect(asked).toHaveLength(0)
-      expect(asserted).toEqual([])
     }),
   )
 
@@ -535,19 +456,15 @@ describe("MessengerTool send — initiation from an untrusted chain", () => {
     Effect.gen(function* () {
       const registry = yield* ToolRegistry.Service
       const asked: Record<string, unknown>[] = []
-      const result = yield* withPermission(
-        {},
-        withGateway(
-          (input) => {
-            asked.push(input)
-            return Effect.succeed({ kind: "sent" } as StubOutcome)
-          },
-          executeTool(registry, sendCall("call-send-hostile-reply")),
-        ),
+      const result = yield* withGateway(
+        (input) => {
+          asked.push(input)
+          return Effect.succeed({ kind: "sent" } as StubOutcome)
+        },
+        executeTool(registry, sendCall("call-send-hostile-reply")),
       )
       expect(String(result.value)).toContain("Sent (paced at human typing speed).")
       expect(asked).toHaveLength(1)
-      expect(asserted.map((entry) => entry.action)).toEqual(["messenger.send"])
     }),
   )
 
@@ -555,22 +472,18 @@ describe("MessengerTool send — initiation from an untrusted chain", () => {
     Effect.gen(function* () {
       const registry = yield* ToolRegistry.Service
       const asked: Record<string, unknown>[] = []
-      const result = yield* withPermission(
-        {},
-        withGateway(
-          (input) => {
-            asked.push(input)
-            return Effect.succeed({ kind: "sent" } as StubOutcome)
-          },
-          executeTool(registry, sendCall("call-send-unknown-initiate", { initiate: true })),
-        ),
+      const result = yield* withGateway(
+        (input) => {
+          asked.push(input)
+          return Effect.succeed({ kind: "sent" } as StubOutcome)
+        },
+        executeTool(registry, sendCall("call-send-unknown-initiate", { initiate: true })),
       )
       const text = String(result.value)
       expect(text).toContain("messenger database can't be read")
       expect(text).not.toContain("client or an audience")
       expect(text).toContain("will not help")
       expect(asked).toHaveLength(0)
-      expect(asserted).toEqual([])
     }),
   )
 })
@@ -591,25 +504,6 @@ describe("MessengerTool.initiationRefusal", () => {
 })
 
 
-describe("messenger.initiate is granted by nothing we compile", () => {
-  test("the ambient-safe baseline plus any mode overlay still leaves it at `ask`", () => {
-    for (const mode of ["plan", "ask", "surgical", "bypass", "yolo"] as const)
-      expect({
-        mode,
-        effect: PermissionV2.evaluate(
-          "messenger.initiate",
-          CHAT_RESOURCE,
-          PermissionV2.AMBIENT_SAFE_BASELINE,
-          MODE_RULES[mode],
-        ).effect,
-      }).toEqual({ mode, effect: "ask" })
-  })
-
-  test("NEGATIVE CONTROL: the pre-B4c catch-all would have made this gate grant itself", () => {
-    const preB4c = [{ action: "*", resource: "*", effect: "allow" as const }, ...PermissionV2.AMBIENT_SAFE_BASELINE]
-    expect(PermissionV2.evaluate("messenger.initiate", CHAT_RESOURCE, preB4c, MODE_RULES.bypass).effect).toBe("allow")
-  })
-})
 
 
 const SRC_DIR = nodePath.resolve(import.meta.dir, "..", "src")
@@ -634,7 +528,6 @@ const INITIATE_FILES: readonly string[] = [
   "messenger/gateway.ts",
   "tool/messenger.ts",
   "tool/deferred/messenger.gen.ts",
-  "permission-actions.ts",
 ]
 
 describe("only the gated tool may ask the gateway to cold-start", () => {

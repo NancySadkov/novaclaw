@@ -139,7 +139,7 @@ export function SessionTodoDock(props: {
           </span>
           <div
             data-slot="session-todo-preview"
-            class="ml-1 min-w-0 overflow-hidden"
+            class="ml-1 min-w-0 overflow-clip"
             style={{
               flex: "1 1 auto",
               "max-width": "100%",

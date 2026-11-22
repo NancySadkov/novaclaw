@@ -50,7 +50,7 @@ describe("the tuning component is declared", () => {
     expect(SessionComponentRegistry.Tuning).toBeDefined()
   })
 
-  test("the panel's eight switches all reach it", () => {
-    expect(codecKeys.length).toBe(8)
+  test("the panel's seven switches all reach it", () => {
+    expect(codecKeys.length).toBe(7)
   })
 })

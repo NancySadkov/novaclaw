@@ -3,7 +3,6 @@ import fs from "fs/promises"
 import { describe, expect } from "bun:test"
 import { Effect, Layer } from "effect"
 import { Config } from "@novaclaw/core/config"
-import { ConfigPermission } from "@novaclaw/core/config/permission"
 import { AppNodeBuilder } from "@novaclaw/core/effect/app-node-builder"
 import { LayerNode } from "@novaclaw/core/effect/layer-node"
 import { Global } from "@novaclaw/core/global"
@@ -82,19 +81,6 @@ describe("Config", () => {
 
       expect(Config.latest(entries, "model")).toBe("openrouter/openai/gpt-5.5")
       expect(Config.latest(entries, "default_agent")).toBeUndefined()
-    }),
-  )
-
-  it.effect("lowers a permission dict + tools map into an ordered ruleset", () =>
-    Effect.sync(() => {
-      expect(ConfigPermission.ruleset({ bash: "deny", edit: { "*": "allow" } })).toEqual([
-        { action: "bash", resource: "*", effect: "deny" },
-        { action: "edit", resource: "*", effect: "allow" },
-      ])
-      expect(ConfigPermission.ruleset(undefined, { write: false })).toEqual([
-        { action: "edit", resource: "*", effect: "deny" },
-      ])
-      expect(ConfigPermission.ruleset(undefined, undefined)).toBeUndefined()
     }),
   )
 

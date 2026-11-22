@@ -4,7 +4,7 @@
   min-height: 100%;
   overflow: hidden;
   color: #f4d995;
-  background: #080514;
+  background: #05030c;
   border: 1px solid #4e315d;
   border-radius: 12px;
   box-shadow: inset 0 0 45px #612c922c, 0 20px 60px #07020a66;
@@ -16,7 +16,7 @@
   min-height: max(490px, 100%);
   isolation: isolate;
   overflow: hidden;
-  background: radial-gradient(ellipse at 50% 48%, #28153c, #080514 72%);
+  background: radial-gradient(ellipse at 50% 48%, #1c0f2c, #05030c 72%);
 }
 
 .settings-v2-about-stage:focus-visible {
@@ -24,100 +24,201 @@
   outline-offset: -4px;
 }
 
-.settings-v2-about-canvas,
-.settings-v2-about-vignette {
+.settings-v2-about-canvas {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
 }
 
-.settings-v2-about-eye-art {
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  width: min(76%, 440px);
-  aspect-ratio: 1;
-  object-fit: contain;
-  opacity: var(--about-eye-opacity, .68);
-  transform: translate(-49.8047%, -31.4453%);
-  mix-blend-mode: screen;
-  mask-image: radial-gradient(ellipse 70% 35% at 49.8047% 31.4453%, #000 33%, transparent 100%);
-  filter: sepia(1) saturate(2.5) hue-rotate(340deg) drop-shadow(0 0 24px #f1bd6555);
-  pointer-events: none;
-}
-
-.settings-v2-about-vignette {
-  pointer-events: none;
-  background: linear-gradient(180deg, #090410a8, transparent 25%, transparent 67%, #080514d8 100%);
-  box-shadow: inset 0 0 65px 23px #05020bb3;
-}
-
-.settings-v2-about-credits-kicker {
-  font-family: "JetBrains Mono", monospace;
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: .27em;
-  color: #e8a7ba;
-}
-
-.settings-v2-about-crawl-window {
+.settings-v2-about-roll {
   position: absolute;
   z-index: 1;
   inset: 0;
   overflow: hidden;
-  perspective: 700px;
   pointer-events: none;
-  mask-image: linear-gradient(transparent 6%, #000 32%, #000 78%, transparent 99%);
 }
 
-.settings-v2-about-crawl {
+.settings-v2-about[data-animated="false"] .settings-v2-about-roll {
+  display: none;
+}
+
+.settings-v2-about-float {
   position: absolute;
   top: 0;
   left: 50%;
-  width: min(480px, calc(100% - 42px));
-  transform-origin: 50% 100%;
-  text-align: center;
-  text-shadow: 0 1px 12px #090410, 0 0 16px #b7804566;
-  will-change: transform;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  opacity: 0;
+  white-space: nowrap;
+  transform-origin: 50% 50%;
+  will-change: transform, opacity, filter;
+  mix-blend-mode: screen;
 }
 
-.settings-v2-about-verse {
-  margin: 0 0 75px;
-  color: #f8e2ac;
+.settings-v2-about-float-name {
   font-family: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
-  font-size: clamp(19px, 3vw, 29px);
+  font-size: clamp(26px, 4.6vw, 46px);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  background: linear-gradient(180deg, #fff6d8 0%, #f7d88f 38%, #c98a3a 62%, #ffe7a8 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 0 10px #ffb85a88) drop-shadow(0 0 28px #b04ad855);
+}
+
+.settings-v2-about-float-meta {
+  font-family: "JetBrains Mono", ui-monospace, monospace;
+  font-size: clamp(10px, 1.4vw, 13px);
   font-weight: 600;
-  line-height: 1.35;
-  letter-spacing: .025em;
+  letter-spacing: 0.28em;
+  color: #e9c7f2;
+  text-shadow: 0 0 10px #a14bd8;
 }
 
-.settings-v2-about-verse-final {
-  margin-bottom: 100px;
-  font-size: clamp(37px, 6vw, 65px);
-  letter-spacing: .18em;
-}
-
-.settings-v2-about-verse-final small {
-  display: block;
-  font-family: "JetBrains Mono", monospace;
-  font-size: 10px;
-  letter-spacing: .3em;
+.settings-v2-about-float.is-kicker .settings-v2-about-float-name {
+  font-family: "JetBrains Mono", ui-monospace, monospace;
+  font-size: clamp(11px, 1.7vw, 15px);
+  letter-spacing: 0.42em;
   text-transform: uppercase;
 }
 
-.settings-v2-about-verse-final span {
-  display: block;
-  margin-top: 12px;
-  font-family: "JetBrains Mono", monospace;
+.settings-v2-about-float.is-note .settings-v2-about-float-name {
+  max-width: min(78vw, 520px);
+  white-space: normal;
+  text-align: center;
+  font-family: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+  font-size: clamp(14px, 2vw, 19px);
+  letter-spacing: 0.04em;
+  text-transform: none;
+  line-height: 1.45;
+}
+
+.settings-v2-about-finale {
+  position: absolute;
+  top: 46%;
+  left: 50%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  opacity: 0;
+  text-align: center;
+  white-space: nowrap;
+  will-change: transform, opacity;
+}
+
+.settings-v2-about-finale-title {
+  font-family: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+  font-size: clamp(44px, 9vw, 92px);
+  font-weight: 700;
+  line-height: 1.05;
+  letter-spacing: 0.2em;
+  padding-left: 0.2em;
+  color: #2a0e3d;
+  text-shadow: 0 0 2px #fff4d8, 0 0 24px #fff1c8, 0 0 60px #ffd88a;
+}
+
+.settings-v2-about-finale-sub {
+  font-family: "JetBrains Mono", ui-monospace, monospace;
+  font-size: clamp(10px, 1.5vw, 13px);
+  font-weight: 700;
+  letter-spacing: 0.5em;
+  padding-left: 0.5em;
+  text-transform: uppercase;
+  color: #3b1652;
+  text-shadow: 0 0 12px #fff1c8;
+}
+
+.settings-v2-about-finale-meta {
+  font-family: "JetBrains Mono", ui-monospace, monospace;
   font-size: 11px;
   font-weight: 600;
-  letter-spacing: .16em;
+  letter-spacing: 0.18em;
+  color: #4a1e63;
+  text-shadow: 0 0 10px #fff1c8;
+}
+
+.settings-v2-about[data-animated="true"] .settings-v2-about-static {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.settings-v2-about[data-animated="false"] .settings-v2-about-static {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  overflow-y: auto;
+  background: linear-gradient(180deg, #05030ccc, #05030c99 30%, #05030cdd);
+}
+
+.settings-v2-about-static-inner {
+  width: min(520px, calc(100% - 40px));
+  margin: 0 auto;
+  padding: 40px 0 56px;
+  text-align: center;
+  text-shadow: 0 1px 12px #090410;
+}
+
+.settings-v2-about-static-kicker {
+  display: block;
+  margin: 0 0 12px;
+  font-family: "JetBrains Mono", ui-monospace, monospace;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.32em;
+  text-transform: uppercase;
+  color: #e8a7ba;
+}
+
+.settings-v2-about-static-title {
+  margin: 0 0 28px;
+  color: #f8e2ac;
+  font-family: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+  font-size: clamp(26px, 4vw, 38px);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.settings-v2-about-static-verse {
+  margin: 0 0 22px;
+  color: #f8e2ac;
+  font-family: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+  font-size: clamp(16px, 2.3vw, 20px);
+  font-weight: 600;
+  line-height: 1.5;
+  text-align: justify;
+  text-align-last: center;
+}
+
+.settings-v2-about-static-name {
+  margin: 34px 0 40px;
+  color: #f8e2ac;
+  font-family: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+  font-size: clamp(34px, 6vw, 56px);
+  font-weight: 700;
+  letter-spacing: 0.18em;
+}
+
+.settings-v2-about-static-name span {
+  display: block;
+  margin-top: 10px;
+  font-family: "JetBrains Mono", ui-monospace, monospace;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.16em;
   color: #eed3ac;
 }
 
 .settings-v2-about .settings-v2-about-credits {
-  margin: 26px 0 0;
+  margin: 14px 0 0;
   padding: 0;
   list-style: none;
   border: 0;
@@ -140,7 +241,7 @@
 .settings-v2-about .settings-v2-about-credit-meta {
   flex: none;
   color: #e6b8d5;
-  font-family: "JetBrains Mono", monospace;
+  font-family: "JetBrains Mono", ui-monospace, monospace;
   font-size: 10px;
 }
 
@@ -173,31 +274,5 @@
 
   .settings-v2-about .settings-v2-about-credit {
     font-size: 11px;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .settings-v2-about-stage {
-    min-height: 610px;
-  }
-
-  .settings-v2-about-crawl-window {
-    top: 20px;
-    bottom: 50px;
-    overflow: auto;
-    pointer-events: auto;
-    mask-image: none;
-  }
-
-  .settings-v2-about-crawl {
-    position: static;
-    width: min(480px, calc(100% - 42px));
-    margin: 0 auto;
-    transform: none !important;
-    will-change: auto;
-  }
-
-  .settings-v2-about-verse {
-    margin-bottom: 30px;
   }
 }

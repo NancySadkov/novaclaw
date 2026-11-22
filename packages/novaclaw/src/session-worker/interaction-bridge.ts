@@ -1,7 +1,7 @@
 export * as SessionWorkerInteractionBridge from "./interaction-bridge"
 
 import { Cause, Effect, Exit, Schema } from "effect"
-import { PermissionV2 } from "@novaclaw/core/permission"
+import { Access } from "@novaclaw/core/access"
 import { ColleagueHandoff } from "@novaclaw/core/session/colleague-handoff"
 import { SessionWorkerProtocol } from "@novaclaw/core/session/execution/worker-protocol"
 import type { SessionExecutionAttempt } from "@novaclaw/core/session/execution-attempt"
@@ -9,11 +9,11 @@ import { WorkProjects } from "@novaclaw/core/work-project/store"
 
 export type Request = Extract<
   SessionWorkerProtocol.WorkerMessage,
-  { readonly type: "permission-assert" | "colleague-request" | "project-request" }
+  { readonly type: "access-check" | "colleague-request" | "project-request" }
 >
 export type Reply = Extract<
   SessionWorkerProtocol.HostMessage,
-  { readonly type: "permission-result" | "colleague-result" | "project-result" }
+  { readonly type: "access-result" | "colleague-result" | "project-result" }
 >
 
 const identity = (message: Request) => ({
@@ -25,7 +25,7 @@ const identity = (message: Request) => ({
 })
 
 export const handle = Effect.fn("SessionWorkerInteractionBridge.handle")(function* (input: {
-  readonly permission: PermissionV2.Interface
+  readonly access: Access.Interface
   readonly colleague: ColleagueHandoff.Interface
   readonly projects?: WorkProjects.Interface
   readonly projectActor?: () => Effect.Effect<string | undefined>
@@ -39,7 +39,7 @@ export const handle = Effect.fn("SessionWorkerInteractionBridge.handle")(functio
         ? ({ ...identity(input.message), type: "colleague-result" as const, outcome: "rejected" as const } as Reply)
         : ({
             ...identity(input.message),
-            type: "permission-result" as const,
+            type: "access-result" as const,
             outcome: "rejected" as const,
           } as Reply)
   if (!SessionWorkerProtocol.owns(input.lease, input.message)) return reject()
@@ -162,25 +162,24 @@ export const handle = Effect.fn("SessionWorkerInteractionBridge.handle")(functio
 
   if (input.message.input.sessionID !== input.lease.sessionID) return reject()
 
-  let asserted: PermissionV2.AssertInput
+  let request: Access.Request
   try {
-    asserted = Schema.decodeUnknownSync(PermissionV2.AssertInput)(input.message.input)
+    request = Schema.decodeUnknownSync(Access.Request)(input.message.input)
   } catch {
-    return { ...identity(input.message), type: "permission-result" as const, outcome: "rejected" as const }
+    return { ...identity(input.message), type: "access-result" as const, outcome: "rejected" as const }
   }
-  const result = yield* input.permission.assert({ ...asserted, sessionID: input.lease.sessionID }).pipe(Effect.exit)
+  const result = yield* input.access.check({ ...request, sessionID: input.lease.sessionID }).pipe(Effect.exit)
   if (Exit.isSuccess(result))
-    return { ...identity(input.message), type: "permission-result" as const, outcome: "allowed" as const }
+    return { ...identity(input.message), type: "access-result" as const, outcome: "allowed" as const }
   const error = Cause.squash(result.cause)
-  if (error instanceof PermissionV2.DeniedError)
+  if (error instanceof Access.DeniedError)
     return {
       ...identity(input.message),
-      type: "permission-result" as const,
+      type: "access-result" as const,
       outcome: "denied" as const,
-      rules: error.rules,
-      ...(error.reason === undefined ? {} : { reason: error.reason }),
+      denial: { need: error.need, subjects: error.subjects, reason: error.reason, folders: error.folders },
     }
   if (typeof error === "object" && error !== null && "_tag" in error && error._tag === "Session.NotFoundError")
-    return { ...identity(input.message), type: "permission-result" as const, outcome: "session-missing" as const }
-  return { ...identity(input.message), type: "permission-result" as const, outcome: "rejected" as const }
+    return { ...identity(input.message), type: "access-result" as const, outcome: "session-missing" as const }
+  return { ...identity(input.message), type: "access-result" as const, outcome: "rejected" as const }
 })

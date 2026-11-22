@@ -1,0 +1,46 @@
+# Folder access
+Which files an officer may read and change, and how to give it more.
+
+Every officer works inside two folders: the project folder it was given, and its own
+scratch folder for notes and drafts. Inside those two it reads, writes, runs commands and
+deletes (into the Trash) without stopping to ask anyone. A file you attach to a chat can
+always be read, wherever it lives.
+
+## Outside its folders
+
+Anywhere else on the computer is off limits until you say otherwise. If an officer tries
+to read or change a file outside its folders, it is told so in plain words and carries on
+with what it can do. Nothing waits for an answer, so an officer working on its own never
+stalls on a question nobody is there to answer.
+
+## Full access
+
+Full access lets an officer read and change anything this computer lets you touch, and
+lets it act for the whole instance: change its settings or the database, read other
+officers' private notes and plans, save shared recipes, add tiles to your Home screen,
+speak in the community, moderate a group chat, start conversations with new people in your
+messengers, and run the git and publish commands that cannot easily be undone.
+
+Switch it on per officer in **Settings → Work → Full access**. Nova has it from the start,
+because running the instance is Nova's job. Give it to another officer only when its work
+genuinely reaches past its own project.
+
+Workers an officer starts for a task share that officer's access: they are threads of the
+same job, not new people.
+
+## What stays closed
+
+No officer may write into the folder this instance loads plugins from, with or without
+full access. Anything placed there runs at the next start with your privileges. If an
+officer writes a plugin, it leaves it in its project folder and tells you where.
+
+## Shell commands
+
+Shell commands run with your account's rights. The officer's working folder is checked,
+and so is any file a command redirects its output into. Paths mentioned elsewhere in a
+command are reported as warnings rather than blocked, so treat the shell as trusted.
+
+## Trash, not deletion
+
+When an officer removes a file it goes to the Trash app, where you can restore it. An
+accidental deletion is undoable.

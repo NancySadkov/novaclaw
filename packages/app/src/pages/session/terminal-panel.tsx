@@ -215,6 +215,7 @@ export function TerminalPanel() {
       inert={!opened()}
       class="relative w-full shrink-0 bg-background-stronger"
       classList={{
+        "overflow-clip": !opened(),
         "transition-[height] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] will-change-[height] motion-reduce:transition-none":
           !size.active(),
       }}
@@ -236,7 +237,7 @@ export function TerminalPanel() {
         />
       </div>
       <div
-        class="absolute inset-x-0 top-0 flex flex-col overflow-hidden"
+        class="absolute inset-x-0 top-0 flex flex-col overflow-clip"
         classList={{
           "border-t border-border-weak-base": opened(),
           "pointer-events-none": !opened(),
@@ -247,7 +248,7 @@ export function TerminalPanel() {
           when={terminal.ready()}
           fallback={
             <div class="flex flex-col h-full pointer-events-none">
-              <div class="h-10 flex items-center gap-2 px-2 border-b border-border-weaker-base bg-background-stronger overflow-hidden">
+              <div class="h-10 flex items-center gap-2 px-2 border-b border-border-weaker-base bg-background-stronger overflow-clip">
                 <For each={handoff()}>
                   {(title) => (
                     <div class="px-2 py-1 rounded-md bg-surface-base text-14-regular text-text-weak truncate max-w-40">

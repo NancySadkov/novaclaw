@@ -26,8 +26,6 @@ export const resolveSessionMode = Effect.fn("SessionMode.resolve")(function* (
   const agent = AgentConfigStore.fold(row?.layers ?? [])
   const kind = AgentV2.kindOf(agent)
   if (kind !== "agent") return kind
-  const shortChat =
-    chain.findLast((item) => item.shortChat !== undefined)?.shortChat ??
-    (agent?.kind === "agent" ? false : agent?.shortChat)
+  const shortChat = chain.findLast((item) => item.shortChat !== undefined)?.shortChat
   return shortChat === true ? ("chat" as const) : ("agent" as const)
 })

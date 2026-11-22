@@ -262,9 +262,6 @@ describe("Config layer settings overlay (8c: jsonc is not a runtime source)", ()
 
         expect(Config.latest(entries, "username")).toBe("store-user")
         expect(Config.latest(entries, "offline")).toBeUndefined()
-        expect(documents.flatMap((doc) => doc.info.permissions ?? [])).toEqual([
-          { action: "bash", resource: "*", effect: "ask" },
-        ])
 
         const policy = yield* Policy.Service
         expect(yield* policy.evaluate("provider.use", "openai", "allow")).toBe("deny")
@@ -272,7 +269,6 @@ describe("Config layer settings overlay (8c: jsonc is not a runtime source)", ()
         Effect.provide(
           layerFor(projectDir, globalDir, {
             username: "store-user",
-            permissions: [{ action: "bash", resource: "*", effect: "ask" }],
             experimental: { policies: [{ effect: "deny", action: "provider.use", resource: "openai" }] },
           }),
         ),
@@ -280,7 +276,7 @@ describe("Config layer settings overlay (8c: jsonc is not a runtime source)", ()
     }),
   )
 
-  it.effect("seedFromInfos folds concat keys: permissions concat in order, policies reverse-concat", () =>
+  it.effect("seedFromInfos folds concat keys: policies reverse-concat", () =>
     Effect.gen(function* () {
       const store = yield* SettingsConfigStore.Service
       const dir = yield* Effect.promise(() => tmpdir())
@@ -291,14 +287,12 @@ describe("Config layer settings overlay (8c: jsonc is not a runtime source)", ()
         await fs.writeFile(
           path.join(globalDir, "config.json"),
           JSON.stringify({
-            permissions: [{ action: "bash", resource: "*", effect: "ask" }],
             experimental: { policies: [{ effect: "deny", action: "provider.use", resource: "openai" }] },
           }),
         )
         await fs.writeFile(
           path.join(globalDir, "novaclaw.jsonc"),
           JSON.stringify({
-            permissions: [{ action: "edit", resource: "*", effect: "allow" }],
             experimental: { policies: [{ effect: "allow", action: "provider.use", resource: "anthropic" }] },
           }),
         )
@@ -306,10 +300,6 @@ describe("Config layer settings overlay (8c: jsonc is not a runtime source)", ()
 
       yield* SettingsConfigSeed.seedFromDirectory(globalDir)
       const all = yield* store.all()
-      expect(all.permissions).toEqual([
-        { action: "bash", resource: "*", effect: "ask" },
-        { action: "edit", resource: "*", effect: "allow" },
-      ])
       expect((all.experimental as { policies: unknown[] }).policies).toEqual([
         { effect: "allow", action: "provider.use", resource: "anthropic" },
         { effect: "deny", action: "provider.use", resource: "openai" },

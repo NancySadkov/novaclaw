@@ -6,7 +6,6 @@ import { useDialog } from "@novaclaw/ui/context/dialog"
 import { useLanguage } from "@/context/language"
 import { publicAssetUrl } from "@/utils/public-asset"
 
-export const HELP_SEEN_KEY = "novaclaw.help.seen"
 
 type Step = {
   readonly icon: string

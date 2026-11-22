@@ -10,7 +10,7 @@ most of the app.
 - the **model** it talks to,
 - the **agent** it runs as (its role),
 - its **system prompt** (the standing instructions it works under),
-- its permissions, and its conversation so far.
+- the folders it works in, and its conversation so far.
 
 ## Helper sessions
 
@@ -27,9 +27,8 @@ you stop one.
 A helper inherits everything its parent did not explicitly change. Leave a setting alone
 and it comes from the parent; set it and it applies from there down.
 
-One setting works differently on purpose: **permissions can only get stricter going
-down**. A helper can give up capability it was granted, and can never gain capability its
-parent did not have. That is what makes it safe for a session to start helpers at all.
+Folder access is the one thing a helper never changes: it works with exactly the access
+of the officer that started it. See the `access` topic.
 
 ## Ending a session
 

@@ -1,4 +1,5 @@
 import type { Tab } from "@/context/tabs"
+import { officerSettingsHref } from "@/apps/officer-settings-href"
 
 const officerScreenID = (pathname: string, screen: string) => {
   const match = new RegExp(`^/officers/([^/]+)/${screen}/?$`).exec(pathname)
@@ -23,7 +24,5 @@ export function officerSettingsTab(tab: Tab, agentID: string | undefined, server
 export function officerSettingsDestination(pathname: string, search: string, tab: Tab) {
   if (settingsOfficerID(pathname) === undefined || tab.type !== "session" || tab.worker || !tab.agent) return undefined
   const query = new URLSearchParams(search)
-  const returnTo = query.get("returnTo")
-  const suffix = returnTo?.startsWith("/") && !returnTo.startsWith("//") ? `?${new URLSearchParams({ returnTo })}` : ""
-  return `/officers/${encodeURIComponent(tab.agent)}/settings${suffix}`
+  return officerSettingsHref({ agentID: tab.agent, returnTo: query.get("returnTo") ?? undefined })
 }

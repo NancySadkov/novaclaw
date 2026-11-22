@@ -7,7 +7,7 @@ import { RepetitionFloor, withRepetitionFloor } from "./repetition-floor"
 import { ModelHealth } from "./model-health"
 import { ProviderRecovery } from "./provider-recovery"
 import { ProviderSession } from "./provider-session"
-import { EffortFloor, ReasoningEfforts, RejectedParameters, effortRank, type Model, type ReasoningEffort } from "@novaclaw/llm"
+import { EffortAcceptance, ReasoningEfforts, RejectedParameters, type Model, type ReasoningEffort } from "@novaclaw/llm"
 import * as AnthropicMessages from "@novaclaw/llm/protocols/anthropic-messages"
 import * as OpenAICompatibleChat from "@novaclaw/llm/protocols/openai-compatible-chat"
 import * as OpenAIResponses from "@novaclaw/llm/protocols/openai-responses"
@@ -429,6 +429,8 @@ export const configuredReasoningContent = (body: Record<string, unknown>): "opti
   return raw === "optional" || raw === "required" ? raw : undefined
 }
 
+export const configuredNamedSpeakers = (body: Record<string, unknown>): boolean => body["namedSpeakers"] === true
+
 const requiresReasoningContent = (url: string | undefined): boolean => {
   if (url === undefined) return false
   try {
@@ -438,13 +440,30 @@ const requiresReasoningContent = (url: string | undefined): boolean => {
   }
 }
 
-const withDefaults = (model: ModelV2.Info, route: AnyRoute, extraHeaders?: Record<string, string>) => {
+const asReasoningEffort = (value: unknown): ReasoningEffort | undefined =>
+  typeof value === "string" && (ReasoningEfforts as readonly string[]).includes(value)
+    ? (value as ReasoningEffort)
+    : undefined
+
+const withDefaults = (
+  model: ModelV2.Info,
+  route: AnyRoute,
+  extraHeaders: Record<string, string> | undefined,
+  effortChannel: "openai" | "body",
+) => {
   const body = model.request.body
   const rawBudget = body.thinkingBudget
   const configuredBudget = typeof rawBudget === "number" ? rawBudget : undefined
+  const configuredEffort = effortChannel === "openai" ? asReasoningEffort(body.reasoning_effort) : undefined
   const httpBody = Object.fromEntries(
     Object.entries(body).filter(
-      ([key]) => key !== "apiKey" && key !== "thinkingBudget" && key !== "toolChannel" && key !== "reasoningContent",
+      ([key]) =>
+        key !== "apiKey" &&
+        key !== "thinkingBudget" &&
+        key !== "toolChannel" &&
+        key !== "reasoningContent" &&
+        key !== "namedSpeakers" &&
+        !(configuredEffort !== undefined && key === "reasoning_effort"),
     ),
   )
   const split = splitModelSampling(httpBody)
@@ -455,6 +474,7 @@ const withDefaults = (model: ModelV2.Info, route: AnyRoute, extraHeaders?: Recor
     endpoint: model.api.url === undefined ? undefined : { baseURL: model.api.url },
     headers,
     ...(Object.keys(split.generation).length > 0 ? { generation: split.generation } : {}),
+    ...(configuredEffort === undefined ? {} : { providerOptions: { openai: { reasoningEffort: configuredEffort } } }),
     http: { body: split.http },
     limits: {
       context,
@@ -470,13 +490,17 @@ export const resolveImageLimit = (input: {
   readonly persisted?: number | undefined
 }): number => input.declared ?? input.discovered ?? input.persisted ?? ModelV2.DEFAULT_IMAGE_LIMIT
 
-export const defaultThinkingBudget = (configured: number | undefined, context: number, output: number): number => {
+export const defaultThinkingBudget = (
+  configured: number | undefined,
+  context: number,
+  output: number,
+): number | undefined => {
   const reachable = output > 0 ? (context > 0 ? Math.min(output, context) : output) : context
   if (configured !== undefined) {
     const wanted = Math.max(0, Math.floor(configured))
     return reachable > 0 ? Math.min(wanted, reachable) : wanted
   }
-  if (context <= 0) return 0
+  if (context <= 0) return undefined
   const quarter = Math.floor(context / 4)
   return output > 0 ? Math.min(quarter, output) : quarter
 }
@@ -517,7 +541,7 @@ export const fromCatalogModel = (
   measuredToolChannel?: "native" | "prompted",
   extraHeaders?: Record<string, string>,
   disableRepetitionFloor?: boolean,
-  reasoningEffortFloor?: ReasoningEffort,
+  reasoningEfforts?: readonly ReasoningEffort[],
   rejectedParameters: readonly string[] = [],
 ): Effect.Effect<Model, UnsupportedApiError> => {
   const resolved =
@@ -532,9 +556,11 @@ export const fromCatalogModel = (
     const reasoningContent =
       configuredReasoningContent(resolved.request.body) ??
       (requiresReasoningContent(resolved.api.url) ? "required" : undefined)
+    const namedSpeakers = configuredNamedSpeakers(resolved.request.body)
     return toolChannel === undefined &&
       reasoningContent === undefined &&
-      reasoningEffortFloor === undefined &&
+      !namedSpeakers &&
+      reasoningEfforts === undefined &&
       rejectedParameters.length === 0
       ? { id }
       : {
@@ -542,21 +568,22 @@ export const fromCatalogModel = (
           compatibility: {
             ...(toolChannel === undefined ? {} : { toolChannel }),
             ...(reasoningContent === undefined ? {} : { reasoningContent }),
-            ...(reasoningEffortFloor === undefined ? {} : { reasoningEffortFloor }),
+            ...(namedSpeakers ? { namedSpeakers } : {}),
+            ...(reasoningEfforts === undefined ? {} : { reasoningEfforts: [...reasoningEfforts] }),
             ...(rejectedParameters.length === 0 ? {} : { rejectedParameters: [...rejectedParameters] }),
           },
         }
   }
   if (resolved.api.type === "aisdk" && resolved.api.package === "@ai-sdk/openai") {
     return Effect.succeed(
-      withDefaults(resolved, OpenAIResponses.route, extraHeaders)
+      withDefaults(resolved, OpenAIResponses.route, extraHeaders, "openai")
         .with({ auth: key === undefined ? Auth.none : Auth.bearer(key) })
         .model(modelInput(resolved.api.id)),
     )
   }
   if (resolved.api.type === "aisdk" && resolved.api.package === "@ai-sdk/anthropic") {
     return Effect.succeed(
-      withDefaults(resolved, AnthropicMessages.route, extraHeaders)
+      withDefaults(resolved, AnthropicMessages.route, extraHeaders, "body")
         .with({ auth: key === undefined ? Auth.none : Auth.header("x-api-key", key) })
         .model(modelInput(resolved.api.id)),
     )
@@ -567,7 +594,7 @@ export const fromCatalogModel = (
         ? resolved
         : withRepetitionFloor(resolved)
     return Effect.succeed(
-      withDefaults(floored, OpenAICompatibleChat.route, extraHeaders)
+      withDefaults(floored, OpenAICompatibleChat.route, extraHeaders, "openai")
         .with({ auth: key === undefined ? Auth.none : Auth.bearer(key) })
         .model(modelInput(resolved.api.id)),
     )
@@ -588,7 +615,7 @@ export const resolve = (
   measuredToolChannel?: "native" | "prompted",
   disableRepetitionFloor?: boolean,
   sessionAffinityHeader?: string,
-  reasoningEffortFloor?: ReasoningEffort,
+  reasoningEfforts?: readonly ReasoningEffort[],
   rejectedParameters?: readonly string[],
 ) =>
   withVariant(model, session.model?.variant).pipe(
@@ -599,7 +626,7 @@ export const resolve = (
         measuredToolChannel,
         ProviderSession.headersFor({ header: sessionAffinityHeader, sessionID: session.id }),
         disableRepetitionFloor,
-        reasoningEffortFloor,
+        reasoningEfforts,
         rejectedParameters,
       ),
     ),
@@ -794,33 +821,38 @@ export const locationLayer = Layer.effect(
     })
     yield* Effect.addFinalizer(() => Effect.sync(stopPersisting))
 
-    const storedFloors = Effect.fnUntraced(function* () {
+    const storedAcceptedEfforts = Effect.fnUntraced(function* () {
       const all: Record<string, unknown> = yield* settings.all().pipe(Effect.orElseSucceed(() => ({})))
-      const stored = all["provider_reasoning_effort"]
+      const stored = all["provider_reasoning_efforts"]
       return typeof stored === "object" && stored !== null ? (stored as Record<string, unknown>) : {}
     })
 
-    const asEffort = (value: unknown): ReasoningEffort | undefined =>
-      typeof value === "string" && (ReasoningEfforts as readonly string[]).includes(value)
-        ? (value as ReasoningEffort)
-        : undefined
+    const asEfforts = (value: unknown): readonly ReasoningEffort[] | undefined => {
+      if (!Array.isArray(value)) return undefined
+      const efforts = ReasoningEfforts.filter((effort) => value.includes(effort))
+      return efforts.length > 0 ? efforts : undefined
+    }
 
-    const reasoningEffortFloorFor = Effect.fnUntraced(function* (model: ModelV2.Info) {
-      return asEffort((yield* storedFloors())[wireKey(model)])
+    const acceptedEffortsFor = Effect.fnUntraced(function* (model: ModelV2.Info) {
+      return asEfforts((yield* storedAcceptedEfforts())[wireKey(model)])
     })
 
-    const persistFloor = Effect.fnUntraced(function* (key: string, floor: ReasoningEffort) {
-      const rows = yield* storedFloors()
-      const current = asEffort(rows[key])
-      if (current !== undefined && effortRank(current) >= effortRank(floor)) return
-      yield* settings.set("provider_reasoning_effort", { ...rows, [key]: floor }).pipe(Effect.ignore)
-      yield* Log.event("llm.reasoning.effort.learned", { "provider.model": key, "reasoning.effort": floor })
+    const persistAcceptedEfforts = Effect.fnUntraced(function* (key: string, accepted: readonly ReasoningEffort[]) {
+      const rows = yield* storedAcceptedEfforts()
+      const current = asEfforts(rows[key])
+      if (current !== undefined && current.length === accepted.length && current.every((e) => accepted.includes(e)))
+        return
+      yield* settings.set("provider_reasoning_efforts", { ...rows, [key]: [...accepted] }).pipe(Effect.ignore)
+      yield* Log.event("llm.reasoning.effort.learned", {
+        "provider.model": key,
+        "reasoning.efforts": accepted.join(","),
+      })
     })
 
-    const stopPersistingFloors = EffortFloor.onLearned((model, floor) => {
-      Effect.runFork(persistFloor(`${model.provider}/${model.id}`, floor))
+    const stopPersistingAcceptedEfforts = EffortAcceptance.onLearned((model, accepted) => {
+      Effect.runFork(persistAcceptedEfforts(`${model.provider}/${model.id}`, accepted))
     })
-    yield* Effect.addFinalizer(() => Effect.sync(stopPersistingFloors))
+    yield* Effect.addFinalizer(() => Effect.sync(stopPersistingAcceptedEfforts))
 
     const base: Omit<Interface, "resolveWithDevice" | "resolve"> & {
       readonly resolve: (
@@ -907,7 +939,7 @@ export const locationLayer = Layer.effect(
           yield* measuredChannel(selected),
           yield* repetitionFloorDisabled(selected.api.url),
           yield* sessionAffinityHeader(selected.api.url ?? providerUrl(provider)),
-          yield* reasoningEffortFloorFor(selected),
+          yield* acceptedEffortsFor(selected),
           yield* rejectedParametersFor(selected),
         )
         return {
@@ -939,7 +971,7 @@ export const locationLayer = Layer.effect(
           undefined,
           yield* repetitionFloorDisabled(selected.api.url),
           yield* sessionAffinityHeader(selected.api.url ?? providerUrl(provider)),
-          yield* reasoningEffortFloorFor(selected),
+          yield* acceptedEffortsFor(selected),
           yield* rejectedParametersFor(selected),
         )
       }),
@@ -1291,7 +1323,7 @@ export const locationLayer = Layer.effect(
             yield* measuredChannel(placement.model),
             yield* repetitionFloorDisabled(placement.model.api.url),
             yield* sessionAffinityHeader(placement.model.api.url ?? providerUrl(provider)),
-            yield* reasoningEffortFloorFor(placement.model),
+            yield* acceptedEffortsFor(placement.model),
             yield* rejectedParametersFor(placement.model),
           )
           const endpointDeclared = DeviceRegistry.declaredDeviceFor(yield* devices.endpoints(), placement.model.api.url)

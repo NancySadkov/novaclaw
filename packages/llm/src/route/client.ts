@@ -8,8 +8,8 @@ import type { Transport, TransportRuntime } from "./transport"
 import type { Protocol } from "./protocol"
 import { applyCachePolicy } from "../cache-policy"
 import { RejectedParameters } from "../rejected-parameters"
-import { EffortFloor } from "../effort-floor"
-import { effortRank, reasoningEffortFloorFrom } from "../provider-error"
+import { EffortAcceptance } from "../effort-acceptance"
+import { acceptedReasoningEffortsFrom } from "../provider-error"
 import * as ProviderShared from "../protocols/shared"
 import type { LLMError, LLMEvent, PreparedRequestOf, ProtocolID, ProviderOptions, ReasoningEffort } from "../schema"
 import { ReasoningEfforts } from "../schema"
@@ -373,9 +373,11 @@ const adapted = (cause: Cause.Cause<unknown>, request: LLMRequest, sent: Sent): 
   const message = failure.value.reason.message
   const refused = RejectedParameters.detect(message).filter((name) => sent.parameters.has(name))
   if (refused.length > 0) return RejectedParameters.learn(request.model, refused).length > 0
-  const floor = reasoningEffortFloorFrom(message)
-  if (floor === undefined || sent.effort === undefined || effortRank(sent.effort) >= effortRank(floor)) return false
-  return EffortFloor.learn(request.model, floor)
+  if (sent.effort === undefined) return false
+  const accepted = acceptedReasoningEffortsFrom(message, sent.effort)
+  if (accepted === undefined || accepted.includes(sent.effort)) return false
+  EffortAcceptance.learn(request.model, accepted)
+  return EffortAcceptance.fit(request.model, sent.effort) !== sent.effort
 }
 
 const streamRequestWith = (runtime: TransportRuntime) => {

@@ -650,4 +650,32 @@ describe("RequestExecutor", () => {
     expect(Date.now() - startedAt).toBeLessThan(5_000)
     expect(attempts).toBe(1)
   })
+
+  test("waits past the fixed headers bound when the request carries a longer first-response bound", async () => {
+    const outcome = await Effect.runPromise(
+      Effect.gen(function* () {
+        const executor = yield* RequestExecutor.Service
+        return yield* executor.execute(request, { firstResponseMs: 400 }).pipe(
+          Effect.as("answered"),
+          Effect.catch(() => Effect.succeed("timed out")),
+        )
+      }).pipe(
+        Effect.provide(
+          RequestExecutor.layerWithHeadersTimeout(50).pipe(
+            Layer.provide(
+              Layer.succeed(
+                HttpClient.HttpClient,
+                HttpClient.make((sent) =>
+                  Effect.sleep("150 millis").pipe(
+                    Effect.as(HttpClientResponse.fromWeb(sent, new Response("ok", { status: 200 }))),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    )
+    expect(outcome).toBe("answered")
+  })
 })

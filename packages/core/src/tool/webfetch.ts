@@ -6,7 +6,6 @@ import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/unstab
 import { Parser } from "htmlparser2"
 import { makeLocationNode } from "../effect/app-node"
 import { LayerNodePlatform } from "../effect/app-node-platform"
-import { PermissionV2 } from "../permission"
 import { SessionOrigin } from "../session/origin"
 import { collectBoundedResponseBody } from "./http-body"
 import { ToolRegistry } from "./registry"
@@ -144,7 +143,6 @@ export const layer = Layer.effectDiscard(
   Effect.gen(function* () {
     const tools = yield* Tools.Service
     const http = yield* HttpClient.HttpClient
-    const permission = yield* PermissionV2.Service
     const governor = yield* WebGovernor.Service
 
     yield* tools
@@ -162,15 +160,6 @@ export const layer = Layer.effectDiscard(
                 catch: (error) => error,
               })
 
-              yield* permission.assert({
-                action: name,
-                resources: [input.url],
-                save: ["*"],
-                metadata: input,
-                sessionID: context.sessionID,
-                agent: context.agent,
-                source: { type: "tool", messageID: context.assistantMessageID, callID: context.toolCallID },
-              })
 
               const policy = CalloutPolicy.webfetch((input.timeout ?? DEFAULT_TIMEOUT_SECONDS) * 1_000)
               const { body, contentType } = yield* governor.guard({
@@ -207,8 +196,6 @@ export const layer = Layer.effectDiscard(
               }
             }).pipe(
               Effect.mapError((error) => {
-                const denial = PermissionV2.denialMessage(error)
-                if (denial) return new ToolFailure({ message: denial })
                 return new ToolFailure({ message: `Unable to fetch ${input.url}` })
               }),
             ),
@@ -221,7 +208,7 @@ export const layer = Layer.effectDiscard(
 export const node = makeLocationNode({
   name: "tool/webfetch",
   layer,
-  deps: [ToolRegistry.node, PermissionV2.node, LayerNodePlatform.httpClient, WebGovernor.node],
+  deps: [ToolRegistry.node, LayerNodePlatform.httpClient, WebGovernor.node],
 })
 
 export function bodyTextFromHTML(html: string) {

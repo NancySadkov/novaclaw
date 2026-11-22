@@ -74,8 +74,6 @@ describe("getSessionContext", () => {
     const message = withContext(assistant("a1", { input: 352_505, output: 515, reasoning: 80, read: 0, write: 0 }, 0), {
       window: 262_144,
       estimatedTokens: 137_539,
-      droppedMessages: 162,
-      elidedOutputs: 0,
       findings: [],
       promptAnchor: { reportedTokens: 117_451 },
     })
@@ -92,8 +90,6 @@ describe("getSessionContext", () => {
     const message = withContext(assistant("a1", { input: 300_000, output: 40, reasoning: 10, read: 0, write: 0 }, 0), {
       window: 200_000,
       estimatedTokens: 80_000,
-      droppedMessages: 0,
-      elidedOutputs: 0,
       findings: [],
     })
 
@@ -110,8 +106,6 @@ describe("getSessionContext", () => {
     const newest = withContext(assistant("newest", { input: 0, output: 0, reasoning: 0, read: 0, write: 0 }, 0), {
       window: 100_000,
       estimatedTokens: 60_000,
-      droppedMessages: 0,
-      elidedOutputs: 0,
       findings: [],
     })
 
@@ -165,8 +159,6 @@ describe("getSessionContext", () => {
     const pre = withContext(assistant("a1", { input: 215_485, output: 518, reasoning: 0, read: 0, write: 0 }, 0), {
       window: 262_144,
       estimatedTokens: 215_428,
-      droppedMessages: 0,
-      elidedOutputs: 0,
       findings: [],
     })
     const rewrite = compaction("c1", { "compaction.after.tokens": 53_151, "compaction.window": 262_144 })
@@ -185,8 +177,6 @@ describe("getSessionContext", () => {
     const next = withContext(assistant("a2", { input: 74_633, output: 413, reasoning: 0, read: 0, write: 0 }, 0), {
       window: 262_144,
       estimatedTokens: 59_789,
-      droppedMessages: 0,
-      elidedOutputs: 0,
       findings: [],
     })
 
@@ -200,8 +190,6 @@ describe("getSessionContext", () => {
     const pre = withContext(assistant("a1", { input: 300_000, output: 40, reasoning: 10, read: 0, write: 0 }, 0), {
       window: 200_000,
       estimatedTokens: 80_000,
-      droppedMessages: 0,
-      elidedOutputs: 0,
       findings: [],
     })
 

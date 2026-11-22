@@ -26,47 +26,6 @@ const message = (input: Parameters<typeof DbRegistryTool.run>[0]) =>
   DbRegistryTool.run(input).pipe(Effect.map((output) => output.message))
 
 describe("registry tool: the permission kernel is not writable by an agent", () => {
-  it.effect("refuses insert/update/delete on `session_auto_grant`, and writes nothing", () =>
-    Effect.gen(function* () {
-      const before = yield* DbRegistry.rows({ table: "session_auto_grant", limit: 500 })
-      expect(before.rowCount).toBe(0)
-
-      const refusals = {
-        insert: message({
-          op: "insert",
-          table: "session_auto_grant",
-          values: { session_id: "ses_forged", mode: "yolo", justification: "agent-authored", at: 1 },
-        }),
-        update: message({ op: "update", table: "session_auto_grant", rowid: 1, values: { mode: "yolo" } }),
-        delete: message({ op: "delete", table: "session_auto_grant", rowid: 1 }),
-      }
-      for (const [what, attempt] of Object.entries(refusals)) {
-        const error = yield* attempt.pipe(Effect.flip)
-        expect(`${what}:${error._tag}`).toBe(`${what}:DbRegistry.RegistryError`)
-        expect(`${what}:${error.message.includes("permission kernel")}`).toBe(`${what}:true`)
-      }
-
-      expect((yield* DbRegistry.rows({ table: "session_auto_grant", limit: 500 })).rowCount).toBe(0)
-
-      yield* message({ op: "insert", table: "data_migration", values: { name: "kernel-probe", time_completed: 1 } })
-      expect((yield* DbRegistry.rows({ table: "data_migration" })).rowCount).toBe(1)
-    }),
-  )
-
-  it.effect("the kernel set names tables that exist, and does not name the dropped tables", () =>
-    Effect.gen(function* () {
-      const existing = new Set((yield* DbRegistry.tables()).map((table) => table.name))
-      const declared = DbRegistry.permissionKernelTables()
-      for (const table of declared) expect(`${table}:${existing.has(table)}`).toBe(`${table}:true`)
-      expect([...declared].sort()).toEqual(["session_auto_grant"])
-      expect(existing.has("permission_pending")).toBe(false)
-      expect(existing.has("permission")).toBe(false)
-      for (const table of declared) expect(DbRegistry.configBackedTables().has(table)).toBe(false)
-    }),
-  )
-})
-
-describe("registry tool: a read never hands the model a stored credential", () => {
   it.effect("redacts `runtime_setting` — server password and peer tokens — and keeps the rest", () =>
     Effect.gen(function* () {
       const store = yield* SettingsConfigStore.Service

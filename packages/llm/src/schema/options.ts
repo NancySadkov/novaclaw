@@ -173,7 +173,8 @@ export class ModelCompatibility extends Schema.Class<ModelCompatibility>("LLM.Mo
   toolSchema: Schema.optional(ModelToolSchemaCompatibility),
   toolChannel: Schema.optional(ModelToolChannel),
   reasoningContent: Schema.optional(ModelReasoningContent),
-  reasoningEffortFloor: Schema.optional(ReasoningEffort),
+  namedSpeakers: Schema.optional(Schema.Boolean),
+  reasoningEfforts: Schema.optional(Schema.Array(ReasoningEffort)),
   rejectedParameters: Schema.optional(Schema.Array(Schema.String)),
 }) {}
 

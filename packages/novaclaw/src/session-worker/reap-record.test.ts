@@ -43,7 +43,7 @@ test("the description names CPU, wake-ups, faults and I/O over the silence, then
     main: { state: "waiting", wait: "WrQueue", contextSwitches: switches, cpuMs },
   })
   expect(ProcessProbe.describe(reading(0, 100, 50, 3), reading(30_000, 100, 50, 900))).toBe(
-    "over the last 30 s: 0 ms CPU, main thread woke 0 times, 897 hard page faults, 0 reads (0 bytes), 0 writes (0 bytes); main thread waiting (WrQueue)",
+    "over the last 30 s: 0 ms CPU, main thread woke 0 times, 897 hard page faults, 0 reads (0 bytes), 0 writes (0 bytes); main thread waiting (WrQueue); no child processes",
   )
   expect(ProcessProbe.describe(undefined, undefined)).toBe("the worker process could not be read from outside")
 })

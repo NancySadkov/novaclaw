@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import { OpenApi } from "effect/unstable/httpapi"
 import { CommunityPeerPaths } from "../../src/server/routes/instance/httpapi/groups/community"
+import { DeviceLinkPaths } from "../../src/server/routes/instance/httpapi/groups/device-link"
 import { PublicApi } from "../../src/server/routes/instance/httpapi/public"
 
 type Method = "get" | "post" | "put" | "delete" | "patch"
@@ -116,7 +117,7 @@ describe("PublicApi OpenAPI v2 errors", () => {
     })
   })
 
-  const openByDesign = new Set<string>(Object.values(CommunityPeerPaths))
+  const openByDesign = new Set<string>([...Object.values(CommunityPeerPaths), DeviceLinkPaths.connect])
 
   test("preserves /api auth responses", () => {
     const spec = OpenApi.fromApi(PublicApi) as OpenApiSpec

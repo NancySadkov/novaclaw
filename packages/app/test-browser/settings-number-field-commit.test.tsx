@@ -1,3 +1,4 @@
+import { testPlatform } from "./lib/test-platform"
 import { afterEach, describe, expect, test } from "bun:test"
 import { createSignal, type JSX } from "solid-js"
 import { createStore, reconcile } from "solid-js/store"
@@ -73,7 +74,7 @@ function mount(panel: (officer: () => Record<string, unknown>) => JSX.Element, i
   document.body.appendChild(host)
   dispose = render(
     () => (
-      <PlatformProvider value={{ platform: "web" } as never}>
+      <PlatformProvider value={testPlatform()}>
         <SettingsProvider>
           <LanguageContext.Provider value={languageStub as never}>
             <ServerSyncContext.Provider value={sync as never}>{panel(() => ((store.config.agents as Record<string, Record<string, unknown>>)?.nova ?? {}))}</ServerSyncContext.Provider>

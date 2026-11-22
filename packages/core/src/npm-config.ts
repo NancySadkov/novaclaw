@@ -2,6 +2,7 @@ export * as NpmConfig from "./npm-config"
 
 import { fileURLToPath } from "url"
 import { Effect } from "effect"
+import { CommonJs } from "./util/common-js"
 
 const npmPath = fileURLToPath(new URL("..", import.meta.url))
 
@@ -32,9 +33,9 @@ export const load = (dir: string) =>
       preservingNodeEnv(async () => {
         const [{ default: Config }, { definitions, flatten, nerfDarts, shorthands }] = await Promise.all([
           // @ts-expect-error npm does not publish types for this internal config API.
-          import("@npmcli/config"),
+          CommonJs.load(() => import("@npmcli/config")),
           // @ts-expect-error npm does not publish types for this internal config API.
-          import("@npmcli/config/lib/definitions/index.js"),
+          CommonJs.load(() => import("@npmcli/config/lib/definitions/index.js")),
         ])
         const config = new Config({
           npmPath,

@@ -15,7 +15,7 @@ import { InstanceState } from "@/effect/instance-state"
 import { Duration, Effect, Layer, Schema } from "effect"
 import { HttpApiBuilder } from "effect/unstable/httpapi"
 import { HttpBody, HttpClient, HttpClientError, HttpClientRequest } from "effect/unstable/http"
-import { isEgressBlocked, reasoningEffortFloorFrom, type ReasoningEffort } from "@novaclaw/llm"
+import { EffortAcceptance, acceptedReasoningEffortsFrom, isEgressBlocked, type ReasoningEffort } from "@novaclaw/llm"
 import { InstanceHttpApi } from "../api"
 import type { ProbePayload } from "../groups/provider"
 import { ConfigProviderPreset } from "@novaclaw/core/config/provider-preset"
@@ -684,7 +684,7 @@ export const probeCompletionLearningWire = (
     return { probe: first.probe, attempts, latencyMs, wire: input.wire }
   })
 
-export const probeReasoningEffortFloor = (
+export const probeAcceptedReasoningEfforts = (
   client: HttpClient.HttpClient,
   input: {
     baseURL: string
@@ -693,7 +693,7 @@ export const probeReasoningEffortFloor = (
     headers: Record<string, string>
     timeoutMs?: number
   },
-): Effect.Effect<ReasoningEffort | undefined> => {
+): Effect.Effect<readonly ReasoningEffort[] | undefined> => {
   const path =
     input.wire === "anthropic-messages"
       ? "messages"
@@ -732,8 +732,8 @@ export const probeReasoningEffortFloor = (
     .pipe(
       Effect.flatMap((response) =>
         response.status >= 200 && response.status < 300
-          ? Effect.succeed<ReasoningEffort | undefined>(undefined)
-          : response.text.pipe(Effect.map((text) => reasoningEffortFloorFrom(text))),
+          ? Effect.succeed<readonly ReasoningEffort[] | undefined>(undefined)
+          : response.text.pipe(Effect.map((text) => acceptedReasoningEffortsFrom(text, "none"))),
       ),
       Effect.orElseSucceed(() => undefined),
       Effect.timeoutOrElse({
@@ -963,7 +963,7 @@ export const providerHandlers = HttpApiBuilder.group(InstanceHttpApi, "provider"
         if (ctx.payload.baseURL === undefined) {
           const affinity = yield* ProviderSession.storedAffinityHeader(settings, baseURL)
           const modelKey = ModelV2.ID.make(savedModel?.api?.id ?? ctx.payload.modelID)
-          const floor = yield* probeReasoningEffortFloor(http, {
+          const accepted = yield* probeAcceptedReasoningEfforts(http, {
             baseURL,
             modelID: modelKey,
             wire: effectiveWire,
@@ -973,14 +973,17 @@ export const providerHandlers = HttpApiBuilder.group(InstanceHttpApi, "provider"
             },
             timeoutMs: ConfigProviderConnection.completionTimeoutMs(connection),
           })
-          if (floor !== undefined) {
+          if (accepted !== undefined && !accepted.includes("none")) {
             const all: Record<string, unknown> = yield* settings.all().pipe(Effect.orElseSucceed(() => ({})))
-            const current = all["provider_reasoning_effort"]
+            const current = all["provider_reasoning_efforts"]
             const rows = typeof current === "object" && current !== null ? (current as Record<string, unknown>) : {}
             yield* settings
-              .set("provider_reasoning_effort", { ...rows, [`${ctx.params.providerID}/${modelKey}`]: floor })
+              .set("provider_reasoning_efforts", { ...rows, [`${ctx.params.providerID}/${modelKey}`]: [...accepted] })
               .pipe(Effect.ignore)
-            learnedEffort = floor
+            learnedEffort = EffortAcceptance.fit(
+              { provider: ctx.params.providerID, id: modelKey, compatibility: { reasoningEfforts: accepted } },
+              "none",
+            )
           }
         }
       }

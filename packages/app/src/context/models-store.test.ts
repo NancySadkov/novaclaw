@@ -1,34 +1,8 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test"
+import { beforeAll, describe, expect, test } from "bun:test"
 import { ServerScope } from "@/utils/server-scope"
 
+const backing = new Map<string, string>()
 
-class MemoryStorage implements Storage {
-  private values = new Map<string, string>()
-
-  clear() {
-    this.values.clear()
-  }
-  get length() {
-    return this.values.size
-  }
-  key(index: number) {
-    return Array.from(this.values.keys())[index] ?? null
-  }
-  getItem(key: string) {
-    return this.values.get(key) ?? null
-  }
-  setItem(key: string, value: string) {
-    this.values.set(key, value)
-  }
-  removeItem(key: string) {
-    this.values.delete(key)
-  }
-}
-
-const backing = new MemoryStorage()
-const original = Object.getOwnPropertyDescriptor(globalThis, "localStorage")
-
-let PersistTesting: typeof import("@/utils/persist").PersistTesting
 let modelStoreTarget: typeof import("./models-store").modelStoreTarget
 
 const REMOVED = "openai-compatible:qwen3-flash"
@@ -36,26 +10,19 @@ const OTHER = "anthropic:claude-opus-5"
 const instance = (name: string) => `https://${name}.example` as ServerScope
 
 beforeAll(async () => {
-  Object.defineProperty(globalThis, "localStorage", { value: backing, configurable: true, writable: true })
-  PersistTesting = (await import("@/utils/persist")).PersistTesting
   modelStoreTarget = (await import("./models-store")).modelStoreTarget
-})
-
-afterAll(() => {
-  if (original) Object.defineProperty(globalThis, "localStorage", original)
-  else Reflect.deleteProperty(globalThis, "localStorage")
 })
 
 function storeFor(scope: ServerScope) {
   const target = modelStoreTarget(scope)
   if (!target.storage) throw new Error("model store must name a storage")
-  const storage = PersistTesting.localStorageWithPrefix(target.storage)
+  const slot = `${target.storage}|${target.key}`
   const covers = (): string[] => {
-    const raw = storage.getItem(target.key)
-    if (raw === null) return []
+    const raw = backing.get(slot)
+    if (raw === undefined) return []
     return ((JSON.parse(raw) as { removed?: string[] }).removed ?? []).slice()
   }
-  const write = (removed: string[]) => storage.setItem(target.key, JSON.stringify({ removed }))
+  const write = (removed: string[]) => backing.set(slot, JSON.stringify({ removed }))
   return {
     covers,
     remove: (key: string) => write([...covers(), key]),

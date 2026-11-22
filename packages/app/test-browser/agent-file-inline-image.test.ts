@@ -4,7 +4,7 @@ import { parseWithFileRenderer } from "@novaclaw/ui/context/marked"
 import { getCachedMarkdown, preloadMarkdown, sanitizeMarkdown } from "@novaclaw/session-ui/markdown-cache"
 import { project } from "@novaclaw/session-ui/markdown-stream"
 import { INLINE_MEDIA_LIMIT_CHARS } from "@novaclaw/session-ui/pierre/media"
-import { agentFileResolver, forgetAgentFileImages } from "@/apps/agent-file-link"
+import { agentFileResolver, forgetAgentFileImages, setAgentFileDirectory } from "@/apps/agent-file-link"
 import { setInstanceBase, setInstanceFileReader, setInstanceMediaNote } from "@/apps/instance-origin"
 
 
@@ -51,6 +51,7 @@ beforeEach(() => {
 
 afterEach(() => {
   forgetAgentFileImages()
+  setAgentFileDirectory(undefined)
   setInstanceBase("")
   setInstanceFileReader(undefined)
   setInstanceMediaNote("")
@@ -66,6 +67,15 @@ describe("a colleague's image reaches the chat without a credential in any URL",
       expect(value).not.toContain("spark-0693.local")
     }
     expect(reads).toEqual(["/tmp/chart.png"])
+  })
+
+  test("a RELATIVE path like media/x.png is read inside the session folder, not the app origin", async () => {
+    setAgentFileDirectory("/home/nancy/elara")
+    const host = await render("![me, 2026-11-18](media/image-516.png)")
+
+    expect(one<HTMLImageElement>(host, "img").getAttribute("src")).toBe(`data:image/png;base64,${PNG}`)
+    expect(reads).toEqual(["/home/nancy/elara/media/image-516.png"])
+    expect(host.textContent ?? "").not.toContain("me, 2026-11-18")
   })
 
   test("an svg is inlined the same way, so the common case a colleague draws works", async () => {
@@ -217,7 +227,79 @@ describe("an image too large to inline degrades honestly", () => {
     serve("A".repeat(INLINE_MEDIA_LIMIT_CHARS - 100))
     const host = await render("![chart](/tmp/big.png)")
 
-    expect(host.querySelector("a")).toBeNull()
     expect(one<HTMLImageElement>(host, "img").getAttribute("src")).toStartWith("data:image/png;base64,AAAA")
+  })
+})
+
+describe("a previewed picture can always be saved in full", () => {
+  test("🔴 an inlined picture carries a save link naming the real file", async () => {
+    const host = await sanitized("![chart](/tmp/chart.png)")
+    const link = one<HTMLAnchorElement>(host, "a.agent-file-save")
+
+    expect(host.querySelector("img")).not.toBeNull()
+    expect(link.getAttribute("data-agent-file-path")).toBe("/tmp/chart.png")
+    expect(link.getAttribute("download")).toBe("chart.png")
+    expect(link.getAttribute("href")).toBe("#")
+    expect(link.textContent).toBe("chart.png")
+  })
+})
+
+describe("a picture too large to inline is shown as a reduced preview", () => {
+  const REDUCED = "data:image/webp;base64,UklGRg=="
+  const globals = globalThis as unknown as { createImageBitmap?: unknown }
+  const original = globals.createImageBitmap
+  const originalContext = HTMLCanvasElement.prototype.getContext
+  const originalDataUrl = HTMLCanvasElement.prototype.toDataURL
+  let drawn: number[][] = []
+  let encoded: string[] = []
+
+  beforeEach(() => {
+    drawn = []
+    encoded = []
+    globals.createImageBitmap = async () => ({ width: 2048, height: 1024, close: () => undefined })
+    HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement) {
+      return { drawImage: () => void drawn.push([this.width, this.height]) }
+    } as unknown as typeof originalContext
+    HTMLCanvasElement.prototype.toDataURL = function (type?: string) {
+      encoded.push(String(type))
+      return REDUCED
+    }
+  })
+
+  afterEach(() => {
+    globals.createImageBitmap = original
+    HTMLCanvasElement.prototype.getContext = originalContext
+    HTMLCanvasElement.prototype.toDataURL = originalDataUrl
+  })
+
+  test("🔴 the oversized picture renders as a data: preview with a save link to the full file", async () => {
+    serve("A".repeat(INLINE_MEDIA_LIMIT_CHARS + 4))
+    const host = await sanitized("![chart](/tmp/huge.png)")
+
+    expect(one<HTMLImageElement>(host, "img").getAttribute("src")).toBe(REDUCED)
+    expect(host.textContent).not.toContain(NOTE)
+    expect(one<HTMLAnchorElement>(host, "a.agent-file-save").getAttribute("data-agent-file-path")).toBe("/tmp/huge.png")
+    expect(drawn).toEqual([[1280, 640]])
+    expect(encoded).toEqual(["image/webp"])
+    for (const value of attributeValues(host)) expect(value).not.toContain("/api/fs/read")
+  })
+
+  test("a preview that is still too large shrinks again, then degrades to the labelled link", async () => {
+    HTMLCanvasElement.prototype.toDataURL = () => "data:image/webp;base64," + "A".repeat(INLINE_MEDIA_LIMIT_CHARS)
+    serve("A".repeat(INLINE_MEDIA_LIMIT_CHARS + 4))
+    const host = await render("![chart](/tmp/huge.png)")
+
+    expect(drawn).toEqual([[1280, 640], [960, 480], [640, 320]])
+    expect(host.querySelector("img")).toBeNull()
+    expect(one<HTMLAnchorElement>(host, "a").getAttribute("data-agent-file-inline")).toBe("oversize")
+    expect(host.textContent).toContain(NOTE)
+  })
+
+  test("bytes that are not a picture degrade instead of failing the whole message", async () => {
+    globals.createImageBitmap = async () => Promise.reject(new Error("not an image"))
+    serve("A".repeat(INLINE_MEDIA_LIMIT_CHARS + 1))
+    const host = await render("![chart](/tmp/huge.png)")
+
+    expect(one<HTMLAnchorElement>(host, "a").getAttribute("data-agent-file-inline")).toBe("oversize")
   })
 })

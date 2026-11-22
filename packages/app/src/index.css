@@ -15,6 +15,7 @@
    within `components` an app rule still beats a ui-package one. */
 @import "./components/brand.css" layer(components);
 @import "./components/startup-splash.css" layer(components);
+@import "./device-link/device-link.css" layer(components);
 @import "./pages/projects.css" layer(components);
 @import "./components/dialog-select-directory-v2.css" layer(components);
 @import "./components/titlebar.css" layer(components);
@@ -1252,10 +1253,12 @@ body[data-new-layout] [data-slot="dialog-container"] {
 .agent-settings-panels[data-active-tab="capabilities"] [data-settings-tab="capabilities"],
 .agent-settings-panels[data-active-tab="profile"] [data-settings-tab="profile"],
 .agent-settings-panels[data-active-tab="mind"] [data-settings-tab="mind"],
+.agent-settings-panels[data-active-tab="delivery"] [data-settings-tab="delivery"],
 .agent-settings-panels[data-active-tab="context"] [data-settings-tab="context"],
 .agent-settings-panels[data-active-tab="quality"] [data-settings-tab="quality"],
 .agent-settings-panels[data-active-tab="nudges"] [data-settings-tab="nudges"],
-.agent-settings-panels[data-active-tab="schedule"] [data-settings-tab="schedule"] {
+.agent-settings-panels[data-active-tab="schedule"] [data-settings-tab="schedule"],
+.agent-settings-panels[data-active-tab="stats"] [data-settings-tab="stats"] {
   display: block;
 }
 .team-chat-panels {

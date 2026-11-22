@@ -89,7 +89,6 @@ const LANGUAGE = {
 const LOCAL = {
   model: { current: () => undefined },
   agent: { current: () => ({ name: "build" }) },
-  permissionMode: { current: () => "ask", set: () => {} },
   strict: { current: () => undefined, set: () => {} },
   features: { current: () => undefined, set: () => {} },
   mode: { current: () => undefined, set: () => {} },

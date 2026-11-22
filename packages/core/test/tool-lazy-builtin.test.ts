@@ -72,17 +72,13 @@ test("permission withdrawal does not load; an undisclosed tool still does; concu
           }),
           scope,
         )
-        const denied = yield* registry.materialize(
-          [{ action: "sleepy", resource: "*", effect: "deny" }],
-          undefined,
-          new Set(["sleepy"]),
-        )
+        const denied = yield* registry.materialize((name) => name !== "sleepy", new Set(["sleepy"]))
         expect((yield* denied.settle(call("denied"))).result.type).toBe("error")
         expect(imports).toBe(0)
         const undisclosed = yield* registry.materialize()
         expect(undisclosed.deferred.map((s) => s.definition.name)).toEqual(["sleepy"])
         expect(JSON.stringify((yield* undisclosed.settle(call("hidden"))).result)).toContain("original owner")
-        const ready = yield* registry.materialize([], undefined, new Set(["sleepy"]))
+        const ready = yield* registry.materialize(undefined, new Set(["sleepy"]))
         const results = yield* Effect.all(
           Array.from({ length: 12 }, (_, i) => ready.settle(call(String(i)))),
           { concurrency: "unbounded" },
@@ -126,7 +122,7 @@ test("load failure is a tool result and a later call can retry without rebuildin
           yield* Scope.Scope,
         )
         const registry = yield* ToolRegistry.Service
-        const ready = yield* registry.materialize([], undefined, new Set(["sleepy"]))
+        const ready = yield* registry.materialize(undefined, new Set(["sleepy"]))
         const failed = yield* Effect.all(
           Array.from({ length: 8 }, (_, i) => ready.settle(call(`first-${i}`))),
           { concurrency: "unbounded" },
@@ -225,7 +221,7 @@ test("stale schema or side-effect metadata cannot execute an implementation", as
           yield* Scope.Scope,
         )
         const registry = yield* ToolRegistry.Service
-        const ready = yield* registry.materialize([], undefined, new Set(["sleepy"]))
+        const ready = yield* registry.materialize(undefined, new Set(["sleepy"]))
         expect((yield* ready.settle(call("stale"))).result.type).toBe("error")
         expect(executed).toBe(false)
       }).pipe(Effect.provide(registryLayer)),

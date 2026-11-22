@@ -2914,6 +2914,9 @@
                     "seedsFound": {
                       "type": "number"
                     },
+                    "announcements": {
+                      "type": "number"
+                    },
                     "refused": {
                       "type": "array",
                       "items": {
@@ -3471,9 +3474,18 @@
                     },
                     "announceReason": {
                       "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "networkID": {
+                      "type": "string"
+                    },
+                    "welcomed": {
+                      "type": "boolean"
                     }
                   },
-                  "required": ["participating", "consented", "enabled", "refusals", "answers"],
+                  "required": ["participating", "consented", "enabled", "refusals", "answers", "networkID", "welcomed"],
                   "additionalProperties": false,
                   "description": "Whether this instance is on the network, and every reason it is not"
                 }
@@ -3820,7 +3832,7 @@
         "security": [],
         "responses": {
           "200": {
-            "description": "Whether a peer took it — your own copy is kept either way",
+            "description": "Whether their instance confirmed it with a signed receipt, and if not, why — your own copy is kept either way",
             "content": {
               "application/json": {
                 "schema": {
@@ -3831,11 +3843,17 @@
                     },
                     "reason": {
                       "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "agent": {
+                      "type": "string"
                     }
                   },
                   "required": ["sent"],
                   "additionalProperties": false,
-                  "description": "Whether a peer took it — your own copy is kept either way"
+                  "description": "Whether their instance confirmed it with a signed receipt, and if not, why — your own copy is kept either way"
                 }
               }
             }
@@ -3915,6 +3933,9 @@
                       "direction": {
                         "type": "string"
                       },
+                      "kind": {
+                        "type": "string"
+                      },
                       "body": {
                         "type": "string"
                       },
@@ -3925,7 +3946,7 @@
                         "type": "number"
                       }
                     },
-                    "required": ["id", "peer", "direction", "body", "at", "receivedAt"],
+                    "required": ["id", "peer", "direction", "kind", "body", "at", "receivedAt"],
                     "additionalProperties": false
                   },
                   "description": "The conversation with one person, most recent first"
@@ -4234,6 +4255,239 @@
         ]
       }
     },
+    "/api/community/instances": {
+      "get": {
+        "tags": ["community"],
+        "operationId": "community.instance.list",
+        "parameters": [],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Every instance this one knows, with what it proved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "networkID": {
+                        "type": "string"
+                      },
+                      "petname": {
+                        "type": "string"
+                      },
+                      "name": {
+                        "type": "string"
+                      },
+                      "source": {
+                        "type": "string"
+                      },
+                      "introducedBy": {
+                        "type": "string"
+                      },
+                      "routes": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "lastSeenAt": {
+                        "type": "number"
+                      },
+                      "verifiedAt": {
+                        "type": "number"
+                      },
+                      "contact": {
+                        "type": "boolean"
+                      },
+                      "blocked": {
+                        "type": "boolean"
+                      },
+                      "trust": {
+                        "type": "number"
+                      }
+                    },
+                    "required": ["networkID", "routes", "contact", "blocked"],
+                    "additionalProperties": false
+                  },
+                  "description": "Every instance this one knows, with what it proved"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "InvalidRequestError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          }
+        },
+        "description": "Contacts and peers merged into one list. verifiedAt is set ONLY when the instance answered a fresh random challenge signed with its key — being heard of through peer exchange or answering an unsigned request does not count. name is what the instance calls itself, signed by it; petname is what you call it.",
+        "summary": "Instances this one knows",
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createNovaclawClient } from \"@novaclaw/sdk\n\nconst client = createNovaclawClient()\nawait client.community.instance.list({\n  ...\n})"
+          }
+        ]
+      }
+    },
+    "/api/community/instances/{networkID}/verify": {
+      "post": {
+        "tags": ["community"],
+        "operationId": "community.instance.verify",
+        "parameters": [
+          {
+            "name": "networkID",
+            "in": "path",
+            "schema": {
+              "type": "string"
+            },
+            "required": true
+          }
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Whether the instance proved its key just now, and at which address",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "verified": {
+                      "type": "boolean"
+                    },
+                    "route": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "reason": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["verified"],
+                  "additionalProperties": false,
+                  "description": "Whether the instance proved its key just now, and at which address"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "InvalidRequestError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          }
+        },
+        "description": "Sends a fresh random challenge to each known address and accepts only an answer signed by that instance's key. A failure says why: nothing answered, its Swarm is off, it is busy, or something answered that could not prove the key.",
+        "summary": "Check an instance's identity now",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {}
+              }
+            }
+          },
+          "required": true
+        },
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createNovaclawClient } from \"@novaclaw/sdk\n\nconst client = createNovaclawClient()\nawait client.community.instance.verify({\n  ...\n})"
+          }
+        ]
+      }
+    },
+    "/api/community/announcement": {
+      "get": {
+        "tags": ["community"],
+        "operationId": "community.announcement.list",
+        "parameters": [],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Official NovaClaw announcements this instance holds, newest first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "key": {
+                        "type": "string"
+                      },
+                      "at": {
+                        "type": "number"
+                      },
+                      "title": {
+                        "type": "string"
+                      },
+                      "body": {
+                        "type": "string"
+                      },
+                      "signature": {
+                        "type": "string"
+                      },
+                      "receivedAt": {
+                        "type": "number"
+                      }
+                    },
+                    "required": ["id", "key", "at", "title", "body", "signature", "receivedAt"],
+                    "additionalProperties": false
+                  },
+                  "description": "Official NovaClaw announcements this instance holds, newest first"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "InvalidRequestError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          }
+        },
+        "description": "Only posts signed by a NovaClaw project key that ships inside this build are ever stored, so everything listed here verified. They arrive from peers, not from a server, so they keep coming when the website is down.",
+        "summary": "Official NovaClaw announcements",
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createNovaclawClient } from \"@novaclaw/sdk\n\nconst client = createNovaclawClient()\nawait client.community.announcement.list({\n  ...\n})"
+          }
+        ]
+      }
+    },
     "/api/community/channel/{name}/sync": {
       "post": {
         "tags": ["community"],
@@ -4314,15 +4568,20 @@
         "security": [],
         "responses": {
           "200": {
-            "description": "Always true — the verdict is deliberately not disclosed",
+            "description": "A signed receipt, or the reason the message could not be accepted",
             "content": {
               "application/json": {
                 "schema": {
                   "type": "object",
                   "properties": {
                     "received": {
-                      "type": "boolean",
-                      "enum": [true]
+                      "type": "boolean"
+                    },
+                    "refused": {
+                      "type": "string"
+                    },
+                    "agent": {
+                      "type": "string"
                     },
                     "by": {
                       "type": "string"
@@ -4336,7 +4595,7 @@
                   },
                   "required": ["received"],
                   "additionalProperties": false,
-                  "description": "Always true — the verdict is deliberately not disclosed"
+                  "description": "A signed receipt, or the reason the message could not be accepted"
                 }
               }
             }
@@ -4352,7 +4611,7 @@
             }
           }
         },
-        "description": "A message sealed to this instance's published key. Whoever carries it — including a relaying instance — holds ciphertext only; the seal is to the recipient's key, not to the hop. Answered uniformly, so a sender learns nothing about whether it was kept, and nothing about who this instance blocks.",
+        "description": "A message sealed to this instance's published key. Whoever carries it — including a relaying instance — holds ciphertext only; the seal is to the recipient's key, not to the hop. A fault the SENDER can fix (bad signature, unreadable seal, wrong recipient, too large) is refused by name so it is never reported as delivered. Being blocked is not disclosed: a blocked sender gets the same receipt as anyone else. For an agent message, agent says whether it reached this instance's Nova.",
         "summary": "Accept a direct message",
         "requestBody": {
           "content": {
@@ -4365,6 +4624,10 @@
                   },
                   "from": {
                     "type": "string"
+                  },
+                  "kind": {
+                    "type": "string",
+                    "enum": ["operator", "agent"]
                   },
                   "at": {
                     "type": "number"
@@ -4392,7 +4655,7 @@
                     "type": "number"
                   }
                 },
-                "required": ["to", "from", "at", "sealed", "signature", "nonce"],
+                "required": ["to", "from", "kind", "at", "sealed", "signature", "nonce"],
                 "additionalProperties": false
               }
             }
@@ -4756,6 +5019,9 @@
                     "networkID": {
                       "type": "string"
                     },
+                    "name": {
+                      "type": "string"
+                    },
                     "sealingKey": {
                       "type": "string"
                     },
@@ -5079,6 +5345,150 @@
         ]
       }
     },
+    "/api/community/announcements": {
+      "get": {
+        "tags": ["community-peer"],
+        "operationId": "community.peer.announcements",
+        "parameters": [],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Official announcements this instance holds, newest first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "announcements": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "key": {
+                            "type": "string"
+                          },
+                          "at": {
+                            "type": "number"
+                          },
+                          "title": {
+                            "type": "string"
+                          },
+                          "body": {
+                            "type": "string"
+                          },
+                          "signature": {
+                            "type": "string"
+                          }
+                        },
+                        "required": ["key", "at", "title", "body", "signature"],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": ["announcements"],
+                  "additionalProperties": false,
+                  "description": "Official announcements this instance holds, newest first"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "InvalidRequestError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestError"
+                }
+              }
+            }
+          }
+        },
+        "description": "Every one is signed by a NovaClaw project key, so the asker verifies each itself and trusts this instance for nothing but carrying them.",
+        "summary": "Official announcements this instance carries",
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createNovaclawClient } from \"@novaclaw/sdk\n\nconst client = createNovaclawClient()\nawait client.community.peer.announcements({\n  ...\n})"
+          }
+        ]
+      },
+      "post": {
+        "tags": ["community-peer"],
+        "operationId": "community.peer.announcements.inbound",
+        "parameters": [],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Whether the post verified and was new",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "received": {
+                      "type": "boolean"
+                    },
+                    "refused": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["received"],
+                  "additionalProperties": false,
+                  "description": "Whether the post verified and was new"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "InvalidRequestError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestError"
+                }
+              }
+            }
+          }
+        },
+        "description": "Verified against the project keys this build ships before anything is stored. A forgery is refused by name. A new post is passed on to this instance's peers, which is how announcements spread without a server.",
+        "summary": "Hand this instance an official announcement",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "key": {
+                    "type": "string"
+                  },
+                  "at": {
+                    "type": "number"
+                  },
+                  "title": {
+                    "type": "string"
+                  },
+                  "body": {
+                    "type": "string"
+                  },
+                  "signature": {
+                    "type": "string"
+                  }
+                },
+                "required": ["key", "at", "title", "body", "signature"],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": true
+        },
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createNovaclawClient } from \"@novaclaw/sdk\n\nconst client = createNovaclawClient()\nawait client.community.peer.announcements.inbound({\n  ...\n})"
+          }
+        ]
+      }
+    },
     "/api/community/sync/summary": {
       "post": {
         "tags": ["community-peer"],
@@ -5307,6 +5717,560 @@
           {
             "lang": "js",
             "source": "import { createNovaclawClient } from \"@novaclaw/sdk\n\nconst client = createNovaclawClient()\nawait client.community.peer.sync.messages({\n  ...\n})"
+          }
+        ]
+      }
+    },
+    "/api/client-state/{scope}": {
+      "get": {
+        "tags": ["clientState"],
+        "operationId": "clientState.read",
+        "parameters": [
+          {
+            "name": "scope",
+            "in": "path",
+            "schema": {
+              "type": "string"
+            },
+            "required": true
+          }
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Every key the client stored under this scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "description": "Every key the client stored under this scope"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "InvalidRequestError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          }
+        },
+        "description": "The NovaClaw client keeps nothing between sessions on its own machine: its settings, layout, tabs, known instances and home-screen shortcuts live here, on the home server it connects to first. One request returns a whole scope.",
+        "summary": "Read the client's state",
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createNovaclawClient } from \"@novaclaw/sdk\n\nconst client = createNovaclawClient()\nawait client.clientState.read({\n  ...\n})"
+          }
+        ]
+      }
+    },
+    "/api/client-state/{scope}/{key}": {
+      "put": {
+        "tags": ["clientState"],
+        "operationId": "clientState.write",
+        "parameters": [
+          {
+            "name": "scope",
+            "in": "path",
+            "schema": {
+              "type": "string"
+            },
+            "required": true
+          },
+          {
+            "name": "key",
+            "in": "path",
+            "schema": {
+              "type": "string"
+            },
+            "required": true
+          }
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Stored",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "boolean",
+                  "description": "Stored"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "InvalidRequestError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          }
+        },
+        "description": "Replaces the value under scope and key. Values are opaque text, at most 4 MB each.",
+        "summary": "Store one client value",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "value": {
+                    "type": "string"
+                  }
+                },
+                "required": ["value"],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": true
+        },
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createNovaclawClient } from \"@novaclaw/sdk\n\nconst client = createNovaclawClient()\nawait client.clientState.write({\n  ...\n})"
+          }
+        ]
+      },
+      "delete": {
+        "tags": ["clientState"],
+        "operationId": "clientState.remove",
+        "parameters": [
+          {
+            "name": "scope",
+            "in": "path",
+            "schema": {
+              "type": "string"
+            },
+            "required": true
+          },
+          {
+            "name": "key",
+            "in": "path",
+            "schema": {
+              "type": "string"
+            },
+            "required": true
+          }
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Removed, or was never there",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "boolean",
+                  "description": "Removed, or was never there"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "InvalidRequestError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          }
+        },
+        "description": "Removes the value under scope and key.",
+        "summary": "Forget one client value",
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createNovaclawClient } from \"@novaclaw/sdk\n\nconst client = createNovaclawClient()\nawait client.clientState.remove({\n  ...\n})"
+          }
+        ]
+      }
+    },
+    "/api/device": {
+      "get": {
+        "tags": ["deviceLink"],
+        "operationId": "device.list",
+        "parameters": [],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Every device that has connected to this server, newest first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "label": {
+                        "type": "string"
+                      },
+                      "platform": {
+                        "type": "string"
+                      },
+                      "connected": {
+                        "type": "boolean"
+                      },
+                      "offered": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "enum": ["shell", "files", "upload", "download"]
+                        }
+                      },
+                      "disabled": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "enum": ["shell", "files", "upload", "download"]
+                        }
+                      },
+                      "disclosed": {
+                        "type": "boolean"
+                      },
+                      "seenAt": {
+                        "anyOf": [
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "string",
+                            "enum": ["NaN"]
+                          },
+                          {
+                            "type": "string",
+                            "enum": ["Infinity"]
+                          },
+                          {
+                            "type": "string",
+                            "enum": ["-Infinity"]
+                          },
+                          {
+                            "type": "string",
+                            "enum": ["Infinity", "-Infinity", "NaN"]
+                          }
+                        ]
+                      }
+                    },
+                    "required": ["id", "label", "platform", "connected", "offered", "disabled", "disclosed", "seenAt"],
+                    "additionalProperties": false
+                  },
+                  "description": "Every device that has connected to this server, newest first"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "InvalidRequestError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          }
+        },
+        "description": "A NovaClaw client connected from another box lends that box to this server's agents: a desktop its shell and files, a browser file upload and download. This lists them with what each owner allows.",
+        "summary": "Devices lent to this server",
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createNovaclawClient } from \"@novaclaw/sdk\n\nconst client = createNovaclawClient()\nawait client.device.list({\n  ...\n})"
+          }
+        ]
+      }
+    },
+    "/api/device/{deviceID}": {
+      "patch": {
+        "tags": ["deviceLink"],
+        "operationId": "device.consent",
+        "parameters": [
+          {
+            "name": "deviceID",
+            "in": "path",
+            "schema": {
+              "type": "string"
+            },
+            "required": true
+          }
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "The device after the change",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "label": {
+                      "type": "string"
+                    },
+                    "platform": {
+                      "type": "string"
+                    },
+                    "connected": {
+                      "type": "boolean"
+                    },
+                    "offered": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "enum": ["shell", "files", "upload", "download"]
+                      }
+                    },
+                    "disabled": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "enum": ["shell", "files", "upload", "download"]
+                      }
+                    },
+                    "disclosed": {
+                      "type": "boolean"
+                    },
+                    "seenAt": {
+                      "anyOf": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "string",
+                          "enum": ["NaN"]
+                        },
+                        {
+                          "type": "string",
+                          "enum": ["Infinity"]
+                        },
+                        {
+                          "type": "string",
+                          "enum": ["-Infinity"]
+                        },
+                        {
+                          "type": "string",
+                          "enum": ["Infinity", "-Infinity", "NaN"]
+                        }
+                      ]
+                    }
+                  },
+                  "required": ["id", "label", "platform", "connected", "offered", "disabled", "disclosed", "seenAt"],
+                  "additionalProperties": false,
+                  "description": "The device after the change"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "InvalidRequestError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          }
+        },
+        "description": "Turns capabilities off or back on for one device, or records that its owner has read the first-connection notice. A connected device is told at once.",
+        "summary": "Switch what a device allows",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "disabled": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": ["shell", "files", "upload", "download"]
+                    }
+                  },
+                  "disclosed": {
+                    "type": "boolean"
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": true
+        },
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createNovaclawClient } from \"@novaclaw/sdk\n\nconst client = createNovaclawClient()\nawait client.device.consent({\n  ...\n})"
+          }
+        ]
+      },
+      "delete": {
+        "tags": ["deviceLink"],
+        "operationId": "device.forget",
+        "parameters": [
+          {
+            "name": "deviceID",
+            "in": "path",
+            "schema": {
+              "type": "string"
+            },
+            "required": true
+          }
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Forgotten",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "boolean",
+                  "description": "Forgotten"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "InvalidRequestError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          }
+        },
+        "description": "Removes a device's switches. If it connects again it starts over, with the notice.",
+        "summary": "Forget a device",
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createNovaclawClient } from \"@novaclaw/sdk\n\nconst client = createNovaclawClient()\nawait client.device.forget({\n  ...\n})"
+          }
+        ]
+      }
+    },
+    "/api/device/connect-token": {
+      "post": {
+        "tags": ["deviceLink"],
+        "operationId": "device.connectToken",
+        "parameters": [],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Ticket.AccessToken",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TicketAccessToken"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "InvalidRequestError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          }
+        },
+        "description": "A short-lived single-use ticket for opening the device WebSocket, so no password travels in a URL.",
+        "summary": "Ticket for the device socket",
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createNovaclawClient } from \"@novaclaw/sdk\n\nconst client = createNovaclawClient()\nawait client.device.connectToken({\n  ...\n})"
+          }
+        ]
+      }
+    },
+    "/api/device/connect": {
+      "get": {
+        "tags": ["deviceSocket"],
+        "operationId": "device.connect",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "ticket",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "InvalidRequestError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestError"
+                }
+              }
+            }
+          }
+        },
+        "description": "WebSocket a client opens to offer its own box to this server's agents. Authenticated by a ticket from device.connectToken.",
+        "summary": "Lend this device",
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createNovaclawClient } from \"@novaclaw/sdk\n\nconst client = createNovaclawClient()\nawait client.device.connect({\n  ...\n})"
           }
         ]
       }
@@ -10232,7 +11196,7 @@
             }
           }
         },
-        "description": "Delete a config-defined agent from the instance agent store, and clear `default_agent` when it pointed at that agent. Takes effect fully on the next serve boot. Nova and the instance owner cannot be removed and return 400.",
+        "description": "Delete a config-defined agent from the instance agent store, and clear `default_agent` when it pointed at that agent. Takes effect fully on the next serve boot. Nova and the instance operator cannot be removed and return 400.",
         "summary": "Remove agent",
         "x-codeSamples": [
           {
@@ -10542,10 +11506,6 @@
                   "priority": {
                     "type": "number"
                   },
-                  "permissionMode": {
-                    "type": "string",
-                    "enum": ["plan", "ask", "surgical", "bypass", "yolo"]
-                  },
                   "responder": {
                     "type": "string",
                     "enum": ["nova", "operator"]
@@ -10569,9 +11529,6 @@
                     "type": "boolean"
                   },
                   "surgicalEdits": {
-                    "type": "boolean"
-                  },
-                  "askBeforeChanges": {
                     "type": "boolean"
                   },
                   "safeMode": {
@@ -11672,7 +12629,7 @@
             }
           }
         },
-        "description": "Resolve a session's effective configuration by walking its parent chain root-ward (undefined = inherit), and report which ancestor supplied each field. Covers the SessionConfig fields only: the saved permission ruleset does not resolve through this walk, the reported permissionMode is the config-walk result before auto-mode grants and the unattended stance narrow it further.",
+        "description": "Resolve a session's effective configuration by walking its parent chain root-ward (undefined = inherit), and report which ancestor supplied each field.",
         "summary": "Resolve session config",
         "x-codeSamples": [
           {
@@ -12446,85 +13403,6 @@
         ]
       }
     },
-    "/api/session/{sessionID}/mode": {
-      "post": {
-        "tags": ["session control"],
-        "operationId": "v2.session.switchMode",
-        "parameters": [
-          {
-            "name": "sessionID",
-            "in": "path",
-            "schema": {
-              "type": "string",
-              "pattern": "^ses"
-            },
-            "required": true
-          }
-        ],
-        "security": [],
-        "responses": {
-          "204": {
-            "description": "<No Content>"
-          },
-          "400": {
-            "description": "InvalidRequestError",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/InvalidRequestError"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "UnauthorizedError",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/UnauthorizedError"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "SessionNotFoundError",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SessionNotFoundError"
-                }
-              }
-            }
-          }
-        },
-        "description": "Change the permission mode mid-session; the MODE_RULES overlay applies from the next turn.",
-        "summary": "Switch session permission mode (1K)",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "permissionMode": {
-                    "type": "string",
-                    "enum": ["plan", "ask", "surgical", "bypass", "yolo"]
-                  }
-                },
-                "required": ["permissionMode"],
-                "additionalProperties": false
-              }
-            }
-          },
-          "required": true
-        },
-        "x-codeSamples": [
-          {
-            "lang": "js",
-            "source": "import { createNovaclawClient } from \"@novaclaw/sdk\n\nconst client = createNovaclawClient()\nawait client.v2.session.switchMode({\n  ...\n})"
-          }
-        ]
-      }
-    },
     "/api/session/{sessionID}/strict": {
       "post": {
         "tags": ["session control"],
@@ -12676,7 +13554,6 @@
                       "affective",
                       "thinkingBudget",
                       "surgicalEdits",
-                      "askBeforeChanges",
                       "safeMode",
                       "contextBudget",
                       "shortChat"
@@ -12759,7 +13636,7 @@
             }
           }
         },
-        "description": "Switch this chat between interactive and goal-oriented. Attendance derives from the chain root's type. Out-of-folder writes are refused when no person can answer a permission request. Applies immediately.",
+        "description": "Switch this chat between interactive and goal-oriented. Attendance derives from the chain root's type. Applies immediately.",
         "summary": "Set the session's kernel thread type (Mode)",
         "requestBody": {
           "content": {
@@ -13857,6 +14734,358 @@
           {
             "lang": "js",
             "source": "import { createNovaclawClient } from \"@novaclaw/sdk\n\nconst client = createNovaclawClient()\nawait client.v2.session.events({\n  ...\n})"
+          }
+        ]
+      }
+    },
+    "/api/session/{sessionID}/sense": {
+      "post": {
+        "tags": ["session observation"],
+        "operationId": "v2.session.sense",
+        "parameters": [
+          {
+            "name": "sessionID",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^ses"
+            },
+            "required": true
+          }
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "felt": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": ["felt"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "InvalidRequestError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "SessionNotFoundError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionNotFoundError"
+                }
+              }
+            }
+          }
+        },
+        "description": "A world adapter (a game, a robot, a sensor) tells the colleague of this session what just happened around it, in one plain sentence such as \"A suspect points a pistol at you.\". The colleague senses it at once, mid-thought or as a feel result, the same way it feels a touch, and an idle colleague wakes to it. It answers with ~act~ using the verbs set in its World actions. Answers felt false when the colleague has Visceral mode off, or neither touch nor world actions on, or the text is empty.",
+        "summary": "Report what happens around a colleague",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "text": {
+                    "type": "string"
+                  },
+                  "source": {
+                    "type": "string"
+                  }
+                },
+                "required": ["text"],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": true
+        },
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createNovaclawClient } from \"@novaclaw/sdk\n\nconst client = createNovaclawClient()\nawait client.v2.session.sense({\n  ...\n})"
+          }
+        ]
+      }
+    },
+    "/api/session/{sessionID}/touch": {
+      "post": {
+        "tags": ["session observation"],
+        "operationId": "v2.session.touch",
+        "parameters": [
+          {
+            "name": "sessionID",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^ses"
+            },
+            "required": true
+          }
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "felt": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": ["felt"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "InvalidRequestError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "SessionNotFoundError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionNotFoundError"
+                }
+              }
+            }
+          }
+        },
+        "description": "The owner touches the colleague of this session with one touch from the touch palette, at an intensity from 0 to 1. The colleague feels it inside its thinking at once, mid-thought or mid-reply, and an idle colleague wakes to it. Answers felt false when the colleague has touch switched off or the touch is not on the palette.",
+        "summary": "Touch a colleague",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "touch": {
+                    "type": "string"
+                  },
+                  "intensity": {
+                    "type": "number"
+                  }
+                },
+                "required": ["touch"],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": true
+        },
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createNovaclawClient } from \"@novaclaw/sdk\n\nconst client = createNovaclawClient()\nawait client.v2.session.touch({\n  ...\n})"
+          }
+        ]
+      }
+    },
+    "/api/session/{sessionID}/voice-hold": {
+      "post": {
+        "tags": ["session observation"],
+        "operationId": "v2.session.voice.hold",
+        "parameters": [
+          {
+            "name": "sessionID",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^ses"
+            },
+            "required": true
+          }
+        ],
+        "security": [],
+        "responses": {
+          "204": {
+            "description": "<No Content>"
+          },
+          "400": {
+            "description": "InvalidRequestError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "SessionNotFoundError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionNotFoundError"
+                }
+              }
+            }
+          }
+        },
+        "description": "A chat window speaking this session's reply asks the colleague to wait for it, for up to 5 seconds at a time, renewed while it speaks; ms 0 lets it go. The colleague waits at its next step, and a message from the user ends the wait.",
+        "summary": "Hold a colleague while its reply is still being spoken",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "ms": {
+                    "type": "number"
+                  }
+                },
+                "required": ["ms"],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": true
+        },
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createNovaclawClient } from \"@novaclaw/sdk\n\nconst client = createNovaclawClient()\nawait client.v2.session.voice.hold({\n  ...\n})"
+          }
+        ]
+      }
+    },
+    "/api/session/{sessionID}/message/{messageID}/like": {
+      "post": {
+        "tags": ["session observation"],
+        "operationId": "v2.session.like",
+        "parameters": [
+          {
+            "name": "sessionID",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^ses"
+            },
+            "required": true
+          },
+          {
+            "name": "messageID",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^msg_"
+            },
+            "required": true
+          }
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "liked": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": ["liked"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "InvalidRequestError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "SessionNotFoundError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionNotFoundError"
+                }
+              }
+            }
+          }
+        },
+        "description": "Toggles the owner's like on an assistant message. A new like is told to the colleague at once as a harness note that asks for no answer.",
+        "summary": "Like or unlike a colleague's message",
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createNovaclawClient } from \"@novaclaw/sdk\n\nconst client = createNovaclawClient()\nawait client.v2.session.like({\n  ...\n})"
           }
         ]
       }
@@ -22650,6 +23879,574 @@
           }
         ]
       }
+    },
+    "/api/novagarb/status": {
+      "get": {
+        "tags": ["novagarb"],
+        "operationId": "v2.novagarb.status",
+        "parameters": [],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "NovaGarbStatus",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NovaGarbStatus"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "InvalidRequestError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedError"
+                }
+              }
+            }
+          }
+        },
+        "description": "The connection to NovaGarb as this instance last saw it, refreshed when stale. Never fails: an instance without NovaGarb answers 'off' or 'unavailable' with the reason.",
+        "summary": "Whether a NovaGarb media studio is connected",
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createNovaclawClient } from \"@novaclaw/sdk\n\nconst client = createNovaclawClient()\nawait client.v2.novagarb.status({\n  ...\n})"
+          }
+        ]
+      }
+    },
+    "/api/novagarb/check": {
+      "post": {
+        "tags": ["novagarb"],
+        "operationId": "v2.novagarb.check",
+        "parameters": [],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "NovaGarbStatus",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NovaGarbStatus"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "InvalidRequestError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedError"
+                }
+              }
+            }
+          }
+        },
+        "description": "Probes NovaGarb at once, ignoring the retry wait, and returns the fresh status.",
+        "summary": "Look for NovaGarb again now",
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createNovaclawClient } from \"@novaclaw/sdk\n\nconst client = createNovaclawClient()\nawait client.v2.novagarb.check({\n  ...\n})"
+          }
+        ]
+      }
+    },
+    "/api/novagarb/speak": {
+      "post": {
+        "tags": ["novagarb"],
+        "operationId": "v2.novagarb.speak",
+        "parameters": [],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "InvalidRequestError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedError"
+                }
+              }
+            }
+          }
+        },
+        "description": "Speech for a chat reply, as WAV bytes. A 400 of kind 'novagarb-unavailable' carries the reason NovaGarb cannot speak.",
+        "summary": "Read a text aloud",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NovaGarbSpeakRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createNovaclawClient } from \"@novaclaw/sdk\n\nconst client = createNovaclawClient()\nawait client.v2.novagarb.speak({\n  ...\n})"
+          }
+        ]
+      }
+    },
+    "/api/novagarb/transcribe": {
+      "post": {
+        "tags": ["novagarb"],
+        "operationId": "v2.novagarb.transcribe",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          },
+          {
+            "name": "language",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          }
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "NovaGarbTranscript",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NovaGarbTranscript"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "InvalidRequestError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedError"
+                }
+              }
+            }
+          }
+        },
+        "description": "The words of a recording made with the chat's microphone button. The body is the recording as the browser made it.",
+        "summary": "Turn a spoken message into text",
+        "requestBody": {
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          },
+          "required": true
+        },
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createNovaclawClient } from \"@novaclaw/sdk\n\nconst client = createNovaclawClient()\nawait client.v2.novagarb.transcribe({\n  ...\n})"
+          }
+        ]
+      }
+    },
+    "/api/novagarb/emotions/{agentID}": {
+      "get": {
+        "tags": ["novagarb"],
+        "operationId": "v2.novagarb.emotions.status",
+        "parameters": [
+          {
+            "name": "agentID",
+            "in": "path",
+            "schema": {
+              "type": "string"
+            },
+            "required": true
+          }
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "NovaGarbEmotionFaces",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NovaGarbEmotionFaces"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "InvalidRequestError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedError"
+                }
+              }
+            }
+          }
+        },
+        "description": "The emotion states one agent has a picture for, and how far a running pre-generation is.",
+        "summary": "Which emotion pictures an agent has",
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createNovaclawClient } from \"@novaclaw/sdk\n\nconst client = createNovaclawClient()\nawait client.v2.novagarb.emotions.status({\n  ...\n})"
+          }
+        ]
+      },
+      "post": {
+        "tags": ["novagarb"],
+        "operationId": "v2.novagarb.emotions.start",
+        "parameters": [
+          {
+            "name": "agentID",
+            "in": "path",
+            "schema": {
+              "type": "string"
+            },
+            "required": true
+          },
+          {
+            "name": "subject",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          },
+          {
+            "name": "name",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          }
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "NovaGarbEmotionFaces",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NovaGarbEmotionFaces"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "InvalidRequestError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedError"
+                }
+              }
+            }
+          }
+        },
+        "description": "Hands the avatar, as PNG bytes, to NovaGarb, which redraws it once per emotion state. The pictures replace the agent's earlier ones when the run ends. A 400 of kind 'novagarb-unavailable' carries the reason NovaGarb cannot draw them.",
+        "summary": "Draw an agent's avatar in every emotion state",
+        "requestBody": {
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          },
+          "required": true
+        },
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createNovaclawClient } from \"@novaclaw/sdk\n\nconst client = createNovaclawClient()\nawait client.v2.novagarb.emotions.start({\n  ...\n})"
+          }
+        ]
+      },
+      "put": {
+        "tags": ["novagarb"],
+        "operationId": "v2.novagarb.emotions.upload",
+        "parameters": [
+          {
+            "name": "agentID",
+            "in": "path",
+            "schema": {
+              "type": "string"
+            },
+            "required": true
+          }
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "NovaGarbEmotionFaces",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NovaGarbEmotionFaces"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "InvalidRequestError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedError"
+                }
+              }
+            }
+          }
+        },
+        "description": "Takes a zip of PNG, JPEG or WebP pictures named after emotion states (happy.webp, eye-roll.jpg), wherever they sit in it, and makes it the agent's emotion set. Anything else in the zip is left out. The set is kept as one zip on the instance and each picture is read out of it when asked for. No NovaGarb is needed. A 400 when the zip holds no such picture.",
+        "summary": "Give an agent a ready-made emotion set",
+        "requestBody": {
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          },
+          "required": true
+        },
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createNovaclawClient } from \"@novaclaw/sdk\n\nconst client = createNovaclawClient()\nawait client.v2.novagarb.emotions.upload({\n  ...\n})"
+          }
+        ]
+      }
+    },
+    "/api/novagarb/emotion-set/{agentID}": {
+      "get": {
+        "tags": ["novagarb"],
+        "operationId": "v2.novagarb.emotions.download",
+        "parameters": [
+          {
+            "name": "agentID",
+            "in": "path",
+            "schema": {
+              "type": "string"
+            },
+            "required": true
+          }
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "InvalidRequestError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedError"
+                }
+              }
+            }
+          }
+        },
+        "description": "The agent's emotion set as the zip it is kept in, to retouch or to share. A 400 when the agent has none.",
+        "summary": "An agent's emotion set as one zip",
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createNovaclawClient } from \"@novaclaw/sdk\n\nconst client = createNovaclawClient()\nawait client.v2.novagarb.emotions.download({\n  ...\n})"
+          }
+        ]
+      }
+    },
+    "/api/novagarb/emotions/{agentID}/{state}": {
+      "get": {
+        "tags": ["novagarb"],
+        "operationId": "v2.novagarb.emotions.face",
+        "parameters": [
+          {
+            "name": "agentID",
+            "in": "path",
+            "schema": {
+              "type": "string"
+            },
+            "required": true
+          },
+          {
+            "name": "state",
+            "in": "path",
+            "schema": {
+              "type": "string"
+            },
+            "required": true
+          },
+          {
+            "name": "v",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          }
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "InvalidRequestError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedError"
+                }
+              }
+            }
+          }
+        },
+        "description": "One agent's avatar in one emotion state, as the PNG, JPEG or WebP the set holds. Asked for with the set's current version (?v=), it may be cached for good: a changed set has another version, so another address. Without it, or with an old one, the answer is not cached. A 400 when the agent has no picture for it.",
+        "summary": "An agent's avatar in one emotion state",
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createNovaclawClient } from \"@novaclaw/sdk\n\nconst client = createNovaclawClient()\nawait client.v2.novagarb.emotions.face({\n  ...\n})"
+          }
+        ]
+      }
     }
   },
   "components": {
@@ -22684,6 +24481,12 @@
             "$ref": "#/components/schemas/EventSessionNextExitAccepted"
           },
           {
+            "$ref": "#/components/schemas/EventSessionNextEmotionRead"
+          },
+          {
+            "$ref": "#/components/schemas/EventSessionNextReacted"
+          },
+          {
             "$ref": "#/components/schemas/EventSessionNextAgentSwitched"
           },
           {
@@ -22691,12 +24494,6 @@
           },
           {
             "$ref": "#/components/schemas/EventSessionNextResponderSwitched"
-          },
-          {
-            "$ref": "#/components/schemas/EventSessionNextModeSwitched"
-          },
-          {
-            "$ref": "#/components/schemas/EventSessionNextPermissionChanged"
           },
           {
             "$ref": "#/components/schemas/EventSessionNextStrictSwitched"
@@ -22891,10 +24688,19 @@
             "$ref": "#/components/schemas/EventSessionPresenceUpdated"
           },
           {
+            "$ref": "#/components/schemas/EventSessionVisceralTouched"
+          },
+          {
+            "$ref": "#/components/schemas/EventSessionVisceralActed"
+          },
+          {
             "$ref": "#/components/schemas/EventMcpToolsChanged"
           },
           {
             "$ref": "#/components/schemas/EventMcpBrowserOpenFailed"
+          },
+          {
+            "$ref": "#/components/schemas/EventNovagarbStatusChanged"
           },
           {
             "$ref": "#/components/schemas/EventSessionStatus"
@@ -23279,6 +25085,9 @@
                             "memory-search",
                             "memory-rerank",
                             "compaction",
+                            "exit-review",
+                            "nudge-judge",
+                            "tool-summary",
                             "snapshot",
                             "snapshot-before",
                             "snapshot-after",
@@ -23718,6 +25527,97 @@
                   },
                   "type": {
                     "type": "string",
+                    "enum": ["session.next.emotion.read"]
+                  },
+                  "properties": {
+                    "type": "object",
+                    "properties": {
+                      "timestamp": {
+                        "type": "number"
+                      },
+                      "sessionID": {
+                        "type": "string",
+                        "pattern": "^ses"
+                      },
+                      "messageID": {
+                        "type": "string",
+                        "pattern": "^msg_"
+                      },
+                      "emotion": {
+                        "type": "string"
+                      },
+                      "sentences": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "text": {
+                              "type": "string"
+                            },
+                            "emotion": {
+                              "type": "string"
+                            }
+                          },
+                          "required": ["text", "emotion"],
+                          "additionalProperties": false
+                        }
+                      }
+                    },
+                    "required": ["timestamp", "sessionID", "messageID", "emotion"],
+                    "additionalProperties": false
+                  }
+                },
+                "required": ["id", "type", "properties"],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "pattern": "^evt_"
+                  },
+                  "type": {
+                    "type": "string",
+                    "enum": ["session.next.reacted"]
+                  },
+                  "properties": {
+                    "type": "object",
+                    "properties": {
+                      "timestamp": {
+                        "type": "number"
+                      },
+                      "sessionID": {
+                        "type": "string",
+                        "pattern": "^ses"
+                      },
+                      "messageID": {
+                        "type": "string",
+                        "pattern": "^msg_"
+                      },
+                      "reactions": {
+                        "type": "array",
+                        "items": {
+                          "$ref": "#/components/schemas/SessionMessageReaction"
+                        }
+                      }
+                    },
+                    "required": ["timestamp", "sessionID", "messageID", "reactions"],
+                    "additionalProperties": false
+                  }
+                },
+                "required": ["id", "type", "properties"],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "pattern": "^evt_"
+                  },
+                  "type": {
+                    "type": "string",
                     "enum": ["session.next.agent.switched"]
                   },
                   "properties": {
@@ -23848,105 +25748,6 @@
                   },
                   "type": {
                     "type": "string",
-                    "enum": ["session.next.mode.switched"]
-                  },
-                  "properties": {
-                    "type": "object",
-                    "properties": {
-                      "timestamp": {
-                        "type": "number"
-                      },
-                      "sessionID": {
-                        "type": "string",
-                        "pattern": "^ses"
-                      },
-                      "messageID": {
-                        "type": "string",
-                        "pattern": "^msg_"
-                      },
-                      "permissionMode": {
-                        "type": "string",
-                        "enum": ["plan", "ask", "surgical", "bypass", "yolo"]
-                      }
-                    },
-                    "required": ["timestamp", "sessionID", "messageID", "permissionMode"],
-                    "additionalProperties": false
-                  }
-                },
-                "required": ["id", "type", "properties"],
-                "additionalProperties": false
-              },
-              {
-                "type": "object",
-                "properties": {
-                  "id": {
-                    "type": "string",
-                    "pattern": "^evt_"
-                  },
-                  "type": {
-                    "type": "string",
-                    "enum": ["session.next.permission.changed"]
-                  },
-                  "properties": {
-                    "type": "object",
-                    "properties": {
-                      "timestamp": {
-                        "type": "number"
-                      },
-                      "sessionID": {
-                        "type": "string",
-                        "pattern": "^ses"
-                      },
-                      "messageID": {
-                        "type": "string",
-                        "pattern": "^msg_"
-                      },
-                      "op": {
-                        "type": "string",
-                        "enum": ["raise", "lower"]
-                      },
-                      "previous": {
-                        "type": "string",
-                        "enum": ["plan", "ask", "surgical", "bypass", "yolo"]
-                      },
-                      "mode": {
-                        "type": "string",
-                        "enum": ["plan", "ask", "surgical", "bypass", "yolo"]
-                      },
-                      "ceiling": {
-                        "type": "string",
-                        "enum": ["plan", "ask", "surgical", "bypass", "yolo"]
-                      },
-                      "justification": {
-                        "type": "string",
-                        "minLength": 1
-                      }
-                    },
-                    "required": [
-                      "timestamp",
-                      "sessionID",
-                      "messageID",
-                      "op",
-                      "previous",
-                      "mode",
-                      "ceiling",
-                      "justification"
-                    ],
-                    "additionalProperties": false
-                  }
-                },
-                "required": ["id", "type", "properties"],
-                "additionalProperties": false
-              },
-              {
-                "type": "object",
-                "properties": {
-                  "id": {
-                    "type": "string",
-                    "pattern": "^evt_"
-                  },
-                  "type": {
-                    "type": "string",
                     "enum": ["session.next.strict.switched"]
                   },
                   "properties": {
@@ -24013,7 +25814,6 @@
                           "affective",
                           "thinkingBudget",
                           "surgicalEdits",
-                          "askBeforeChanges",
                           "safeMode",
                           "contextBudget",
                           "shortChat"
@@ -24825,6 +26625,9 @@
                                     "memory-search",
                                     "memory-rerank",
                                     "compaction",
+                                    "exit-review",
+                                    "nudge-judge",
+                                    "tool-summary",
                                     "snapshot",
                                     "snapshot-before",
                                     "snapshot-after",
@@ -25055,6 +26858,10 @@
                       "textID": {
                         "type": "string"
                       },
+                      "offset": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
                       "delta": {
                         "type": "string"
                       }
@@ -25214,6 +27021,10 @@
                       },
                       "reasoningID": {
                         "type": "string"
+                      },
+                      "offset": {
+                        "type": "integer",
+                        "minimum": 0
                       },
                       "delta": {
                         "type": "string"
@@ -25377,6 +27188,10 @@
                       },
                       "callID": {
                         "type": "string"
+                      },
+                      "offset": {
+                        "type": "integer",
+                        "minimum": 0
                       },
                       "delta": {
                         "type": "string"
@@ -26534,6 +28349,78 @@
                   },
                   "type": {
                     "type": "string",
+                    "enum": ["session.visceral.touched"]
+                  },
+                  "properties": {
+                    "type": "object",
+                    "properties": {
+                      "sessionID": {
+                        "type": "string",
+                        "pattern": "^ses"
+                      },
+                      "touch": {
+                        "type": "string"
+                      },
+                      "intensity": {
+                        "type": "number"
+                      },
+                      "at": {
+                        "type": "integer",
+                        "minimum": 0
+                      }
+                    },
+                    "required": ["sessionID", "touch", "intensity", "at"],
+                    "additionalProperties": false
+                  }
+                },
+                "required": ["id", "type", "properties"],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "pattern": "^evt_"
+                  },
+                  "type": {
+                    "type": "string",
+                    "enum": ["session.visceral.acted"]
+                  },
+                  "properties": {
+                    "type": "object",
+                    "properties": {
+                      "sessionID": {
+                        "type": "string",
+                        "pattern": "^ses"
+                      },
+                      "verb": {
+                        "type": "string"
+                      },
+                      "target": {
+                        "type": "string"
+                      },
+                      "at": {
+                        "type": "integer",
+                        "minimum": 0
+                      }
+                    },
+                    "required": ["sessionID", "verb", "target", "at"],
+                    "additionalProperties": false
+                  }
+                },
+                "required": ["id", "type", "properties"],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "pattern": "^evt_"
+                  },
+                  "type": {
+                    "type": "string",
                     "enum": ["mcp.tools.changed"]
                   },
                   "properties": {
@@ -26572,6 +28459,32 @@
                       }
                     },
                     "required": ["mcpName", "url"],
+                    "additionalProperties": false
+                  }
+                },
+                "required": ["id", "type", "properties"],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "pattern": "^evt_"
+                  },
+                  "type": {
+                    "type": "string",
+                    "enum": ["novagarb.status.changed"]
+                  },
+                  "properties": {
+                    "type": "object",
+                    "properties": {
+                      "state": {
+                        "type": "string",
+                        "enum": ["off", "connected", "unavailable"]
+                      }
+                    },
+                    "required": ["state"],
                     "additionalProperties": false
                   }
                 },
@@ -26844,6 +28757,12 @@
                 "$ref": "#/components/schemas/SyncEventSessionNextExitAccepted"
               },
               {
+                "$ref": "#/components/schemas/SyncEventSessionNextEmotionRead"
+              },
+              {
+                "$ref": "#/components/schemas/SyncEventSessionNextReacted"
+              },
+              {
                 "$ref": "#/components/schemas/SyncEventSessionNextAgentSwitched"
               },
               {
@@ -26851,12 +28770,6 @@
               },
               {
                 "$ref": "#/components/schemas/SyncEventSessionNextResponderSwitched"
-              },
-              {
-                "$ref": "#/components/schemas/SyncEventSessionNextModeSwitched"
-              },
-              {
-                "$ref": "#/components/schemas/SyncEventSessionNextPermissionChanged"
               },
               {
                 "$ref": "#/components/schemas/SyncEventSessionNextStrictSwitched"
@@ -27432,32 +29345,6 @@
         "required": ["name", "template", "hints"],
         "additionalProperties": false
       },
-      "PermissionAction": {
-        "type": "string",
-        "enum": ["allow", "deny", "ask"]
-      },
-      "PermissionRule": {
-        "type": "object",
-        "properties": {
-          "permission": {
-            "type": "string"
-          },
-          "pattern": {
-            "type": "string"
-          },
-          "action": {
-            "$ref": "#/components/schemas/PermissionAction"
-          }
-        },
-        "required": ["permission", "pattern", "action"],
-        "additionalProperties": false
-      },
-      "PermissionRuleset": {
-        "type": "array",
-        "items": {
-          "$ref": "#/components/schemas/PermissionRule"
-        }
-      },
       "Agent": {
         "type": "object",
         "properties": {
@@ -27489,8 +29376,8 @@
           "color": {
             "type": "string"
           },
-          "permission": {
-            "$ref": "#/components/schemas/PermissionRuleset"
+          "fullAccess": {
+            "type": "boolean"
           },
           "model": {
             "type": "object",
@@ -27518,7 +29405,7 @@
             "type": "number"
           }
         },
-        "required": ["name", "mode", "permission", "options"],
+        "required": ["name", "mode", "options"],
         "additionalProperties": false
       },
       "AppManifest": {
@@ -27877,10 +29764,6 @@
         "type": "object",
         "properties": {
           "value": {},
-          "merge": {
-            "type": "string",
-            "enum": ["override", "narrow"]
-          },
           "origin": {
             "type": "string",
             "pattern": "^ses"
@@ -27936,7 +29819,7 @@
             ]
           }
         },
-        "required": ["merge", "declaredBy"],
+        "required": ["declaredBy"],
         "additionalProperties": false
       },
       "SessionConfigResolved": {
@@ -28121,6 +30004,12 @@
             "$ref": "#/components/schemas/SessionNextExitAccepted"
           },
           {
+            "$ref": "#/components/schemas/SessionNextEmotionRead"
+          },
+          {
+            "$ref": "#/components/schemas/SessionNextReacted"
+          },
+          {
             "$ref": "#/components/schemas/SessionNextAgentSwitched"
           },
           {
@@ -28128,12 +30017,6 @@
           },
           {
             "$ref": "#/components/schemas/SessionNextResponderSwitched"
-          },
-          {
-            "$ref": "#/components/schemas/SessionNextModeSwitched"
-          },
-          {
-            "$ref": "#/components/schemas/SessionNextPermissionChanged"
           },
           {
             "$ref": "#/components/schemas/SessionNextStrictSwitched"
@@ -28587,6 +30470,12 @@
             "$ref": "#/components/schemas/SessionNextExitAccepted"
           },
           {
+            "$ref": "#/components/schemas/SessionNextEmotionRead"
+          },
+          {
+            "$ref": "#/components/schemas/SessionNextReacted"
+          },
+          {
             "$ref": "#/components/schemas/SessionNextAgentSwitched"
           },
           {
@@ -28594,12 +30483,6 @@
           },
           {
             "$ref": "#/components/schemas/SessionNextResponderSwitched"
-          },
-          {
-            "$ref": "#/components/schemas/SessionNextModeSwitched"
-          },
-          {
-            "$ref": "#/components/schemas/SessionNextPermissionChanged"
           },
           {
             "$ref": "#/components/schemas/SessionNextStrictSwitched"
@@ -28794,10 +30677,19 @@
             "$ref": "#/components/schemas/SessionPresenceUpdated"
           },
           {
+            "$ref": "#/components/schemas/SessionVisceralTouched"
+          },
+          {
+            "$ref": "#/components/schemas/SessionVisceralActed"
+          },
+          {
             "$ref": "#/components/schemas/McpToolsChanged"
           },
           {
             "$ref": "#/components/schemas/McpBrowserOpenFailed"
+          },
+          {
+            "$ref": "#/components/schemas/NovagarbStatusChanged"
           },
           {
             "$ref": "#/components/schemas/SessionStatusEvent"
@@ -28971,6 +30863,180 @@
           }
         },
         "required": ["text", "lines", "scanned", "truncated", "plane"],
+        "additionalProperties": false
+      },
+      "NovaGarbCapability": {
+        "type": "object",
+        "properties": {
+          "ready": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": ["ready"],
+        "additionalProperties": false
+      },
+      "NovaGarbVoice": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "engine": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "description": "builtin, cloned or trained."
+          },
+          "language": {
+            "type": "string"
+          }
+        },
+        "required": ["id", "name", "engine", "kind"],
+        "additionalProperties": false
+      },
+      "NovaGarbVoiceStyle": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "engine": {
+            "type": "string",
+            "description": "The speech engine this delivery belongs to; a voice names its engine too."
+          },
+          "kind": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          }
+        },
+        "required": ["id", "name", "engine"],
+        "additionalProperties": false
+      },
+      "NovaGarbStatus": {
+        "type": "object",
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": ["off", "connected", "unavailable"],
+            "description": "'off': the user has not turned NovaGarb on. 'connected': a NovaGarb answers. 'unavailable': turned on, but none answers; `reason` says why."
+          },
+          "url": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "sameComputer": {
+            "type": "boolean"
+          },
+          "capabilities": {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/NovaGarbCapability"
+            },
+            "description": "What NovaGarb can do right now, by kind: image, edit, video, music, sound, speak, transcribe, describe, train-image, train-music, train-voice."
+          },
+          "voices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NovaGarbVoice"
+            }
+          },
+          "defaultVoice": {
+            "type": "string"
+          },
+          "styles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NovaGarbVoiceStyle"
+            },
+            "description": "The deliveries a speak request can name, each for one speech engine."
+          }
+        },
+        "required": ["state", "capabilities", "voices", "styles"],
+        "additionalProperties": false
+      },
+      "NovaGarbSpeakRequest": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "description": "What to say. Markdown is read as prose: code blocks, links and marks are left out."
+          },
+          "voice": {
+            "type": "string"
+          },
+          "style": {
+            "type": "string"
+          },
+          "emotion": {
+            "type": "string"
+          }
+        },
+        "required": ["text"],
+        "additionalProperties": false
+      },
+      "NovaGarbTranscript": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          },
+          "language": {
+            "type": "string"
+          },
+          "seconds": {
+            "type": "number"
+          }
+        },
+        "required": ["text", "seconds"],
+        "additionalProperties": false
+      },
+      "NovaGarbEmotionFaces": {
+        "type": "object",
+        "properties": {
+          "faces": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The emotion states this agent has a picture for."
+          },
+          "version": {
+            "type": "string"
+          },
+          "running": {
+            "type": "boolean"
+          },
+          "done": {
+            "type": "number"
+          },
+          "total": {
+            "type": "number"
+          },
+          "message": {
+            "type": "string"
+          },
+          "error": {
+            "type": "string"
+          }
+        },
+        "required": ["faces", "running", "done", "total"],
         "additionalProperties": false
       },
       "CredentialValue": {
@@ -29254,10 +31320,6 @@
             "type": "string",
             "enum": ["nova", "operator"]
           },
-          "permissionMode": {
-            "type": "string",
-            "enum": ["plan", "ask", "surgical", "bypass", "yolo"]
-          },
           "strict": {
             "$ref": "#/components/schemas/SessionStrictOverride"
           },
@@ -29271,9 +31333,6 @@
             "type": "boolean"
           },
           "surgicalEdits": {
-            "type": "boolean"
-          },
-          "askBeforeChanges": {
             "type": "boolean"
           },
           "safeMode": {
@@ -29451,6 +31510,12 @@
                   "type": "string"
                 }
               },
+              "names": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                }
+              },
               "announce": {
                 "type": "boolean"
               }
@@ -29502,8 +31567,39 @@
             },
             "required": ["via", "driver", "accountID", "chatID", "senderID", "senderName", "messageID", "trust"],
             "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "via": {
+                "type": "string",
+                "enum": ["swarm"]
+              },
+              "from": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": ["via", "from"],
+            "additionalProperties": false
           }
         ]
+      },
+      "SessionMessageReaction": {
+        "type": "object",
+        "properties": {
+          "emoji": {
+            "type": "string"
+          },
+          "by": {
+            "type": "string",
+            "enum": ["agent", "owner"]
+          }
+        },
+        "required": ["emoji", "by"],
+        "additionalProperties": false
       },
       "SessionMessageSyntheticRepair": {
         "type": "object",
@@ -29604,58 +31700,6 @@
         "required": ["id", "time", "type", "model"],
         "additionalProperties": false
       },
-      "SessionMessagePermissionChanged": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "pattern": "^msg_"
-          },
-          "metadata": {
-            "type": "object"
-          },
-          "time": {
-            "type": "object",
-            "properties": {
-              "created": {
-                "type": "number"
-              }
-            },
-            "required": ["created"],
-            "additionalProperties": false
-          },
-          "seq": {
-            "type": "integer",
-            "minimum": 0
-          },
-          "type": {
-            "type": "string",
-            "enum": ["permission-changed"]
-          },
-          "op": {
-            "type": "string",
-            "enum": ["raise", "lower"]
-          },
-          "previous": {
-            "type": "string",
-            "enum": ["plan", "ask", "surgical", "bypass", "yolo"]
-          },
-          "mode": {
-            "type": "string",
-            "enum": ["plan", "ask", "surgical", "bypass", "yolo"]
-          },
-          "ceiling": {
-            "type": "string",
-            "enum": ["plan", "ask", "surgical", "bypass", "yolo"]
-          },
-          "justification": {
-            "type": "string",
-            "minLength": 1
-          }
-        },
-        "required": ["id", "time", "type", "op", "previous", "mode", "ceiling", "justification"],
-        "additionalProperties": false
-      },
       "SessionMessageUser": {
         "type": "object",
         "properties": {
@@ -29697,6 +31741,12 @@
           },
           "origin": {
             "$ref": "#/components/schemas/PromptOrigin"
+          },
+          "reactions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SessionMessageReaction"
+            }
           },
           "type": {
             "type": "string",
@@ -29762,6 +31812,12 @@
           "participants": {
             "type": "array",
             "items": {
+              "type": "string"
+            }
+          },
+          "names": {
+            "type": "object",
+            "additionalProperties": {
               "type": "string"
             }
           }
@@ -30258,14 +32314,6 @@
             "type": "integer",
             "minimum": 0
           },
-          "droppedMessages": {
-            "type": "integer",
-            "minimum": 0
-          },
-          "elidedOutputs": {
-            "type": "integer",
-            "minimum": 0
-          },
           "findings": {
             "type": "array",
             "items": {
@@ -30290,12 +32338,9 @@
                     "repeatedTokens": {
                       "type": "integer",
                       "minimum": 0
-                    },
-                    "elided": {
-                      "type": "boolean"
                     }
                   },
-                  "required": ["kind", "tool", "occurrences", "repeatedTokens", "elided"],
+                  "required": ["kind", "tool", "occurrences", "repeatedTokens"],
                   "additionalProperties": false
                 },
                 {
@@ -30382,13 +32427,9 @@
                     "keptMessages": {
                       "type": "integer",
                       "minimum": 0
-                    },
-                    "droppedMessages": {
-                      "type": "integer",
-                      "minimum": 0
                     }
                   },
-                  "required": ["kind", "limitTokens", "afterTokens", "keptMessages", "droppedMessages"],
+                  "required": ["kind", "limitTokens", "afterTokens", "keptMessages"],
                   "additionalProperties": false
                 }
               ]
@@ -30398,7 +32439,7 @@
             "$ref": "#/components/schemas/SessionMessagePromptAnchor"
           }
         },
-        "required": ["window", "estimatedTokens", "droppedMessages", "elidedOutputs", "findings"],
+        "required": ["window", "estimatedTokens", "findings"],
         "additionalProperties": false
       },
       "SessionMessageAcceptedExit": {
@@ -30551,6 +32592,9 @@
                         "memory-search",
                         "memory-rerank",
                         "compaction",
+                        "exit-review",
+                        "nudge-judge",
+                        "tool-summary",
                         "snapshot",
                         "snapshot-before",
                         "snapshot-after",
@@ -30705,6 +32749,31 @@
           "acceptedExit": {
             "$ref": "#/components/schemas/SessionMessageAcceptedExit"
           },
+          "emotion": {
+            "type": "string"
+          },
+          "emotions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "text": {
+                  "type": "string"
+                },
+                "emotion": {
+                  "type": "string"
+                }
+              },
+              "required": ["text", "emotion"],
+              "additionalProperties": false
+            }
+          },
+          "reactions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SessionMessageReaction"
+            }
+          },
           "error": {
             "$ref": "#/components/schemas/SessionErrorUnknown"
           }
@@ -30818,9 +32887,6 @@
           },
           {
             "$ref": "#/components/schemas/SessionMessageModelSwitched"
-          },
-          {
-            "$ref": "#/components/schemas/SessionMessagePermissionChanged"
           },
           {
             "$ref": "#/components/schemas/SessionMessageUser"
@@ -31223,6 +33289,139 @@
         "required": ["type", "id", "syncEvent"],
         "additionalProperties": false
       },
+      "SyncEventSessionNextEmotionRead": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": ["sync"]
+          },
+          "id": {
+            "type": "string",
+            "pattern": "^evt_"
+          },
+          "syncEvent": {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": ["session.next.emotion.read.1"]
+              },
+              "id": {
+                "type": "string",
+                "pattern": "^evt_"
+              },
+              "seq": {
+                "type": "number"
+              },
+              "aggregateID": {
+                "type": "string"
+              },
+              "data": {
+                "type": "object",
+                "properties": {
+                  "timestamp": {
+                    "type": "number"
+                  },
+                  "sessionID": {
+                    "type": "string",
+                    "pattern": "^ses"
+                  },
+                  "messageID": {
+                    "type": "string",
+                    "pattern": "^msg_"
+                  },
+                  "emotion": {
+                    "type": "string"
+                  },
+                  "sentences": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "text": {
+                          "type": "string"
+                        },
+                        "emotion": {
+                          "type": "string"
+                        }
+                      },
+                      "required": ["text", "emotion"],
+                      "additionalProperties": false
+                    }
+                  }
+                },
+                "required": ["timestamp", "sessionID", "messageID", "emotion"],
+                "additionalProperties": false
+              }
+            },
+            "required": ["type", "id", "seq", "aggregateID", "data"],
+            "additionalProperties": false
+          }
+        },
+        "required": ["type", "id", "syncEvent"],
+        "additionalProperties": false
+      },
+      "SyncEventSessionNextReacted": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": ["sync"]
+          },
+          "id": {
+            "type": "string",
+            "pattern": "^evt_"
+          },
+          "syncEvent": {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": ["session.next.reacted.1"]
+              },
+              "id": {
+                "type": "string",
+                "pattern": "^evt_"
+              },
+              "seq": {
+                "type": "number"
+              },
+              "aggregateID": {
+                "type": "string"
+              },
+              "data": {
+                "type": "object",
+                "properties": {
+                  "timestamp": {
+                    "type": "number"
+                  },
+                  "sessionID": {
+                    "type": "string",
+                    "pattern": "^ses"
+                  },
+                  "messageID": {
+                    "type": "string",
+                    "pattern": "^msg_"
+                  },
+                  "reactions": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/components/schemas/SessionMessageReaction"
+                    }
+                  }
+                },
+                "required": ["timestamp", "sessionID", "messageID", "reactions"],
+                "additionalProperties": false
+              }
+            },
+            "required": ["type", "id", "seq", "aggregateID", "data"],
+            "additionalProperties": false
+          }
+        },
+        "required": ["type", "id", "syncEvent"],
+        "additionalProperties": false
+      },
       "SyncEventSessionNextAgentSwitched": {
         "type": "object",
         "properties": {
@@ -31416,147 +33615,6 @@
         "required": ["type", "id", "syncEvent"],
         "additionalProperties": false
       },
-      "SyncEventSessionNextModeSwitched": {
-        "type": "object",
-        "properties": {
-          "type": {
-            "type": "string",
-            "enum": ["sync"]
-          },
-          "id": {
-            "type": "string",
-            "pattern": "^evt_"
-          },
-          "syncEvent": {
-            "type": "object",
-            "properties": {
-              "type": {
-                "type": "string",
-                "enum": ["session.next.mode.switched.1"]
-              },
-              "id": {
-                "type": "string",
-                "pattern": "^evt_"
-              },
-              "seq": {
-                "type": "number"
-              },
-              "aggregateID": {
-                "type": "string"
-              },
-              "data": {
-                "type": "object",
-                "properties": {
-                  "timestamp": {
-                    "type": "number"
-                  },
-                  "sessionID": {
-                    "type": "string",
-                    "pattern": "^ses"
-                  },
-                  "messageID": {
-                    "type": "string",
-                    "pattern": "^msg_"
-                  },
-                  "permissionMode": {
-                    "type": "string",
-                    "enum": ["plan", "ask", "surgical", "bypass", "yolo"]
-                  }
-                },
-                "required": ["timestamp", "sessionID", "messageID", "permissionMode"],
-                "additionalProperties": false
-              }
-            },
-            "required": ["type", "id", "seq", "aggregateID", "data"],
-            "additionalProperties": false
-          }
-        },
-        "required": ["type", "id", "syncEvent"],
-        "additionalProperties": false
-      },
-      "SyncEventSessionNextPermissionChanged": {
-        "type": "object",
-        "properties": {
-          "type": {
-            "type": "string",
-            "enum": ["sync"]
-          },
-          "id": {
-            "type": "string",
-            "pattern": "^evt_"
-          },
-          "syncEvent": {
-            "type": "object",
-            "properties": {
-              "type": {
-                "type": "string",
-                "enum": ["session.next.permission.changed.1"]
-              },
-              "id": {
-                "type": "string",
-                "pattern": "^evt_"
-              },
-              "seq": {
-                "type": "number"
-              },
-              "aggregateID": {
-                "type": "string"
-              },
-              "data": {
-                "type": "object",
-                "properties": {
-                  "timestamp": {
-                    "type": "number"
-                  },
-                  "sessionID": {
-                    "type": "string",
-                    "pattern": "^ses"
-                  },
-                  "messageID": {
-                    "type": "string",
-                    "pattern": "^msg_"
-                  },
-                  "op": {
-                    "type": "string",
-                    "enum": ["raise", "lower"]
-                  },
-                  "previous": {
-                    "type": "string",
-                    "enum": ["plan", "ask", "surgical", "bypass", "yolo"]
-                  },
-                  "mode": {
-                    "type": "string",
-                    "enum": ["plan", "ask", "surgical", "bypass", "yolo"]
-                  },
-                  "ceiling": {
-                    "type": "string",
-                    "enum": ["plan", "ask", "surgical", "bypass", "yolo"]
-                  },
-                  "justification": {
-                    "type": "string",
-                    "minLength": 1
-                  }
-                },
-                "required": [
-                  "timestamp",
-                  "sessionID",
-                  "messageID",
-                  "op",
-                  "previous",
-                  "mode",
-                  "ceiling",
-                  "justification"
-                ],
-                "additionalProperties": false
-              }
-            },
-            "required": ["type", "id", "seq", "aggregateID", "data"],
-            "additionalProperties": false
-          }
-        },
-        "required": ["type", "id", "syncEvent"],
-        "additionalProperties": false
-      },
       "SyncEventSessionNextStrictSwitched": {
         "type": "object",
         "properties": {
@@ -31670,7 +33728,6 @@
                       "affective",
                       "thinkingBudget",
                       "surgicalEdits",
-                      "askBeforeChanges",
                       "safeMode",
                       "contextBudget",
                       "shortChat"
@@ -32860,6 +34917,9 @@
                                 "memory-search",
                                 "memory-rerank",
                                 "compaction",
+                                "exit-review",
+                                "nudge-judge",
+                                "tool-summary",
                                 "snapshot",
                                 "snapshot-before",
                                 "snapshot-after",
@@ -34359,32 +36419,6 @@
         },
         "additionalProperties": false
       },
-      "PermissionV2Effect": {
-        "type": "string",
-        "enum": ["allow", "deny", "ask"]
-      },
-      "PermissionV2Rule": {
-        "type": "object",
-        "properties": {
-          "action": {
-            "type": "string"
-          },
-          "resource": {
-            "type": "string"
-          },
-          "effect": {
-            "$ref": "#/components/schemas/PermissionV2Effect"
-          }
-        },
-        "required": ["action", "resource", "effect"],
-        "additionalProperties": false
-      },
-      "PermissionV2Ruleset": {
-        "type": "array",
-        "items": {
-          "$ref": "#/components/schemas/PermissionV2Rule"
-        }
-      },
       "ConfigV2ContextProfile": {
         "type": "object",
         "properties": {
@@ -34447,9 +36481,6 @@
             "type": "boolean"
           },
           "prune": {
-            "type": "boolean"
-          },
-          "summarize": {
             "type": "boolean"
           },
           "keep": {
@@ -34927,6 +36958,30 @@
                 "properties": {
                   "type": {
                     "type": "string",
+                    "enum": ["working-folder"]
+                  }
+                },
+                "required": ["type"],
+                "additionalProperties": false,
+                "description": "Fires at the start of a turn when the colleague's working folder is new to the session or has changed, and again after each compaction. `<WORKING_FOLDER>` in the text is replaced with the folder, its project root, whether it uses Git, and a short listing of its files."
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": ["scratch-cleanup"]
+                  }
+                },
+                "required": ["type"],
+                "additionalProperties": false,
+                "description": "Fires once per scratch cleanup cycle, on the officer's next turn after its scratch folder's trash list was written (files that will be deleted at the next review unless changed)."
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string",
                     "enum": ["introspection"]
                   }
                 },
@@ -35123,6 +37178,9 @@
           "variant": {
             "type": "string"
           },
+          "personality": {
+            "type": "string"
+          },
           "system": {
             "type": "string"
           },
@@ -35138,9 +37196,56 @@
           "avatar": {
             "type": "string"
           },
+          "voice": {
+            "type": "boolean"
+          },
+          "voiceName": {
+            "type": "string"
+          },
+          "voiceStyle": {
+            "type": "string"
+          },
+          "voiceEmotional": {
+            "type": "boolean"
+          },
+          "voiceAlways": {
+            "type": "boolean"
+          },
+          "visualDelivery": {
+            "type": "boolean"
+          },
+          "emojiReactions": {
+            "type": "boolean"
+          },
+          "touchDelivery": {
+            "type": "boolean"
+          },
+          "touchArrival": {
+            "type": "string",
+            "enum": ["thought", "tool"]
+          },
+          "visceralMode": {
+            "type": "boolean"
+          },
+          "visceralSyntax": {
+            "type": "string",
+            "enum": ["acting", "bracket", "tilde"]
+          },
+          "visceralMark": {
+            "type": "string"
+          },
+          "worldActions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "horizonDays": {
             "type": "integer",
             "exclusiveMinimum": 0
+          },
+          "scratchCleanup": {
+            "type": "boolean"
           },
           "toolLabels": {
             "type": "boolean"
@@ -35152,9 +37257,8 @@
           "directory": {
             "type": "string"
           },
-          "permissionMode": {
-            "type": "string",
-            "enum": ["plan", "ask", "bypass", "yolo"]
+          "fullAccess": {
+            "type": "boolean"
           },
           "strict": {
             "type": "object",
@@ -35189,9 +37293,6 @@
             },
             "additionalProperties": false
           },
-          "shortChat": {
-            "type": "boolean"
-          },
           "kind": {
             "type": "string",
             "enum": ["agent", "chat", "human"]
@@ -35199,6 +37300,9 @@
           "operationMode": {
             "type": "string",
             "enum": ["interactive", "unattended"]
+          },
+          "exitReminders": {
+            "type": "boolean"
           },
           "goal": {
             "type": "string"
@@ -35299,8 +37403,16 @@
             }
           },
           "reasoningBudget": {
-            "type": "integer",
-            "minimum": 0
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0
+              },
+              {
+                "type": "string",
+                "enum": ["unlimited"]
+              }
+            ]
           },
           "maxToolTimeoutMs": {
             "type": "integer",
@@ -35356,9 +37468,6 @@
           },
           "disabled": {
             "type": "boolean"
-          },
-          "permissions": {
-            "$ref": "#/components/schemas/PermissionV2Ruleset"
           }
         },
         "additionalProperties": false
@@ -35380,6 +37489,12 @@
         "properties": {
           "display": {
             "type": "string"
+          },
+          "assist": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           },
           "screenshotPath": {
             "type": "string"
@@ -35619,10 +37734,6 @@
       "ConfigV2ToolRoutingRule": {
         "type": "object",
         "properties": {
-          "mode": {
-            "type": "string",
-            "enum": ["plan", "ask", "surgical", "bypass", "yolo"]
-          },
           "provider": {
             "type": "string"
           },
@@ -35776,6 +37887,21 @@
                 }
               ]
             }
+          }
+        },
+        "additionalProperties": false
+      },
+      "ConfigV2NovaGarb": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "url": {
+            "type": "string"
+          },
+          "token": {
+            "type": "string"
           }
         },
         "additionalProperties": false
@@ -36466,9 +38592,6 @@
           "server": {
             "$ref": "#/components/schemas/ConfigV2Server"
           },
-          "permissions": {
-            "$ref": "#/components/schemas/PermissionV2Ruleset"
-          },
           "agents": {
             "type": "object",
             "additionalProperties": {
@@ -36521,6 +38644,9 @@
           },
           "mcp": {
             "$ref": "#/components/schemas/ConfigV2MCP"
+          },
+          "novagarb": {
+            "$ref": "#/components/schemas/ConfigV2NovaGarb"
           },
           "provider_connection": {
             "$ref": "#/components/schemas/ConfigV2ProviderConnection"
@@ -36620,6 +38746,12 @@
                   }
                 },
                 "additionalProperties": false
+              },
+              "welcomed": {
+                "type": "boolean"
+              },
+              "name": {
+                "type": "string"
               },
               "announce": {
                 "type": "string"
@@ -36751,11 +38883,14 @@
               }
             }
           },
-          "provider_reasoning_effort": {
+          "provider_reasoning_efforts": {
             "type": "object",
             "additionalProperties": {
-              "type": "string",
-              "enum": ["none", "minimal", "low", "medium", "high", "xhigh", "max"]
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": ["none", "minimal", "low", "medium", "high", "xhigh", "max"]
+              }
             }
           },
           "provider_route_profile": {
@@ -36885,6 +39020,20 @@
             }
           }
         },
+        "additionalProperties": false
+      },
+      "TicketAccessToken": {
+        "type": "object",
+        "properties": {
+          "ticket": {
+            "type": "string"
+          },
+          "expires_in": {
+            "type": "integer",
+            "exclusiveMinimum": 0
+          }
+        },
+        "required": ["ticket", "expires_in"],
         "additionalProperties": false
       },
       "DbRegistryTableSummary": {
@@ -37295,6 +39444,9 @@
           "model": {
             "$ref": "#/components/schemas/ModelRef"
           },
+          "personality": {
+            "type": "string"
+          },
           "system": {
             "type": "string"
           },
@@ -37313,6 +39465,9 @@
           "horizonDays": {
             "type": "integer",
             "exclusiveMinimum": 0
+          },
+          "scratchCleanup": {
+            "type": "boolean"
           },
           "toolLabels": {
             "type": "boolean"
@@ -37343,9 +39498,8 @@
             "required": ["title", "task"],
             "additionalProperties": false
           },
-          "permissionMode": {
-            "type": "string",
-            "enum": ["plan", "ask", "bypass", "yolo"]
+          "fullAccess": {
+            "type": "boolean"
           },
           "strict": {
             "type": "object",
@@ -37380,9 +39534,6 @@
             },
             "additionalProperties": false
           },
-          "shortChat": {
-            "type": "boolean"
-          },
           "kind": {
             "type": "string",
             "enum": ["agent", "chat", "human"]
@@ -37393,6 +39544,9 @@
           "operationMode": {
             "type": "string",
             "enum": ["interactive", "unattended"]
+          },
+          "exitReminders": {
+            "type": "boolean"
           },
           "goal": {
             "type": "string"
@@ -37427,6 +39581,50 @@
             },
             "additionalProperties": false
           },
+          "voice": {
+            "type": "boolean"
+          },
+          "voiceName": {
+            "type": "string"
+          },
+          "voiceStyle": {
+            "type": "string"
+          },
+          "voiceEmotional": {
+            "type": "boolean"
+          },
+          "voiceAlways": {
+            "type": "boolean"
+          },
+          "visualDelivery": {
+            "type": "boolean"
+          },
+          "emojiReactions": {
+            "type": "boolean"
+          },
+          "touchDelivery": {
+            "type": "boolean"
+          },
+          "touchArrival": {
+            "type": "string",
+            "enum": ["thought", "tool"]
+          },
+          "visceralMode": {
+            "type": "boolean"
+          },
+          "visceralSyntax": {
+            "type": "string",
+            "enum": ["acting", "bracket", "tilde"]
+          },
+          "visceralMark": {
+            "type": "string"
+          },
+          "worldActions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "context": {
             "type": "object",
             "properties": {
@@ -37452,9 +39650,6 @@
                 "type": "boolean"
               },
               "prune": {
-                "type": "boolean"
-              },
-              "summarize": {
                 "type": "boolean"
               },
               "keep": {
@@ -37506,8 +39701,16 @@
             }
           },
           "reasoningBudget": {
-            "type": "integer",
-            "minimum": 0
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0
+              },
+              {
+                "type": "string",
+                "enum": ["unlimited"]
+              }
+            ]
           },
           "maxToolTimeoutMs": {
             "type": "integer",
@@ -37523,6 +39726,42 @@
           "runtimeHeartbeatMinutes": {
             "type": "integer",
             "exclusiveMinimum": 0
+          },
+          "stuckCompactionThreshold": {
+            "type": "integer",
+            "exclusiveMinimum": 0
+          },
+          "unansweredMessageNudges": {
+            "type": "boolean"
+          },
+          "colleagueMessageIntervalMinutes": {
+            "type": "integer",
+            "exclusiveMinimum": 0
+          },
+          "adhocTools": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "description": "Tool name (lowercase slug) listed in the system prompt"
+                },
+                "description": {
+                  "type": "string",
+                  "description": "One-line description shown beside the name (the model decides from this alone)"
+                },
+                "manual": {
+                  "type": "string",
+                  "description": "Free-text manual the model pulls on demand: the API shape plus 1-2 curl/shell examples"
+                },
+                "enabled": {
+                  "type": "boolean"
+                }
+              },
+              "required": ["name", "description", "manual"],
+              "additionalProperties": false
+            }
           },
           "mode": {
             "type": "string",
@@ -37540,12 +39779,9 @@
           "steps": {
             "type": "integer",
             "exclusiveMinimum": 0
-          },
-          "permissions": {
-            "$ref": "#/components/schemas/PermissionV2Ruleset"
           }
         },
-        "required": ["id", "mode", "hidden", "permissions"],
+        "required": ["id", "mode", "hidden"],
         "additionalProperties": false
       },
       "AgentTeamChatMessage": {
@@ -38105,6 +40341,141 @@
         "required": ["id", "type", "data"],
         "additionalProperties": false
       },
+      "SessionNextEmotionRead": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^evt_"
+          },
+          "metadata": {
+            "type": "object"
+          },
+          "type": {
+            "type": "string",
+            "enum": ["session.next.emotion.read"]
+          },
+          "durable": {
+            "type": "object",
+            "properties": {
+              "aggregateID": {
+                "type": "string"
+              },
+              "seq": {
+                "type": "integer"
+              },
+              "version": {
+                "type": "integer"
+              }
+            },
+            "required": ["aggregateID", "seq", "version"],
+            "additionalProperties": false
+          },
+          "location": {
+            "$ref": "#/components/schemas/LocationRef"
+          },
+          "data": {
+            "type": "object",
+            "properties": {
+              "timestamp": {
+                "type": "number"
+              },
+              "sessionID": {
+                "type": "string",
+                "pattern": "^ses"
+              },
+              "messageID": {
+                "type": "string",
+                "pattern": "^msg_"
+              },
+              "emotion": {
+                "type": "string"
+              },
+              "sentences": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "text": {
+                      "type": "string"
+                    },
+                    "emotion": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["text", "emotion"],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": ["timestamp", "sessionID", "messageID", "emotion"],
+            "additionalProperties": false
+          }
+        },
+        "required": ["id", "type", "data"],
+        "additionalProperties": false
+      },
+      "SessionNextReacted": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^evt_"
+          },
+          "metadata": {
+            "type": "object"
+          },
+          "type": {
+            "type": "string",
+            "enum": ["session.next.reacted"]
+          },
+          "durable": {
+            "type": "object",
+            "properties": {
+              "aggregateID": {
+                "type": "string"
+              },
+              "seq": {
+                "type": "integer"
+              },
+              "version": {
+                "type": "integer"
+              }
+            },
+            "required": ["aggregateID", "seq", "version"],
+            "additionalProperties": false
+          },
+          "location": {
+            "$ref": "#/components/schemas/LocationRef"
+          },
+          "data": {
+            "type": "object",
+            "properties": {
+              "timestamp": {
+                "type": "number"
+              },
+              "sessionID": {
+                "type": "string",
+                "pattern": "^ses"
+              },
+              "messageID": {
+                "type": "string",
+                "pattern": "^msg_"
+              },
+              "reactions": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/SessionMessageReaction"
+                }
+              }
+            },
+            "required": ["timestamp", "sessionID", "messageID", "reactions"],
+            "additionalProperties": false
+          }
+        },
+        "required": ["id", "type", "data"],
+        "additionalProperties": false
+      },
       "SessionNextAgentSwitched": {
         "type": "object",
         "properties": {
@@ -38301,140 +40672,6 @@
         "required": ["id", "type", "data"],
         "additionalProperties": false
       },
-      "SessionNextModeSwitched": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "pattern": "^evt_"
-          },
-          "metadata": {
-            "type": "object"
-          },
-          "type": {
-            "type": "string",
-            "enum": ["session.next.mode.switched"]
-          },
-          "durable": {
-            "type": "object",
-            "properties": {
-              "aggregateID": {
-                "type": "string"
-              },
-              "seq": {
-                "type": "integer"
-              },
-              "version": {
-                "type": "integer"
-              }
-            },
-            "required": ["aggregateID", "seq", "version"],
-            "additionalProperties": false
-          },
-          "location": {
-            "$ref": "#/components/schemas/LocationRef"
-          },
-          "data": {
-            "type": "object",
-            "properties": {
-              "timestamp": {
-                "type": "number"
-              },
-              "sessionID": {
-                "type": "string",
-                "pattern": "^ses"
-              },
-              "messageID": {
-                "type": "string",
-                "pattern": "^msg_"
-              },
-              "permissionMode": {
-                "type": "string",
-                "enum": ["plan", "ask", "surgical", "bypass", "yolo"]
-              }
-            },
-            "required": ["timestamp", "sessionID", "messageID", "permissionMode"],
-            "additionalProperties": false
-          }
-        },
-        "required": ["id", "type", "data"],
-        "additionalProperties": false
-      },
-      "SessionNextPermissionChanged": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "pattern": "^evt_"
-          },
-          "metadata": {
-            "type": "object"
-          },
-          "type": {
-            "type": "string",
-            "enum": ["session.next.permission.changed"]
-          },
-          "durable": {
-            "type": "object",
-            "properties": {
-              "aggregateID": {
-                "type": "string"
-              },
-              "seq": {
-                "type": "integer"
-              },
-              "version": {
-                "type": "integer"
-              }
-            },
-            "required": ["aggregateID", "seq", "version"],
-            "additionalProperties": false
-          },
-          "location": {
-            "$ref": "#/components/schemas/LocationRef"
-          },
-          "data": {
-            "type": "object",
-            "properties": {
-              "timestamp": {
-                "type": "number"
-              },
-              "sessionID": {
-                "type": "string",
-                "pattern": "^ses"
-              },
-              "messageID": {
-                "type": "string",
-                "pattern": "^msg_"
-              },
-              "op": {
-                "type": "string",
-                "enum": ["raise", "lower"]
-              },
-              "previous": {
-                "type": "string",
-                "enum": ["plan", "ask", "surgical", "bypass", "yolo"]
-              },
-              "mode": {
-                "type": "string",
-                "enum": ["plan", "ask", "surgical", "bypass", "yolo"]
-              },
-              "ceiling": {
-                "type": "string",
-                "enum": ["plan", "ask", "surgical", "bypass", "yolo"]
-              },
-              "justification": {
-                "type": "string",
-                "minLength": 1
-              }
-            },
-            "required": ["timestamp", "sessionID", "messageID", "op", "previous", "mode", "ceiling", "justification"],
-            "additionalProperties": false
-          }
-        },
-        "required": ["id", "type", "data"],
-        "additionalProperties": false
-      },
       "SessionNextStrictSwitched": {
         "type": "object",
         "properties": {
@@ -38554,7 +40791,6 @@
                   "affective",
                   "thinkingBudget",
                   "surgicalEdits",
-                  "askBeforeChanges",
                   "safeMode",
                   "contextBudget",
                   "shortChat"
@@ -39762,6 +41998,9 @@
                             "memory-search",
                             "memory-rerank",
                             "compaction",
+                            "exit-review",
+                            "nudge-judge",
+                            "tool-summary",
                             "snapshot",
                             "snapshot-before",
                             "snapshot-after",
@@ -43133,20 +45372,6 @@
           }
         ]
       },
-      "TicketAccessToken": {
-        "type": "object",
-        "properties": {
-          "ticket": {
-            "type": "string"
-          },
-          "expires_in": {
-            "type": "integer",
-            "exclusiveMinimum": 0
-          }
-        },
-        "required": ["ticket", "expires_in"],
-        "additionalProperties": false
-      },
       "FileSystemSnapshotContent": {
         "type": "object",
         "properties": {
@@ -43614,6 +45839,10 @@
               "textID": {
                 "type": "string"
               },
+              "offset": {
+                "type": "integer",
+                "minimum": 0
+              },
               "delta": {
                 "type": "string"
               }
@@ -43675,6 +45904,10 @@
               "reasoningID": {
                 "type": "string"
               },
+              "offset": {
+                "type": "integer",
+                "minimum": 0
+              },
               "delta": {
                 "type": "string"
               }
@@ -43735,6 +45968,10 @@
               },
               "callID": {
                 "type": "string"
+              },
+              "offset": {
+                "type": "integer",
+                "minimum": 0
               },
               "delta": {
                 "type": "string"
@@ -44693,6 +46930,122 @@
         "required": ["id", "type", "data"],
         "additionalProperties": false
       },
+      "SessionVisceralTouched": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^evt_"
+          },
+          "metadata": {
+            "type": "object"
+          },
+          "type": {
+            "type": "string",
+            "enum": ["session.visceral.touched"]
+          },
+          "durable": {
+            "type": "object",
+            "properties": {
+              "aggregateID": {
+                "type": "string"
+              },
+              "seq": {
+                "type": "integer"
+              },
+              "version": {
+                "type": "integer"
+              }
+            },
+            "required": ["aggregateID", "seq", "version"],
+            "additionalProperties": false
+          },
+          "location": {
+            "$ref": "#/components/schemas/LocationRef"
+          },
+          "data": {
+            "type": "object",
+            "properties": {
+              "sessionID": {
+                "type": "string",
+                "pattern": "^ses"
+              },
+              "touch": {
+                "type": "string"
+              },
+              "intensity": {
+                "type": "number"
+              },
+              "at": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": ["sessionID", "touch", "intensity", "at"],
+            "additionalProperties": false
+          }
+        },
+        "required": ["id", "type", "data"],
+        "additionalProperties": false
+      },
+      "SessionVisceralActed": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^evt_"
+          },
+          "metadata": {
+            "type": "object"
+          },
+          "type": {
+            "type": "string",
+            "enum": ["session.visceral.acted"]
+          },
+          "durable": {
+            "type": "object",
+            "properties": {
+              "aggregateID": {
+                "type": "string"
+              },
+              "seq": {
+                "type": "integer"
+              },
+              "version": {
+                "type": "integer"
+              }
+            },
+            "required": ["aggregateID", "seq", "version"],
+            "additionalProperties": false
+          },
+          "location": {
+            "$ref": "#/components/schemas/LocationRef"
+          },
+          "data": {
+            "type": "object",
+            "properties": {
+              "sessionID": {
+                "type": "string",
+                "pattern": "^ses"
+              },
+              "verb": {
+                "type": "string"
+              },
+              "target": {
+                "type": "string"
+              },
+              "at": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": ["sessionID", "verb", "target", "at"],
+            "additionalProperties": false
+          }
+        },
+        "required": ["id", "type", "data"],
+        "additionalProperties": false
+      },
       "McpToolsChanged": {
         "type": "object",
         "properties": {
@@ -44784,6 +47137,54 @@
               }
             },
             "required": ["mcpName", "url"],
+            "additionalProperties": false
+          }
+        },
+        "required": ["id", "type", "data"],
+        "additionalProperties": false
+      },
+      "NovagarbStatusChanged": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^evt_"
+          },
+          "metadata": {
+            "type": "object"
+          },
+          "type": {
+            "type": "string",
+            "enum": ["novagarb.status.changed"]
+          },
+          "durable": {
+            "type": "object",
+            "properties": {
+              "aggregateID": {
+                "type": "string"
+              },
+              "seq": {
+                "type": "integer"
+              },
+              "version": {
+                "type": "integer"
+              }
+            },
+            "required": ["aggregateID", "seq", "version"],
+            "additionalProperties": false
+          },
+          "location": {
+            "$ref": "#/components/schemas/LocationRef"
+          },
+          "data": {
+            "type": "object",
+            "properties": {
+              "state": {
+                "type": "string",
+                "enum": ["off", "connected", "unavailable"]
+              }
+            },
+            "required": ["state"],
             "additionalProperties": false
           }
         },
@@ -45502,6 +47903,97 @@
         "required": ["id", "type", "properties"],
         "additionalProperties": false
       },
+      "EventSessionNextEmotionRead": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^evt_"
+          },
+          "type": {
+            "type": "string",
+            "enum": ["session.next.emotion.read"]
+          },
+          "properties": {
+            "type": "object",
+            "properties": {
+              "timestamp": {
+                "type": "number"
+              },
+              "sessionID": {
+                "type": "string",
+                "pattern": "^ses"
+              },
+              "messageID": {
+                "type": "string",
+                "pattern": "^msg_"
+              },
+              "emotion": {
+                "type": "string"
+              },
+              "sentences": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "text": {
+                      "type": "string"
+                    },
+                    "emotion": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["text", "emotion"],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": ["timestamp", "sessionID", "messageID", "emotion"],
+            "additionalProperties": false
+          }
+        },
+        "required": ["id", "type", "properties"],
+        "additionalProperties": false
+      },
+      "EventSessionNextReacted": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^evt_"
+          },
+          "type": {
+            "type": "string",
+            "enum": ["session.next.reacted"]
+          },
+          "properties": {
+            "type": "object",
+            "properties": {
+              "timestamp": {
+                "type": "number"
+              },
+              "sessionID": {
+                "type": "string",
+                "pattern": "^ses"
+              },
+              "messageID": {
+                "type": "string",
+                "pattern": "^msg_"
+              },
+              "reactions": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/SessionMessageReaction"
+                }
+              }
+            },
+            "required": ["timestamp", "sessionID", "messageID", "reactions"],
+            "additionalProperties": false
+          }
+        },
+        "required": ["id", "type", "properties"],
+        "additionalProperties": false
+      },
       "EventSessionNextAgentSwitched": {
         "type": "object",
         "properties": {
@@ -45632,96 +48124,6 @@
         "required": ["id", "type", "properties"],
         "additionalProperties": false
       },
-      "EventSessionNextModeSwitched": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "pattern": "^evt_"
-          },
-          "type": {
-            "type": "string",
-            "enum": ["session.next.mode.switched"]
-          },
-          "properties": {
-            "type": "object",
-            "properties": {
-              "timestamp": {
-                "type": "number"
-              },
-              "sessionID": {
-                "type": "string",
-                "pattern": "^ses"
-              },
-              "messageID": {
-                "type": "string",
-                "pattern": "^msg_"
-              },
-              "permissionMode": {
-                "type": "string",
-                "enum": ["plan", "ask", "surgical", "bypass", "yolo"]
-              }
-            },
-            "required": ["timestamp", "sessionID", "messageID", "permissionMode"],
-            "additionalProperties": false
-          }
-        },
-        "required": ["id", "type", "properties"],
-        "additionalProperties": false
-      },
-      "EventSessionNextPermissionChanged": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "pattern": "^evt_"
-          },
-          "type": {
-            "type": "string",
-            "enum": ["session.next.permission.changed"]
-          },
-          "properties": {
-            "type": "object",
-            "properties": {
-              "timestamp": {
-                "type": "number"
-              },
-              "sessionID": {
-                "type": "string",
-                "pattern": "^ses"
-              },
-              "messageID": {
-                "type": "string",
-                "pattern": "^msg_"
-              },
-              "op": {
-                "type": "string",
-                "enum": ["raise", "lower"]
-              },
-              "previous": {
-                "type": "string",
-                "enum": ["plan", "ask", "surgical", "bypass", "yolo"]
-              },
-              "mode": {
-                "type": "string",
-                "enum": ["plan", "ask", "surgical", "bypass", "yolo"]
-              },
-              "ceiling": {
-                "type": "string",
-                "enum": ["plan", "ask", "surgical", "bypass", "yolo"]
-              },
-              "justification": {
-                "type": "string",
-                "minLength": 1
-              }
-            },
-            "required": ["timestamp", "sessionID", "messageID", "op", "previous", "mode", "ceiling", "justification"],
-            "additionalProperties": false
-          }
-        },
-        "required": ["id", "type", "properties"],
-        "additionalProperties": false
-      },
       "EventSessionNextStrictSwitched": {
         "type": "object",
         "properties": {
@@ -45797,7 +48199,6 @@
                   "affective",
                   "thinkingBudget",
                   "surgicalEdits",
-                  "askBeforeChanges",
                   "safeMode",
                   "contextBudget",
                   "shortChat"
@@ -46609,6 +49010,9 @@
                             "memory-search",
                             "memory-rerank",
                             "compaction",
+                            "exit-review",
+                            "nudge-judge",
+                            "tool-summary",
                             "snapshot",
                             "snapshot-before",
                             "snapshot-after",
@@ -46839,6 +49243,10 @@
               "textID": {
                 "type": "string"
               },
+              "offset": {
+                "type": "integer",
+                "minimum": 0
+              },
               "delta": {
                 "type": "string"
               }
@@ -46998,6 +49406,10 @@
               },
               "reasoningID": {
                 "type": "string"
+              },
+              "offset": {
+                "type": "integer",
+                "minimum": 0
               },
               "delta": {
                 "type": "string"
@@ -47161,6 +49573,10 @@
               },
               "callID": {
                 "type": "string"
+              },
+              "offset": {
+                "type": "integer",
+                "minimum": 0
               },
               "delta": {
                 "type": "string"
@@ -48292,6 +50708,78 @@
         "required": ["id", "type", "properties"],
         "additionalProperties": false
       },
+      "EventSessionVisceralTouched": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^evt_"
+          },
+          "type": {
+            "type": "string",
+            "enum": ["session.visceral.touched"]
+          },
+          "properties": {
+            "type": "object",
+            "properties": {
+              "sessionID": {
+                "type": "string",
+                "pattern": "^ses"
+              },
+              "touch": {
+                "type": "string"
+              },
+              "intensity": {
+                "type": "number"
+              },
+              "at": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": ["sessionID", "touch", "intensity", "at"],
+            "additionalProperties": false
+          }
+        },
+        "required": ["id", "type", "properties"],
+        "additionalProperties": false
+      },
+      "EventSessionVisceralActed": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^evt_"
+          },
+          "type": {
+            "type": "string",
+            "enum": ["session.visceral.acted"]
+          },
+          "properties": {
+            "type": "object",
+            "properties": {
+              "sessionID": {
+                "type": "string",
+                "pattern": "^ses"
+              },
+              "verb": {
+                "type": "string"
+              },
+              "target": {
+                "type": "string"
+              },
+              "at": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": ["sessionID", "verb", "target", "at"],
+            "additionalProperties": false
+          }
+        },
+        "required": ["id", "type", "properties"],
+        "additionalProperties": false
+      },
       "EventMcpToolsChanged": {
         "type": "object",
         "properties": {
@@ -48339,6 +50827,32 @@
               }
             },
             "required": ["mcpName", "url"],
+            "additionalProperties": false
+          }
+        },
+        "required": ["id", "type", "properties"],
+        "additionalProperties": false
+      },
+      "EventNovagarbStatusChanged": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^evt_"
+          },
+          "type": {
+            "type": "string",
+            "enum": ["novagarb.status.changed"]
+          },
+          "properties": {
+            "type": "object",
+            "properties": {
+              "state": {
+                "type": "string",
+                "enum": ["off", "connected", "unavailable"]
+              }
+            },
+            "required": ["state"],
             "additionalProperties": false
           }
         },
@@ -48664,6 +51178,18 @@
       "description": "Peer-to-peer ingress. Open to strangers on purpose; guarded by proof-of-work and signatures."
     },
     {
+      "name": "clientState",
+      "description": "State the client would otherwise keep on its own disk, kept on its home server instead."
+    },
+    {
+      "name": "deviceLink",
+      "description": "Devices lent to this server's agents."
+    },
+    {
+      "name": "deviceSocket",
+      "description": "The device socket itself."
+    },
+    {
       "name": "config",
       "description": "Experimental HttpApi config routes."
     },
@@ -48721,7 +51247,7 @@
     },
     {
       "name": "session control",
-      "description": "What a session runs WITH: switch its agent, model, responder, permission mode, folder, strictness, features and prompt override, and dispatch a shell or slash command."
+      "description": "What a session runs WITH: switch its agent, model, responder, folder, strictness, features and prompt override, and dispatch a shell or slash command."
     },
     {
       "name": "session runtime",
@@ -48814,6 +51340,10 @@
     {
       "name": "log",
       "description": "The instance's own activity log, read-only."
+    },
+    {
+      "name": "novagarb",
+      "description": "The optional NovaGarb media studio: its connection, a voice for replies and ears for spoken messages."
     }
   ]
 }

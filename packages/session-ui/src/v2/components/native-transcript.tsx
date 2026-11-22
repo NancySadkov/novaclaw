@@ -1,4 +1,3 @@
-import { unsummarizedFold } from "./compaction-label"
 import {
   createContext,
   createEffect,
@@ -23,7 +22,6 @@ import type {
   SessionMessageCompaction,
   SessionMessageCompactionStatus,
   SessionMessageColleague,
-  SessionMessagePermissionChanged,
   SessionMessageShell,
   SessionMessageSynthetic,
   SessionMessageSystem,
@@ -31,12 +29,13 @@ import type {
   SessionStatus,
 } from "@novaclaw/sdk/v2"
 import { isSteerText, stripSteerProvenance, stripAutomatedEcho } from "@novaclaw/core/session/steer-provenance"
-import { isNotice, isOutage } from "@novaclaw/core/session/notice"
+import { SummaryText } from "@novaclaw/core/session/summary-text"
+import { isFelt, isNotice, isOutage, isVisceralThoughtRecord } from "@novaclaw/core/session/notice"
 import { SessionOrigin } from "@novaclaw/core/session/origin"
 import { Token } from "@novaclaw/core/util/token"
 import { isInFlightAssistant, isOptimistic, unqueuedPending } from "../message-fold"
 import { answerStart, foldClosing, groupTurns, nestToolWork, stableGroups, type TurnGroup } from "../turn-group"
-import { groupToolRuns, toolRunSummary, type AssistantFragment, type ToolRun } from "../tool-runs"
+import { groupToolRuns, toolRunLead, toolRunSummary, type AssistantFragment, type ToolRun } from "../tool-runs"
 import { foldFaultRuns, type FaultRun } from "../fault-runs"
 import { foldNoticeRuns, type NoticeRun } from "../notice-runs"
 import { reasoningTokenLabel } from "./reasoning-count"
@@ -52,7 +51,9 @@ import {
   type ReasoningFoldMode,
 } from "../reasoning-fold"
 import { turnIsRunning, turnOutcome } from "./turn-receipt"
+import { EXIT_PART, writtenAnswer } from "../answer-text"
 import { BasicToolV2 } from "./basic-tool-v2"
+import { UserAttachments } from "./user-attachments"
 import { ToolErrorCardV2 } from "./tool-error-card-v2"
 import {
   sessionErrorDisplay,
@@ -76,6 +77,7 @@ import {
   seconds,
   type TurnTiming,
 } from "./turn-receipt"
+
 
 type FoldModes = { reasoning: ReasoningFoldMode; tool: ReasoningFoldMode; settled: boolean }
 const defaultFoldModes: Accessor<FoldModes> = () => ({ reasoning: "collapsed", tool: "collapsed", settled: true })
@@ -118,14 +120,25 @@ function MessageTimestamp(props: { created: unknown }) {
 }
 
 type TranscriptActions = {
+  agentName?: (agentID: string) => string | undefined
   onReplyColleague?: (messageID: string, text: string, replyID: string) => void | Promise<void>
   onRevert?: (messageID: string) => void
   onRetry?: (messageID: string) => void | Promise<void>
   onChooseModel?: () => void
   onUnpinDevice?: (sessionID: string) => void | Promise<void>
   onStopCommand?: (callID: string, reason: string) => void | Promise<void>
+  onSpeak?: (messageID: string, text: string) => void
+  speakingMessageID?: string
+  onLike?: (messageID: string) => void
+  shown?: (messageID: string, part: number, text: string) => { readonly text: string; readonly pending: boolean }
 }
 const TranscriptActionsContext = createContext<Accessor<TranscriptActions>>(() => ({}))
+
+const useAgentName = () => {
+  const actions = useContext(TranscriptActionsContext)
+  return (agentID: string, names?: Readonly<Record<string, string>>): string =>
+    actions().agentName?.(agentID) ?? names?.[agentID] ?? agentID
+}
 const TranscriptMessagesContext = createContext<Accessor<readonly SessionMessage[]>>(() => [])
 const TranscriptDirectoryContext = createContext<Accessor<string | undefined>>(() => undefined)
 type ActiveToolWork = { toolID: string; timing: TurnTiming; tokens?: string; runStartedAt?: number }
@@ -138,6 +151,7 @@ function imageAttachmentsForCurrentRun(messages: readonly SessionMessage[]): num
 }
 
 export function NativeTranscript(props: {
+  agentName?: (agentID: string) => string | undefined
   onReplyColleague?: (messageID: string, text: string, replyID: string) => void | Promise<void>
   messages: readonly SessionMessage[]
   class?: string
@@ -149,6 +163,10 @@ export function NativeTranscript(props: {
   onChooseModel?: () => void
   onUnpinDevice?: (sessionID: string) => void | Promise<void>
   onStopCommand?: (callID: string, reason: string) => void | Promise<void>
+  onSpeak?: (messageID: string, text: string) => void
+  speakingMessageID?: string
+  onLike?: (messageID: string) => void
+  shown?: (messageID: string, part: number, text: string) => { readonly text: string; readonly pending: boolean }
   onCancelQueued?: (messageID: string) => void | Promise<void>
   onEditQueued?: (messageID: string, text: string) => void | Promise<void>
   status?: SessionStatus
@@ -171,10 +189,13 @@ export function NativeTranscript(props: {
       relation?: string
       turn?: "ask" | "answer" | "announce"
       announce?: boolean
+      names?: Readonly<Record<string, string>>
     }
   }[]
 }) {
   const i18n = useI18n()
+  const agentName = (agentID: string, names?: Readonly<Record<string, string>>): string =>
+    props.agentName?.(agentID) ?? names?.[agentID] ?? agentID
   const [toolFoldState, setToolFoldState] = createStore<Record<string, boolean>>({})
   const localToolFold = () => ({
     get: (key: string) => toolFoldState[key],
@@ -284,12 +305,17 @@ export function NativeTranscript(props: {
             <TranscriptMessagesContext.Provider value={() => props.messages}>
               <TranscriptActionsContext.Provider
                 value={() => ({
+                  agentName: props.agentName,
                   onRevert: props.onRevert,
                   onRetry: props.onRetry,
                   onReplyColleague: props.onReplyColleague,
                   onChooseModel: props.onChooseModel,
                   onUnpinDevice: props.onUnpinDevice,
                   onStopCommand: props.onStopCommand,
+                  onSpeak: props.onSpeak,
+                  speakingMessageID: props.speakingMessageID,
+                  onLike: props.onLike,
+                  shown: props.shown,
                 })}
               >
                 <div data-component="native-transcript" class={props.class}>
@@ -312,7 +338,9 @@ export function NativeTranscript(props: {
                           id={item.id}
                           text={item.text}
                           sender={
-                            item.origin.label ?? item.origin.sessionID ?? i18n.t("ui.transcript.colleague.unknown")
+                            item.origin.label === undefined
+                              ? i18n.t("ui.transcript.colleague.unknown")
+                              : agentName(item.origin.label, item.origin.names)
                           }
                           turn={item.origin.turn ?? (item.origin.announce === true ? "announce" : "ask")}
                         />
@@ -380,6 +408,7 @@ function Turn(props: {
   busy?: boolean
 }) {
   const i18n = useI18n()
+  const actions = useContext(TranscriptActionsContext)
   const body = () => props.group.body
   const running = () => !props.group.completed && (props.busy || body().some(isInFlightAssistant))
   const closing = () => {
@@ -488,15 +517,103 @@ function Turn(props: {
                 />
               }
             >
-              {(line) => (
+              {(line) => {
+                const shown = () => actions().shown?.(closingMessage.id, EXIT_PART, line()) ?? { text: line(), pending: false }
+                return (
                 <div data-slot="native-turn-outcome">
-                  <Markdown text={line()} cacheKey={`${closingMessage.id}:outcome`} />
+                  <Show when={shown().text.trim()}>
+                    <Markdown text={shown().text} cacheKey={`${closingMessage.id}:outcome`} streaming={shown().pending} />
+                  </Show>
+                  <Show when={shown().pending}>
+                    <div data-slot="native-voice-pending" aria-live="polite">
+                      <span data-slot="native-voice-pending-dot" aria-hidden="true" />
+                      <span>{i18n.t("ui.transcript.recording")}</span>
+                    </div>
+                  </Show>
+                  <AnswerActions
+                    messageID={closingMessage.id}
+                    text={line()}
+                    created={closingMessage.time.created}
+                    reactions={closingMessage.reactions}
+                  />
                 </div>
-              )}
+                )
+              }}
             </Show>
           </>
         )}
       </Show>
+    </div>
+  )
+}
+
+type ReactionEntry = { readonly emoji: string; readonly by: "agent" | "owner" }
+
+function Reactions(props: { reactions?: readonly ReactionEntry[]; label: (entry: ReactionEntry) => string }) {
+  return (
+    <Show when={props.reactions?.length}>
+      <div data-slot="native-reactions">
+        <For each={props.reactions}>
+          {(entry) => (
+            <span data-slot="native-reaction" data-by={entry.by} title={props.label(entry)} aria-label={props.label(entry)}>
+              {entry.emoji}
+            </span>
+          )}
+        </For>
+      </div>
+    </Show>
+  )
+}
+
+function AnswerActions(props: {
+  messageID: string
+  text: string
+  created: number
+  reactions?: readonly ReactionEntry[]
+}) {
+  const i18n = useI18n()
+  const actions = useContext(TranscriptActionsContext)
+  const speaking = () => actions().speakingMessageID === props.messageID
+  const liked = () => (props.reactions ?? []).some((entry) => entry.by === "owner")
+  return (
+    <div data-slot="native-msg-actions">
+      <Reactions
+        reactions={props.reactions?.filter((entry) => entry.by === "agent")}
+        label={(entry) => i18n.t("ui.message.reactedByColleague", { emoji: entry.emoji })}
+      />
+      <button
+        type="button"
+        data-slot="native-copy"
+        aria-label={i18n.t("ui.message.copyMessage")}
+        onClick={() => void navigator.clipboard?.writeText(props.text)}
+      >
+        {i18n.t("ui.message.copy")}
+      </button>
+      <Show when={actions().onSpeak}>
+        <button
+          type="button"
+          data-slot="native-speak"
+          data-speaking={speaking()}
+          aria-label={i18n.t(speaking() ? "ui.message.stopSpeaking" : "ui.message.speakMessage")}
+          aria-pressed={speaking()}
+          onClick={() => actions().onSpeak?.(props.messageID, props.text)}
+        >
+          {i18n.t(speaking() ? "ui.message.stop" : "ui.message.speak")}
+        </button>
+      </Show>
+      <Show when={actions().onLike}>
+        <button
+          type="button"
+          data-slot="native-like"
+          data-liked={liked()}
+          aria-label={i18n.t(liked() ? "ui.message.unlikeMessage" : "ui.message.likeMessage")}
+          aria-pressed={liked()}
+          onClick={() => actions().onLike?.(props.messageID)}
+        >
+          {liked() ? `${i18n.t("ui.message.liked")} 👍` : i18n.t("ui.message.like")}
+        </button>
+      </Show>
+      <MessageTimestamp created={props.created} />
     </div>
   )
 }
@@ -581,10 +698,28 @@ function AssistantSlice(props: { fragment: AssistantFragment; developer?: boolea
 function ToolRunGroup(props: { run: ToolRun; developer?: boolean; liveTiming?: boolean }) {
   const i18n = useI18n()
   const folds = useContext(ToolFoldContext)
-  const open = () => folds().get(props.run.key) ?? props.run.tools.some((part) => folds().get(`t:${part.id}`) === true)
+  const foldMode = useContext(ReasoningFoldContext)
+  const actions = useContext(TranscriptActionsContext)
+  const leadRecording = () =>
+    props.run.fragments.some(
+      (fragment) =>
+        fragment.lead &&
+        fragment.content.some(
+          (part) =>
+            part.type === "text" &&
+            actions().shown?.(fragment.message.id, fragment.message.content.indexOf(part), stripAutomatedEcho(part.text))
+              .pending === true,
+        ),
+    )
   const running = () =>
     props.run.tools.some((part) => part.state.status === "pending" || part.state.status === "running")
-  const failed = () => props.run.tools.some((part) => part.state.status === "error")
+  const open = () => {
+    const stored = folds().get(props.run.key)
+    if (stored !== undefined) return stored
+    if (props.run.tools.some((part) => folds().get(`t:${part.id}`) === true)) return true
+    if (running()) return true
+    return reasoningOpenDefault(foldMode().tool, true, foldMode().settled)
+  }
   const byKey = createMemo(() => new Map(props.run.fragments.map((fragment) => [fragment.key, fragment])))
   const fragments = () => (
     <For each={[...byKey().keys()]}>
@@ -598,29 +733,40 @@ function ToolRunGroup(props: { run: ToolRun; developer?: boolean; liveTiming?: b
     </For>
   )
   return (
-    <Show when={props.run.tools.length > 1} fallback={fragments()}>
-      <details data-slot="native-tool-run" open={open() || undefined}>
-        <summary
-          onClick={(event) => {
-            event.preventDefault()
-            folds().set(props.run.key, !open())
-          }}
-        >
-          <span data-slot="native-tool-run-summary">
-            <span>
-              {i18n.t("ui.transcript.usedTools")} {toolRunSummary(props.run.tools)}
+    <details data-slot="native-tool-run" open={open() || undefined}>
+      <summary
+        onClick={(event) => {
+          event.preventDefault()
+          folds().set(props.run.key, !open())
+        }}
+      >
+        <span data-slot="native-tool-run-summary">
+          <Show
+            when={toolRunLead(props.run, (messageID, part, text) => actions().shown?.(messageID, part, text).text ?? text)}
+          >
+            {(lead) => (
+              <span data-slot="native-tool-run-lead">
+                {lead()}
+                {" "}
+              </span>
+            )}
+          </Show>
+          <Show when={leadRecording()}>
+            <span data-slot="native-voice-pending" aria-live="polite">
+              <span data-slot="native-voice-pending-dot" aria-hidden="true" />
+              <span>{i18n.t("ui.transcript.recording")}</span>
             </span>
-            <Show when={running()}>
-              <span data-slot="native-working-dot" role="status" aria-label={i18n.t("ui.transcript.working")} />
-            </Show>
-            <Show when={failed()}>
-              <span data-slot="native-tool-run-failed">{i18n.t("ui.toolErrorCard.failed")}</span>
-            </Show>
+          </Show>
+          <span data-slot="native-tool-run-tools">
+            {i18n.t("ui.transcript.usedTools")} {toolRunSummary(props.run.tools)}
           </span>
-        </summary>
-        <div data-slot="native-tool-run-body">{fragments()}</div>
-      </details>
-    </Show>
+          <Show when={running()}>
+            <span data-slot="native-working-dot" role="status" aria-label={i18n.t("ui.transcript.working")} />
+          </Show>
+        </span>
+      </summary>
+      <div data-slot="native-tool-run-body">{fragments()}</div>
+    </details>
   )
 }
 
@@ -731,12 +877,14 @@ function NativeMessage(props: { message: SessionMessage; developer?: boolean; li
           <Show
             when={!isNotice(m().id)}
             fallback={
-              <SteerMessage text={m().text} cacheKey={m().id} />
+              <SteerMessage text={m().text} cacheKey={m().id} files={m().files} />
             }
           >
             <Show
               when={!isSteerText(m().text)}
-              fallback={<SteerMessage text={stripSteerProvenance(m().text)} cacheKey={`${m().id}:steer`} />}
+              fallback={
+                <SteerMessage text={stripSteerProvenance(m().text)} cacheKey={`${m().id}:steer`} files={m().files} />
+              }
             >
               <UserMessage message={m()} />
             </Show>
@@ -756,6 +904,7 @@ function NativeMessage(props: { message: SessionMessage; developer?: boolean; li
       <Match when={props.message.type === "synthetic" && props.message}>
         {(m) => {
           const message = m() as SessionMessageSynthetic
+          if (isFelt(message.id)) return <FeltMessage id={message.id} text={message.text} />
           if (isNotice(message.id)) return <SteerMessage text={message.text} cacheKey={message.id} />
           if (isOutage(message.id)) return <SteerMessage text={message.text} cacheKey={message.id} />
           if (isSteerText(message.text))
@@ -776,9 +925,6 @@ function NativeMessage(props: { message: SessionMessage; developer?: boolean; li
       </Match>
       <Match when={props.message.type === "compaction-status" && props.message}>
         {(m) => <CompactionMessage message={m()} />}
-      </Match>
-      <Match when={props.message.type === "permission-changed" && props.message}>
-        {(m) => <PermissionChangedMessage message={m() as SessionMessagePermissionChanged} />}
       </Match>
       {/* agent-switched / model-switched are internal state events — not shown to the user (they read
           as debug noise like "Switched to agent build"). The events stay in the durable log. */}
@@ -826,6 +972,17 @@ function QueuedMessage(props: {
   )
 }
 
+function FeltMessage(props: { id: string; text: string }) {
+  const i18n = useI18n()
+  return (
+    <BasicToolV2
+      data-slot="native-felt"
+      status="completed"
+      trigger={{ icon: toolIcon("feel"), title: i18n.t("ui.transcript.felt"), subtitle: props.text }}
+    />
+  )
+}
+
 function QueuedColleagueMessage(props: {
   id: string
   text: string
@@ -848,6 +1005,8 @@ function QueuedColleagueMessage(props: {
 function ColleagueMessage(props: { message: SessionMessageColleague }) {
   const i18n = useI18n()
   const actions = useContext(TranscriptActionsContext)
+  const agentName = useAgentName()
+  const sender = () => agentName(props.message.sender, props.message.names)
   const [draft, setDraft] = createSignal("")
   const [sending, setSending] = createSignal(false)
   const [error, setError] = createSignal("")
@@ -874,7 +1033,7 @@ function ColleagueMessage(props: { message: SessionMessageColleague }) {
       data-slot="native-colleague"
       data-message-id={props.message.id}
       open={actions().onReplyColleague ? true : undefined}
-      trigger={{ icon: toolIcon("colleague"), ...incomingColleagueRow(props.message, i18n.t) }}
+      trigger={{ icon: toolIcon("colleague"), ...incomingColleagueRow({ ...props.message, sender: sender() }, i18n.t) }}
     >
       <Markdown text={props.message.text} cacheKey={`${props.message.id}:colleague`} />
       <Show when={actions().onReplyColleague && props.message.senderSessionID}>
@@ -886,8 +1045,8 @@ function ColleagueMessage(props: { message: SessionMessageColleague }) {
           }}
         >
           <textarea
-            aria-label={i18n.t("ui.transcript.colleague.replyTo", { who: props.message.sender })}
-            placeholder={i18n.t("ui.transcript.colleague.replyTo", { who: props.message.sender })}
+            aria-label={i18n.t("ui.transcript.colleague.replyTo", { who: sender() })}
+            placeholder={i18n.t("ui.transcript.colleague.replyTo", { who: sender() })}
             class="min-h-20 w-full resize-y rounded-md border border-v2-border-border-base bg-v2-background-bg-base p-2 text-sm"
             value={draft()}
             disabled={sending()}
@@ -914,8 +1073,8 @@ function ColleagueMessage(props: { message: SessionMessageColleague }) {
 
 function UserMessage(props: { message: SessionMessageUser }) {
   const i18n = useI18n()
-  const badge = () => SessionOrigin.badge(props.message.origin)
   const actions = useContext(TranscriptActionsContext)
+  const badge = () => SessionOrigin.badge(props.message.origin, (agentID) => actions().agentName?.(agentID))
   const pending = () => isOptimistic(props.message)
   return (
     <div data-slot="native-user" data-message-id={props.message.id} data-pending={pending() ? "" : undefined}>
@@ -933,16 +1092,11 @@ function UserMessage(props: { message: SessionMessageUser }) {
         <Show when={props.message.text.trim()}>
           <Markdown text={props.message.text} cacheKey={props.message.id} />
         </Show>
-        <Show when={props.message.files?.length || props.message.agents?.length}>
-          <div data-slot="native-user-attachments">
-            <For each={props.message.files ?? []}>
-              {(file) => (
-                <span data-slot="native-chip">{file.name ?? file.mime ?? i18n.t("ui.message.attachment.alt")}</span>
-              )}
-            </For>
-            <For each={props.message.agents ?? []}>{(agent) => <span data-slot="native-chip">@{agent.name}</span>}</For>
-          </div>
-        </Show>
+        <UserAttachments files={props.message.files} agents={props.message.agents} />
+        <Reactions
+          reactions={props.message.reactions}
+          label={(entry) => i18n.t("ui.message.reactedByColleague", { emoji: entry.emoji })}
+        />
         <Show when={pending()}>
           <div data-slot="native-user-queued" aria-live="polite">
             <span data-slot="native-user-queued-dot" aria-hidden="true" />
@@ -971,13 +1125,14 @@ function UserMessage(props: { message: SessionMessageUser }) {
   )
 }
 
-function SteerMessage(props: { text: string; cacheKey?: string }) {
+function SteerMessage(props: { text: string; cacheKey?: string; files?: SessionMessageUser["files"] }) {
   const i18n = useI18n()
   return (
-    <details data-slot="native-notice" data-kind="steer">
+    <details data-slot="native-notice" data-kind="steer" open={(props.files?.length ?? 0) > 0 ? true : undefined}>
       <summary>{i18n.t("ui.transcript.steer")}</summary>
       <div data-slot="native-notice-body">
         <Markdown text={props.text} cacheKey={props.cacheKey} />
+        <UserAttachments files={props.files} />
       </div>
     </details>
   )
@@ -1002,13 +1157,7 @@ function AssistantMessage(props: {
         (c.type === "reasoning" && stripAutomatedEcho(c.text).trim().length > 0) ||
         c.type === "tool",
     )
-  const copyableText = () =>
-    props.message.content
-      .filter((c): c is Extract<typeof c, { type: "text" }> => c.type === "text")
-      .map((c) => stripAutomatedEcho(c.text))
-      .filter((text) => text.trim().length > 0)
-      .join("\n")
-      .trim()
+  const copyableText = () => writtenAnswer(props.message)
   const reasoningParts = createMemo(
     () => props.message.content.filter((c) => c.type === "reasoning" && c.text.trim().length > 0).length,
   )
@@ -1043,15 +1192,28 @@ function AssistantMessage(props: {
           <Switch>
             <Match when={part.type === "text" && part}>
               {(p) => {
-                const text = () => stripAutomatedEcho(p().text)
+                const written = () => stripAutomatedEcho(p().text)
+                const shown = () =>
+                  actions().shown?.(props.message.id, props.message.content.indexOf(p()), written()) ?? {
+                    text: written(),
+                    pending: false,
+                  }
                 return (
-                  <Show when={text().trim()}>
+                  <Show when={written().trim()}>
                     <div data-slot="native-assistant-text">
-                      <Markdown
-                        text={text()}
-                        cacheKey={`${props.message.id}:${p().id}`}
-                        streaming={!props.message.time.completed}
-                      />
+                      <Show when={shown().text.trim()}>
+                        <Markdown
+                          text={shown().text}
+                          cacheKey={`${props.message.id}:${p().id}`}
+                          streaming={!props.message.time.completed || shown().pending}
+                        />
+                      </Show>
+                      <Show when={shown().pending}>
+                        <div data-slot="native-voice-pending" aria-live="polite">
+                          <span data-slot="native-voice-pending-dot" aria-hidden="true" />
+                          <span>{i18n.t("ui.transcript.recording")}</span>
+                        </div>
+                      </Show>
                     </div>
                   </Show>
                 )
@@ -1126,17 +1288,12 @@ function AssistantMessage(props: {
         </details>
       </Show>
       <Show when={showChrome() && props.message.time.completed && copyableText()}>
-        <div data-slot="native-msg-actions">
-          <button
-            type="button"
-            data-slot="native-copy"
-            aria-label={i18n.t("ui.message.copyMessage")}
-            onClick={() => void navigator.clipboard?.writeText(copyableText())}
-          >
-            {i18n.t("ui.message.copy")}
-          </button>
-          <MessageTimestamp created={props.message.time.created} />
-        </div>
+        <AnswerActions
+          messageID={props.message.id}
+          text={copyableText()}
+          created={props.message.time.created}
+          reactions={props.message.reactions}
+        />
       </Show>
     </div>
   )
@@ -1382,6 +1539,8 @@ function FaultCard(props: {
 }
 
 function ReasoningPart(props: { part: SessionMessageAssistantReasoning; tokens?: number; cacheKey?: string }) {
+  if (isVisceralThoughtRecord(props.part.id)) return null
+  if (props.part.id.startsWith("felt-")) return <FeltMessage id={props.part.id} text={props.part.text.replace(/^\*|\*$/g, "")} />
   const i18n = useI18n()
   const foldMode = useContext(ReasoningFoldContext)
   const toolFold = useContext(ToolFoldContext)
@@ -1415,7 +1574,7 @@ function ReasoningPart(props: { part: SessionMessageAssistantReasoning; tokens?:
         </Show>
       </summary>
       <div data-slot="native-reasoning-body">
-        <Markdown text={props.part.text} cacheKey={props.cacheKey} />
+        <Markdown text={props.part.text.replaceAll("~", "\\~")} cacheKey={props.cacheKey} />
       </div>
     </details>
   )
@@ -1523,11 +1682,16 @@ function ToolPart(props: {
         />
       </Match>
 
-      <Match when={props.part.name !== "bash" && props.part.state.status === "error" && props.part.state}>
+      <Match when={props.part.state.status === "error" && props.part.state}>
         {(state) => (
           <ToolErrorCardV2
             data-slot="native-tool"
-            title={meta().title}
+            title={
+              <>
+                {props.part.name === "bash" ? bashTitle() : meta().title}
+                <span data-slot="native-tool-failed">{i18n.t("ui.toolErrorCard.failed")}</span>
+              </>
+            }
             subtitle={faultText(sessionErrorDisplay(state().error))}
             suffix={
               <>
@@ -1772,42 +1936,6 @@ function NoticeMessage(props: {
   )
 }
 
-const PERMISSION_KEY = {
-  plan: "ui.transcript.permission.plan",
-  ask: "ui.transcript.permission.ask",
-  surgical: "ui.transcript.permission.surgical",
-  bypass: "ui.transcript.permission.bypass",
-  yolo: "ui.transcript.permission.yolo",
-} as const
-
-function PermissionChangedMessage(props: { message: SessionMessagePermissionChanged }) {
-  const i18n = useI18n()
-  const raised = () => props.message.op === "raise"
-  return (
-    <section
-      data-slot="native-permission-card"
-      data-direction={props.message.op}
-      aria-label={i18n.t("ui.transcript.permission.aria")}
-    >
-      <div data-slot="native-permission-card-icon" aria-hidden="true">
-        {raised() ? "↑" : "↓"}
-      </div>
-      <div data-slot="native-permission-card-body">
-        <div data-slot="native-permission-card-title">
-          {i18n.t(raised() ? "ui.transcript.permission.raised" : "ui.transcript.permission.lowered")}
-        </div>
-        <div data-slot="native-permission-card-levels">
-          {i18n.t(PERMISSION_KEY[props.message.previous])} → {i18n.t(PERMISSION_KEY[props.message.mode])}
-        </div>
-        <blockquote data-slot="native-permission-card-reason">{props.message.justification}</blockquote>
-        <div data-slot="native-permission-card-ceiling">
-          {i18n.t("ui.transcript.permission.ceiling", { level: i18n.t(PERMISSION_KEY[props.message.ceiling]) })}
-        </div>
-      </div>
-    </section>
-  )
-}
-
 function CompactionMessage(props: { message: SessionMessageCompaction | SessionMessageCompactionStatus }) {
   const i18n = useI18n()
   const [now, setNow] = createSignal(Date.now())
@@ -1819,6 +1947,7 @@ function CompactionMessage(props: { message: SessionMessageCompaction | SessionM
   })
   const elapsed = () => seconds(elapsedMs(props.message.time.created, props.message.time.completed, now()))
   const status = () => (props.message.type === "compaction-status" ? props.message.status : undefined)
+  const summary = () => (props.message.type === "compaction" ? SummaryText.unwrap(props.message.summary) : "")
   const label = () => {
     const phase = status()
     if (phase !== undefined && phase !== "failed") {
@@ -1833,13 +1962,8 @@ function CompactionMessage(props: { message: SessionMessageCompaction | SessionM
       return elapsed()
         ? i18n.t("ui.transcript.compaction.failed", { time: elapsed()! })
         : i18n.t("ui.transcript.compaction.failed.short")
-    const fold = unsummarizedFold(props.message.metadata)
-    if (fold !== undefined) {
-      const time = elapsed() ?? "0:00"
-      if (fold === "no-slot") return i18n.t("ui.transcript.compacted.no-slot", { time })
-      if (fold === "slice-ended") return i18n.t("ui.transcript.compacted.slice-ended", { time })
-      return i18n.t("ui.transcript.compacted.unsummarized", { time })
-    }
+    if (summary() === "")
+      return i18n.t("ui.transcript.compacted.unsummarized", { time: elapsed() ?? "0:00" })
     return elapsed() ? i18n.t("ui.transcript.compacted.in", { time: elapsed()! }) : i18n.t("ui.transcript.compacted")
   }
   return (
@@ -1847,14 +1971,11 @@ function CompactionMessage(props: { message: SessionMessageCompaction | SessionM
       <div data-slot="native-compaction-divider" aria-live={pending() ? "polite" : undefined}>
         {label()}
       </div>
-      <Show when={props.message.type === "compaction" ? props.message.summary.trim() : ""}>
+      <Show when={summary()}>
         <details data-slot="native-notice">
           <summary>{i18n.t("ui.transcript.summary")}</summary>
           <div data-slot="native-notice-body">
-            <Markdown
-              text={props.message.type === "compaction" ? props.message.summary : ""}
-              cacheKey={`${props.message.id}:summary`}
-            />
+            <Markdown text={summary()} cacheKey={`${props.message.id}:summary`} />
           </div>
         </details>
       </Show>

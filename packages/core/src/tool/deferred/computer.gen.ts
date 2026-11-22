@@ -7,7 +7,6 @@ import { Image } from "../../image"
 import { Location } from "../../location"
 import { Offline } from "../../offline"
 import { AppProcess } from "../../process"
-import { PermissionV2 } from "../../permission"
 import { SessionComponentRegistry } from "../../session/component-registry"
 import { SessionStore } from "../../session/store"
 import { ToolRegistry } from ".././registry"
@@ -17,7 +16,7 @@ name: "tool/computer",
 layer: LazyBuiltin.layer({
 definition: new ToolDefinition({
   "name": "computer",
-  "description": "Observe and control a graphical desktop: bind, screenshot, move, click, type, key, scroll, copy text.\n\nPreferred keyboard call: {\"action\":\"key\",\"keys\":\"ctrl+o\"}. Nova also normalizes the common Computer Use forms {\"action\":\"keypress\",\"keys\":[\"CTRL\",\"O\"]} and {\"action\":\"keyDown\",\"buttons\":[\"ctrl\",\"o\"]}.\n\nFor tasks with no API and no text interface — a native app, a game, a site that will not work headlessly. Prefer a dedicated tool when one exists; this is the slow fallback.\n\n`bind` is the ONLY real-desktop entry. On Windows, give the approved executable basename in `app` (for example `dosbox-x.exe`); Nova finds exactly one visible top-level window and binds its HWND/PID/executable identity. On X11, approval gives the human 60 seconds to click one window on `display`. Later calls can see and address only that exact application window; ordinary actions use the durable grant.\n\n`screenshot` returns the captured image in its own result — look at it directly; do not call `read` on the path.\n\nOn Windows, x/y use the vision model's 0–1000 logical grid from top-left to bottom-right, independent of window size. X11 uses screenshot pixels. Screenshot first and read the target off it; never reuse a position from before an action, because what you clicked may have moved it.\n\nOn an approved Windows application, `copy_text` atomically selects all, copies, and returns text from that exact foreground window. It never reads old clipboard contents. Use it for a long browser article after a screenshot proves the correct page is open.\n\n⚠️ Verify by looking: a click that lands on nothing still reports success, so the only evidence it worked is the screen changing.",
+  "description": "Observe and control a graphical desktop: bind, screenshot, read_text, elements, move, click, type, key, scroll.\n\nPreferred keyboard call: {\"action\":\"key\",\"keys\":\"ctrl+o\"}. Nova also normalizes the common Computer Use forms {\"action\":\"keypress\",\"keys\":[\"CTRL\",\"O\"]} and {\"action\":\"keyDown\",\"buttons\":[\"ctrl\",\"o\"]}.\n\nFor tasks with no API and no text interface — a native app, a game, a site that will not work headlessly. Prefer a dedicated tool when one exists; this is the slow fallback.\n\n`bind` is the ONLY real-desktop entry. On Windows, give the approved executable basename in `app` (for example `firefox.exe`). When that application has several windows, also give `title` with a distinctive part of the window title (for example \"Gmail\"); the refusal lists the open titles. Nova binds that window's HWND/PID/executable identity. On X11, approval gives the human 60 seconds to click one window on `display`. Later calls can see and address only that exact application window; ordinary actions use the durable grant.\n\nOn Windows the bound window is driven IN THE BACKGROUND: Nova never calls an activation, focus or pointer API, never types through the human's keyboard and never touches the clipboard. Every input is addressed to that one window and never takes the human's pointer, keyboard focus or clipboard, so several officers can drive different windows while the human keeps working. A `click` by `target` invokes the named control through the accessibility tree; on a fully covered Firefox Gmail window that opened a message and returned to the inbox, and the program's own brief raise was handed back in about 300 ms. A `click` by x/y posts mouse messages, which some programs ignore while inactive; `method:\"accessibility\"` performs the control's own action and briefly raises the window, and NovaClaw hands the foreground straight back (measured 220–266 ms). A covered window is fine. A minimized window is never restored, because that would put it on the human's screen: read_text and elements still work, but actions ask the human to restore it first.\n\n`read_text` returns the text the window currently contains (for a browser: the page in the visible tab), read through the accessibility tree. It needs no pixels and no focus. Prefer it over a screenshot whenever the goal is to read: a page, an inbox, a message, a document.\n\n`assist` is the exception for a program that ignores input while it is not foreground. With the human's permission — they list the executable in `computer.assist` — Nova redirects the window-state imports the program checks (foreground, active window, focus, cursor) so it accepts input while it stays in the background. It is refused for a program the human has not named, and `unassist` writes the original imports back. The human's screen, pointer and keyboard stay theirs. A program that resolves those functions at runtime instead of through its import table — Firefox is one — cannot be assisted at all; for those, read and click by `target`.\n\n`elements` lists what the window is showing, starting with the page name, then its clickable things (links, buttons, fields, tabs, list rows) as `x,y role \"name\"`. Give `match` to keep only names containing that text. Only what is inside the visible page is listed, so scroll and list again to reach the rest.\n\nTo click one of them, pass its exact `name` as `target`. A `target` click invokes that named control inside the page you just read: it cannot land on another tab, and it cannot miss because the page moved. Pass `x` and `y` only when `target` is unavailable or you need a right-click, a double-click or a drag: a positional click goes to whichever tab the window is showing, so it can act on a different page than `read_text` returned.\n\n`screenshot` returns the captured image in its own result — look at it directly; do not call `read` on the path. A browser stops repainting while other windows cover it completely; the result says so when that is the case, and then `read_text` and `elements` are the trustworthy view.\n\nOn Windows, x/y use the vision model's 0–1000 logical grid from top-left to bottom-right of the bound window, independent of window size. X11 uses screenshot pixels. Read the target off a fresh `elements` list or screenshot; never reuse a position from before an action, because what you clicked may have moved it. When the binding has several tabs, name the element in `target` instead: a point means something different on every tab.\n\n⚠️ Verify by looking: a click that lands on nothing still reports success, so the only evidence it worked is `read_text`, `elements` or the screen changing.",
   "inputSchema": {
     "$ref": "#/$defs/ComputerTool.Input",
     "$defs": {
@@ -48,6 +47,10 @@ definition: new ToolDefinition({
               "scroll",
               "scroll_down",
               "copy_text",
+              "read_text",
+              "elements",
+              "assist",
+              "unassist",
               "cursor"
             ],
             "description": "What to do."
@@ -72,7 +75,40 @@ definition: new ToolDefinition({
                 "type": "null"
               }
             ],
-            "description": "Windows executable basename used only by `bind`, e.g. \"dosbox-x.exe\" or \"chrome.exe\"."
+            "description": "Windows executable basename used only by `bind`, e.g. \"dosbox-x.exe\" or \"firefox.exe\"."
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Used only by Windows `bind`: a distinctive part of the window title, e.g. \"Gmail\", to pick one window when the application has several."
+          },
+          "match": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Used only by `elements`: keep only elements whose name contains this text (case-insensitive)."
+          },
+          "target": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Used only by `click` (Windows): the exact name of a control from `elements`. The control is invoked by identity inside the page the window is showing, so the click cannot land on another tab or on an element that has since moved. Prefer it over x/y; x/y route by position into whichever tab is visible."
           },
           "x": {
             "anyOf": [
@@ -120,6 +156,21 @@ definition: new ToolDefinition({
               }
             ],
             "description": "Mouse button for `click` (\"left\", \"middle\", or \"right\"). Defaults to left."
+          },
+          "method": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "mouse",
+                  "accessibility"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Used only by `click` with x/y: \"mouse\" (default) posts messages to the window and never activates it; \"accessibility\" performs the control's own action, for programs that ignore messages sent to an inactive window — it briefly raises the window and NovaClaw immediately hands the foreground back. Ignored when `target` is given."
           },
           "double": {
             "anyOf": [
@@ -355,7 +406,6 @@ load: () => import("../computer"),
 }),
 deps: [
     ToolRegistry.node,
-    PermissionV2.node,
     AppProcess.node,
     Location.node,
     Config.node,

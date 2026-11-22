@@ -18,6 +18,8 @@ export const CommunityPeerTable = sqliteTable("community_peer", {
   last_seen_at: integer(),
   source: text().notNull().default("px"),
   introduced_by: text(),
+  verified_at: integer(),
+  name: text(),
   ...Timestamps,
 })
 
@@ -61,4 +63,18 @@ export const CommunityObservationTable = sqliteTable(
     ...Timestamps,
   },
   (table) => [index("community_observation_subject_idx").on(table.subject, table.observed_at)],
+)
+
+export const CommunityAnnouncementTable = sqliteTable(
+  "community_announcement",
+  {
+    id: text().primaryKey(),
+    key: text().notNull(),
+    claimed_at: integer().notNull(),
+    title: text().notNull(),
+    body: text().notNull(),
+    signature: text().notNull(),
+    received_at: integer().notNull(),
+  },
+  (table) => [index("community_announcement_at_idx").on(table.claimed_at)],
 )

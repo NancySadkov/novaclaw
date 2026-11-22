@@ -144,3 +144,53 @@ describe("SessionDrive.decide", () => {
     expect(SessionDrive.decide({ type: "interactive" }, state, t0).kind).toBe("continue")
   })
 })
+
+describe("SessionDrive — opting out of exit reminders", () => {
+  test("an interactive officer that opted out ends its turn instead of being told to call exit", () => {
+    const state = SessionDrive.initialState(t0)
+    const optedOut = { operationMode: "interactive" as const, exitReminders: false }
+    expect(SessionDrive.decide({ type: "interactive" }, state, t0, undefined, optedOut).kind).toBe("idle")
+    expect(SessionDrive.decide({}, state, t0, undefined, optedOut).kind).toBe("idle")
+    const reminded = SessionDrive.decide({ type: "interactive" }, state, t0, undefined, {
+      operationMode: "interactive",
+      exitReminders: true,
+    })
+    expect(reminded.kind).toBe("continue")
+    if (reminded.kind === "continue") expect(reminded.message).toContain("Call the `exit` tool")
+    expect(
+      SessionDrive.decide({ type: "interactive" }, state, t0, undefined, { operationMode: "interactive" }).kind,
+    ).toBe("continue")
+  })
+
+  test("🔴 the opt-out never releases a delegated worker or an unattended goal from exit", () => {
+    const state = SessionDrive.initialState(t0)
+    expect(
+      SessionDrive.decide({ type: "sub-agent" }, state, t0, undefined, {
+        operationMode: "interactive",
+        exitReminders: false,
+      }).kind,
+    ).toBe("continue")
+    expect(
+      SessionDrive.decide({ type: "interactive" }, state, t0, undefined, {
+        operationMode: "unattended",
+        exitReminders: false,
+      }).kind,
+    ).toBe("continue")
+    expect(
+      SessionDrive.decide({ type: "goal-oriented" }, state, t0, undefined, {
+        operationMode: undefined,
+        exitReminders: false,
+      }).kind,
+    ).toBe("continue")
+  })
+
+  test("mayEndWithoutExit is the one rule settlement and drive share", () => {
+    const base = { shortChat: false, sessionType: "interactive", operationMode: "interactive" as const }
+    expect(SessionDrive.mayEndWithoutExit({ ...base, exitReminders: undefined })).toBeFalse()
+    expect(SessionDrive.mayEndWithoutExit({ ...base, exitReminders: true })).toBeFalse()
+    expect(SessionDrive.mayEndWithoutExit({ ...base, exitReminders: false })).toBeTrue()
+    expect(SessionDrive.mayEndWithoutExit({ ...base, shortChat: true, exitReminders: undefined })).toBeTrue()
+    expect(SessionDrive.mayEndWithoutExit({ ...base, sessionType: "sub-agent", exitReminders: false })).toBeFalse()
+    expect(SessionDrive.mayEndWithoutExit({ ...base, operationMode: "unattended", exitReminders: false })).toBeFalse()
+  })
+})

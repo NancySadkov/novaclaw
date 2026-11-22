@@ -1,5 +1,6 @@
 export * as ScratchHorizon from "./horizon"
 
+import fsp from "node:fs/promises"
 import path from "node:path"
 import { and, eq, isNull } from "drizzle-orm"
 import { Effect, Semaphore } from "effect"
@@ -40,6 +41,7 @@ export const sweep = (db: Db, roster: Record<string, readonly ConfigAgent.Info[]
         if (
           !AgentV2.isColleague({ id: agent, ...configured }) ||
           AgentV2.kindOf(configured) !== "agent" ||
+          configured?.scratchCleanup === false ||
           paused.has(agent)
         )
           continue
@@ -63,6 +65,7 @@ export const sweep = (db: Db, roster: Record<string, readonly ConfigAgent.Info[]
           if (path.dirname(folder) !== path.resolve(Scratch.root())) throw new Error(`Invalid scratch owner: ${agent}`)
           const trash = yield* Effect.tryPromise(() => ScratchTrash.open(folder))
           if (!trash) return false
+          yield* Effect.tryPromise(() => trash.ensureSaved())
           const memos = Durable.itemsOf(
             yield* db
               .select({ value: SessionComponentTable.value })
@@ -118,3 +121,21 @@ export const sweep = (db: Db, roster: Record<string, readonly ConfigAgent.Info[]
       return completed
     }),
   )
+
+export const pendingNotice = (db: Db, agent: string, sessionID: string): Effect.Effect<string | undefined> =>
+  Effect.gen(function* () {
+    const row = yield* db
+      .select()
+      .from(ScratchHorizonTable)
+      .where(eq(ScratchHorizonTable.agent, agent))
+      .get()
+      .pipe(Effect.orDie)
+    if (!row || row.session_id !== sessionID || row.phase !== "idle") return undefined
+    const size = yield* Effect.promise(() =>
+      fsp.stat(path.join(Scratch.forAgent(agent), ScratchTrash.LIST_NAME)).then(
+        (info) => (info.isFile() ? info.size : 0),
+        () => 0,
+      ),
+    )
+    return size > 0 ? String(row.cycle_at) : undefined
+  })

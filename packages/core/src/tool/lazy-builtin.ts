@@ -10,7 +10,7 @@ export function layer<Module extends { readonly layer: Layer.Any }>(options: {
   readonly definition: ToolDefinition
   readonly sideEffect: Tool.SideEffectClass
   readonly load: () => Promise<Module>
-  readonly available?: Effect.Effect<boolean, never, Layer.Services<Module["layer"]>>
+  readonly available?: Effect.Effect<ToolRegistry.Availability, never, Layer.Services<Module["layer"]>>
 }): Layer.Layer<never, never, Tools.Service | Layer.Services<Module["layer"]>> {
   return Layer.effectDiscard(
     Effect.gen(function* () {
@@ -41,8 +41,7 @@ export function layer<Module extends { readonly layer: Layer.Any }>(options: {
                     yield* Tool.validateRegistration(name, tool)
                     if (
                       JSON.stringify(Tool.definition(name, tool)) !== JSON.stringify(options.definition) ||
-                      Tool.sideEffect(tool) !== options.sideEffect ||
-                      Tool.permission(tool, name) !== name
+                      Tool.sideEffect(tool) !== options.sideEffect
                     )
                       return yield* Effect.die(
                         new Error("Lazy built-in metadata is stale; regenerate the built-in manifest"),

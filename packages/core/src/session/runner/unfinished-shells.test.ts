@@ -13,4 +13,22 @@ describe("unfinished background shells", () => {
     expect(message).toContain('{"job":"job_server","action":"stop"}')
     expect(message).toContain("then request exit again")
   })
+
+  test("a job whose shell exited names the processes it left behind, and the action that reaps them", () => {
+    const message = UnfinishedShells.exitNudge([
+      {
+        id: "job_probe",
+        sessionID: "ses_parent",
+        command: "python probe.py",
+        startedAt: 1,
+        survivors: [24796, 15844],
+      },
+    ])
+
+    expect(message).toContain("1 background shell command is still running")
+    expect(message).toContain("its shell already exited but 2 processes it started are still alive")
+    expect(message).toContain("pid 24796, 15844")
+    expect(message).toContain('{"job":"job_probe","action":"stop"}')
+    expect(message).not.toContain('"action":"wait"')
+  })
 })

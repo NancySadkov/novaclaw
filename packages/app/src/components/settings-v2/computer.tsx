@@ -9,7 +9,7 @@ import { useServer } from "@/context/server"
 import { shellStatus } from "@/utils/fs-api"
 import { SettingsListV2 } from "./parts/list"
 import { SettingsRowV2 } from "./parts/row"
-import { effectOf, showsUnsetWarning, withEffect, type PermissionEffect, type PermissionRule } from "./computer-rules"
+import { showsUnsetWarning } from "./computer-rules"
 import { SettingsExplainV2 } from "./explain"
 
 
@@ -30,17 +30,6 @@ export const SettingsComputerV2: Component = () => {
   const isWindows = createMemo(() => (shell()?.platform ?? "").toLowerCase() === "win32")
 
   const config = createMemo(() => (serverSync().data.config?.computer ?? {}) as ComputerConfig)
-  const rules = createMemo(() => (serverSync().data.config?.permissions ?? []) as PermissionRule[])
-
-  const currentEffect = createMemo<PermissionEffect>(() => effectOf(rules()))
-
-  const effectOptions = createMemo(() =>
-    (["ask", "allow", "deny"] as const).map((value) => ({
-      id: value,
-      value,
-      label: language.t(`settings.computer.permission.${value}` as never),
-    })),
-  )
 
   const save = async (patch: Record<string, unknown>, failed: string) => {
     try {
@@ -48,10 +37,6 @@ export const SettingsComputerV2: Component = () => {
     } catch (error) {
       showToast({ title: failed, description: error instanceof Error ? error.message : String(error) })
     }
-  }
-
-  const setEffect = async (effect: PermissionEffect) => {
-    await save({ permissions: withEffect(rules(), effect) }, language.t("settings.computer.save.failed"))
   }
 
   const saveField = async (key: keyof ComputerConfig, raw: string) => {
@@ -138,26 +123,6 @@ export const SettingsComputerV2: Component = () => {
             value={config().screenshotPath ?? ""}
             placeholder={isWindows() ? "%TEMP%\\novaclaw-computer.png" : "/tmp/novaclaw-computer.png"}
             onChange={(event) => void saveField("screenshotPath", event.currentTarget.value)}
-          />
-        </SettingsRowV2>
-
-        <SettingsRowV2
-          title={language.t("settings.computer.permission.name")}
-          description={language.t("settings.computer.permission.description")}
-        >
-          <SelectV2
-            appearance="inline"
-            data-action="settings-computer-permission"
-            options={effectOptions()}
-            current={effectOptions().find((o) => o.value === currentEffect()) ?? effectOptions()[0]}
-            placement="bottom-end"
-            gutter={6}
-            value={(o) => o.id}
-            label={(o) => o.label}
-            onSelect={(option) => {
-              if (!option || option.value === currentEffect()) return
-              void setEffect(option.value)
-            }}
           />
         </SettingsRowV2>
       </SettingsListV2>

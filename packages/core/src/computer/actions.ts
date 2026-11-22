@@ -24,7 +24,16 @@ export type Action =
   | { readonly kind: "screenshot"; readonly region?: Region }
   /** Move the pointer. Coordinates are PIXELS — convert with `ComputerCoordinates.toPixels` first. */
   | { readonly kind: "move"; readonly point: Point }
-  | { readonly kind: "click"; readonly button: Button; readonly point?: Point }
+  | {
+      readonly kind: "click"
+      readonly button: Button
+      readonly point?: Point
+      /** `accessibility` performs the control's action through the accessibility tree and briefly activates
+       * the window (the helper restores the previous foreground); `mouse` posts messages and never activates. */
+      readonly method?: "mouse" | "accessibility"
+      /** A control name from `elements`, invoked by identity instead of by position. */
+      readonly target?: string
+    }
   | { readonly kind: "double_click"; readonly point?: Point }
   /** Type literal text. The text is never parsed by a shell — see the module note. */
   | { readonly kind: "type"; readonly text: string }
@@ -32,8 +41,14 @@ export type Action =
   | { readonly kind: "type_submit"; readonly text: string }
   /** Press a key combination, e.g. `ctrl+s`, `Return`, `alt+Tab`. */
   | { readonly kind: "key"; readonly keys: string }
-  /** Select all and copy text from the exact approved foreground application. Windows only. */
+  /** Read the bound window's text through the accessibility tree, without focus or clipboard. Windows only. */
   | { readonly kind: "copy_text" }
+  /** List the bound window's clickable elements with their grid positions. Windows only. */
+  | { readonly kind: "elements"; readonly match?: string }
+  /** Redirect the bound program's window-state imports so it accepts input while it stays in the background. Windows only. */
+  | { readonly kind: "assist" }
+  /** Write the recorded original imports back. Windows only. */
+  | { readonly kind: "unassist" }
   | { readonly kind: "scroll"; readonly direction: ScrollDirection; readonly amount: number }
   /** Where the pointer is. Useful as a cheap liveness probe on the substrate. */
   | { readonly kind: "cursor" }
@@ -74,7 +89,12 @@ export const build = (action: Action, options: Options): Built => {
 
   switch (action.kind) {
     case "copy_text":
-      return { ok: false, reason: "copy_text is available only for an exact native Windows application binding" }
+      return { ok: false, reason: "read_text is available only for an exact native Windows application binding" }
+    case "elements":
+      return { ok: false, reason: "elements is available only for an exact native Windows application binding" }
+    case "assist":
+    case "unassist":
+      return { ok: false, reason: `${action.kind} is available only for an exact native Windows application binding` }
     case "screenshot": {
       const validateRegion = (r: Region): Invalid | undefined => {
         for (const [name, value] of [
@@ -129,6 +149,8 @@ export const build = (action: Action, options: Options): Built => {
 
     case "click":
     case "double_click": {
+      if (action.kind === "click" && action.target !== undefined)
+        return { ok: false, reason: "a click by `target` is available only for an exact native Windows application binding" }
       const code = action.kind === "click" ? BUTTON_CODE[action.button] : BUTTON_CODE.left
       if (code === undefined) return { ok: false, reason: `unknown button` }
       const commands: string[][] = []

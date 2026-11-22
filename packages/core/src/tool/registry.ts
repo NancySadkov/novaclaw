@@ -11,7 +11,6 @@ import {
 } from "@novaclaw/llm"
 import { Context, Effect, Layer, Scope } from "effect"
 import { AgentV2 } from "../agent"
-import { PermissionV2 } from "../permission"
 import { SessionMessage } from "../session/message"
 import { SessionSchema } from "../session/schema"
 import { ToolOutputStore } from "../tool-output-store"
@@ -24,7 +23,6 @@ import {
   definition,
   isDeferred,
   outputPreview,
-  permission,
   settle,
   sideEffect,
   validateRegistration,
@@ -84,11 +82,11 @@ export type ExecuteInput = {
 export interface Interface {
   readonly catalogue: () => Effect.Effect<ReadonlyArray<ToolCatalogue.Source>>
   readonly materialize: (
-    permissions?: PermissionV2.Ruleset | ReadonlyArray<PermissionV2.Ruleset>,
     offered?: (name: string) => boolean,
     discovered?: ReadonlySet<string>,
     variantOf?: (name: string) => string | undefined,
     nativeBudgetTokens?: number,
+    redirect?: Redirect,
   ) => Effect.Effect<Materialization>
   readonly register: (tools: Readonly<Record<string, AnyTool>>) => Effect.Effect<void, RegistrationError, Scope.Scope>
 }
@@ -127,7 +125,25 @@ const boundedNameList = (names: ReadonlyArray<string>): string => {
     : `${shown.join(", ")}, and ${names.length - shown.length} more`
 }
 
-const availabilityOf = new WeakMap<AnyTool, Effect.Effect<boolean>>()
+export type Availability = boolean | { readonly unavailable: string }
+
+export type Redirect = (
+  name: string,
+  input: unknown,
+) => Effect.Effect<{ readonly ran: boolean; readonly text: string }> | undefined
+
+const whyUnavailable = (availability: Availability): string | undefined =>
+  availability === true
+    ? undefined
+    : availability === false
+      ? "It is switched off on this instance."
+      : availability.unavailable
+
+const unavailableToolMessage = (name: string, reason: string) =>
+  `${name} is part of this instance but cannot be used right now: ${reason} Nothing ran. ` +
+  `No other tool does its work, so do not search for a replacement; say what is needed, or call it again once that has changed.`
+
+const availabilityOf = new WeakMap<AnyTool, Effect.Effect<Availability>>()
 const deferredDispatchers = new WeakSet<AnyTool>()
 
 export const withDeferredDispatcher = <T extends AnyTool>(tool: T): T => {
@@ -135,7 +151,7 @@ export const withDeferredDispatcher = <T extends AnyTool>(tool: T): T => {
   return tool
 }
 
-export const withAvailability = <T extends AnyTool>(tool: T, available: Effect.Effect<boolean>): T => {
+export const withAvailability = <T extends AnyTool>(tool: T, available: Effect.Effect<Availability>): T => {
   availabilityOf.set(tool, available)
   return tool
 }
@@ -349,11 +365,11 @@ const registryLayer = Layer.effect(
         return [...sources.values()].toSorted((a, b) => a.definition.name.localeCompare(b.definition.name))
       }),
       materialize: Effect.fn("ToolRegistry.materialize")(function* (
-        permissions: PermissionV2.Ruleset | ReadonlyArray<PermissionV2.Ruleset> = [],
-        offered = () => true,
+        offered: (name: string) => boolean = () => true,
         discovered = new Set<string>(),
         variantOf = () => undefined,
         nativeBudgetTokens?: number,
+        redirect: Redirect = () => undefined,
       ) {
         type MaterializedRegistration = Registration & { readonly server: string; readonly deferred: boolean }
         const registrations = new Map<string, MaterializedRegistration>()
@@ -366,18 +382,23 @@ const registryLayer = Layer.effect(
           if (registration)
             registrations.set(name, { ...registration, server: "core", deferred: isDeferred(registration.tool) })
         }
-        const layers: ReadonlyArray<PermissionV2.Ruleset> = isLayered(permissions) ? permissions : [permissions]
+        const unavailable = new Map<string, string>()
         for (const [name, registration] of registrations) {
-          if (layers.some((layer) => whollyDisabled(permission(registration.tool, name), layer))) {
-            registrations.delete(name)
-            continue
-          }
           if (!offered(name)) {
             registrations.delete(name)
             continue
           }
           const available = availabilityOf.get(registration.tool)
-          if (available !== undefined && !(yield* available)) registrations.delete(name)
+          if (available === undefined) continue
+          const reason = whyUnavailable(yield* available)
+          if (reason === undefined) continue
+          registrations.delete(name)
+          unavailable.set(name, reason)
+        }
+        const unavailableNames = [...unavailable.keys()]
+        const unavailableReasonFor = (name: string) => {
+          const resolved = resolveToolName(name, unavailableNames)
+          return resolved === undefined ? undefined : unavailableToolMessage(resolved, unavailable.get(resolved)!)
         }
         const nativeNames = new Set(
           nativeDefinitions(
@@ -438,6 +459,8 @@ const registryLayer = Layer.effect(
               }
               const nearResident = resolveToolName(name, residentNames)
               if (nearResident !== undefined) return callDirectly(nearResident)
+              const switchedOff = unavailableReasonFor(name)
+              if (switchedOff !== undefined) return Effect.fail(new ToolFailure({ message: switchedOff }))
               const hint = ToolRuntime.closestToolName(name, deferredNames)
               const available =
                 deferredNames.length === 0
@@ -463,8 +486,18 @@ const registryLayer = Layer.effect(
                     `Nothing ran. Available tools: ${boundedNameList(callableNames)}.`,
                 },
               })
+            const redirected = redirect(input.call.name, input.call.input)
+            if (redirected !== undefined)
+              return redirected.pipe(
+                Effect.map((answer) => ({ result: { type: answer.ran ? ("text" as const) : ("error" as const), value: answer.text } })),
+              )
             return Effect.succeed({
-              result: { type: "error", value: ToolRuntime.unknownToolMessage(input.call.name, callableNames) },
+              result: {
+                type: "error",
+                value:
+                  unavailableReasonFor(input.call.name) ??
+                  ToolRuntime.unknownToolMessage(input.call.name, callableNames),
+              },
             })
           },
         }
@@ -495,15 +528,6 @@ function stringifyStructured(value: unknown) {
   } catch {
     return String(value)
   }
-}
-
-const isLayered = (
-  permissions: PermissionV2.Ruleset | ReadonlyArray<PermissionV2.Ruleset>,
-): permissions is ReadonlyArray<PermissionV2.Ruleset> => permissions.length > 0 && Array.isArray(permissions[0])
-
-export function whollyDisabled(action: string, rules: PermissionV2.Ruleset) {
-  const rule = rules.findLast((rule) => Wildcard.match(action, rule.action))
-  return rule?.resource === "*" && rule.effect === "deny"
 }
 
 export const defaultLayer = layer.pipe(

@@ -134,14 +134,13 @@ const createAndReload = (body: Record<string, unknown>) =>
   )
 
 describe("session.create carries every per-chat switch a draft can stage", () => {
-  test("the kernel declares the eight switches this file is about", () => {
+  test("the kernel declares the seven switches this file is about", () => {
     expect(
       [...FEATURES].map(String).sort(),
       "SessionFeature.Name changed. Every case below iterates it, so they will keep passing over the NEW set — but a switch is only real once the payload schema (packages/protocol), the handler (./session.ts) AND the composer's create body (packages/app/.../prompt-input/submit.ts) all carry it. Check those three, then update this list.",
     ).toEqual(
       [
         "affective",
-        "askBeforeChanges",
         "contextBudget",
         "shortChat",
         "quality",
@@ -202,7 +201,7 @@ describe("session.create carries every per-chat switch a draft can stage", () =>
       stored["safeMode"],
       "safe mode did not survive create — `agent-jail.ts` tells the user to turn this off in Tuning, so it has to be possible to turn it ON there",
     ).toBe(true)
-    expect(stored["askBeforeChanges"], "setting one switch invented a stance for another").toBeUndefined()
+    expect(stored["surgicalEdits"], "setting one switch invented a stance for another").toBeUndefined()
   })
 
   test("a device affinity set on create reaches the persisted session", async () => {

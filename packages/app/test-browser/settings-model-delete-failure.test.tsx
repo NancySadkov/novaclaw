@@ -1,3 +1,4 @@
+import { testPlatform } from "./lib/test-platform"
 import { afterEach, describe, expect, test } from "bun:test"
 import { createStore } from "solid-js/store"
 import { render } from "solid-js/web"
@@ -85,7 +86,7 @@ function mount(options: { removeFails: boolean }) {
   document.body.appendChild(host)
   dispose = render(
     () => (
-      <PlatformProvider value={{ platform: "web" } as never}>
+      <PlatformProvider value={testPlatform()}>
         <SettingsProvider>
           <LanguageContext.Provider value={languageStub as never}>
             <GlobalContext.Provider value={globalStub as never}>

@@ -16,7 +16,7 @@ const assistant = (
     model: { providerID: "dgx-spark", id: "qwen3.6-35b" },
     content: [],
     time: { created },
-    context: { window: 32_000, estimatedTokens: 8_000, droppedMessages: 0, elidedOutputs: 0, findings },
+    context: { window: 32_000, estimatedTokens: 8_000, findings },
   }) as Assistant
 
 describe("Debug context findings", () => {
@@ -46,11 +46,8 @@ describe("Debug context findings", () => {
       target: "notes/plan.md",
       occurrences: 3,
       repeatedTokens: 4_250,
-      elided: true,
     })
-    expect(text).toBe(
-      "read output for “notes/plan.md” appeared 3 times; NovaClaw folded the repeats, saving about 4.3k repeated tokens.",
-    )
+    expect(text).toBe("read output for “notes/plan.md” appears 3 times and contains about 4.3k repeated tokens.")
     expect(text).not.toMatch(/score|health/i)
   })
 
@@ -85,17 +82,16 @@ describe("Debug context findings", () => {
     ).toContain("kept on purpose")
   })
 
-  test("explains an over-budget request as the last-moment refusal it is", () => {
+  test("explains an over-budget request as a summary that comes next, never dropped messages", () => {
     const text = formatContextFinding({
       kind: "budget-overrun",
       limitTokens: 235_929,
       afterTokens: 281_140,
-      keptMessages: 1,
-      droppedMessages: 42,
+      keptMessages: 43,
     })
     expect(text).toContain("45k tokens over")
-    expect(text).toContain("dropping 42 older message(s)")
-    expect(text).toContain("never dropped")
+    expect(text).toContain("summarizes the conversation")
+    expect(text).toContain("No message is dropped")
   })
 
   test("formats small and large token counts for scanning", () => {

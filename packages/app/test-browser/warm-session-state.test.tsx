@@ -1,3 +1,4 @@
+import { testPlatform } from "./lib/test-platform"
 import { afterEach, expect, test } from "bun:test"
 import { createSignal, getOwner, onCleanup, Suspense } from "solid-js"
 import { render } from "solid-js/web"
@@ -21,7 +22,7 @@ afterEach(() => {
 const mount = (view: () => import("solid-js").JSX.Element) => {
   host = document.createElement("div")
   document.body.append(host)
-  dispose = render(() => <PlatformProvider value={{ platform: "web" } as never}>{view()}</PlatformProvider>, host)
+  dispose = render(() => <PlatformProvider value={testPlatform()}>{view()}</PlatformProvider>, host)
 }
 
 test("model history never suspends a warm chat while desktop storage is pending", async () => {

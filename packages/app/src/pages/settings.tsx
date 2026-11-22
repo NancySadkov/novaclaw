@@ -10,7 +10,7 @@ export function SettingsPage() {
     navigate(target?.startsWith("/") && !target.startsWith("//") ? target : "/")
   }
   return (
-    <AppPage class="flex flex-col overflow-hidden">
+    <AppPage class="flex flex-col overflow-clip">
       <SettingsScreen defaultTab={query.tab} onDismiss={dismiss} />
     </AppPage>
   )

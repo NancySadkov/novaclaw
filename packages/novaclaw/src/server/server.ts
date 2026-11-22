@@ -43,6 +43,7 @@ type ListenOptions = CorsOptions & {
   mdnsDomain?: string
   portIntent?: "required" | "preferred"
   memoMap?: Layer.MemoMap
+  beforeBind?: () => Promise<void>
 }
 type ListenerState = {
   scope: Scope.Scope
@@ -126,7 +127,11 @@ function listenerLayer(opts: ListenOptions, port: number) {
     ),
   ).pipe(
     Layer.provideMerge(
-      Layer.tap(HttpApiApp.createRoutes(opts), () => Effect.sync(() => BootProfile.mark("server:services-built"))),
+      Layer.tap(HttpApiApp.createRoutes(opts), () =>
+        Effect.sync(() => BootProfile.mark("server:services-built")).pipe(
+          Effect.andThen(opts.beforeBind === undefined ? Effect.void : Effect.promise(opts.beforeBind)),
+        ),
+      ),
     ),
     Layer.provide(HttpRouter.layer),
     Layer.provideMerge(WebSocketTracker.layer),

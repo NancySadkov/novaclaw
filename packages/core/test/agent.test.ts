@@ -143,9 +143,8 @@ describe("AgentV2", () => {
       expect(agents.find((item) => item.id === AgentV2.NOVA_ID)?.avatar).toBeUndefined()
       expect(agents.some((item) => item.service === true)).toBe(false)
       expect(AgentV2.directReports(AgentV2.NOVA_ID, agents)).toEqual([])
-      for (const item of agents) {
-        expect(item.permissions.some((rule) => rule.action === "bash" && rule.effect !== "deny")).toBe(false)
-      }
+      expect(agents.find((item) => item.id === AgentV2.NOVA_ID)?.fullAccess).toBe(true)
+      for (const item of agents) if (item.id !== AgentV2.NOVA_ID) expect(item.fullAccess, String(item.id)).not.toBe(true)
     }),
   )
 

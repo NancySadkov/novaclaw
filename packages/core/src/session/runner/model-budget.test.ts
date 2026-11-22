@@ -10,7 +10,7 @@ describe("defaultThinkingBudget", () => {
     expect(defaultThinkingBudget(undefined, CONTEXT, OUTPUT)).toBe(32_000)
     expect(defaultThinkingBudget(undefined, 40_000, OUTPUT)).toBe(10_000)
     expect(defaultThinkingBudget(undefined, CONTEXT, 0)).toBe(32_000)
-    expect(defaultThinkingBudget(undefined, 0, OUTPUT)).toBe(0)
+    expect(defaultThinkingBudget(undefined, 0, OUTPUT)).toBeUndefined()
   })
 
   test("configured: honoured as given when reachable — including ABOVE the default", () => {

@@ -1,6 +1,9 @@
 import { AppNodeBuilder } from "@novaclaw/core/effect/app-node-builder"
 import { Database } from "@novaclaw/core/database/database"
 import { CommunityAnswer } from "@novaclaw/core/community/answer"
+import { CommunityAgentInbox } from "@novaclaw/core/community/agent-inbox"
+import { CommunityAnnouncement } from "@novaclaw/core/community/announcement"
+import { SessionV2 } from "@novaclaw/core/session"
 import { CommunityChannels } from "@novaclaw/core/community/channels"
 import { CommunityDirect } from "@novaclaw/core/community/dm"
 import { CommunityConsent } from "@novaclaw/core/community/consent"
@@ -29,10 +32,88 @@ import { LocationServiceMap } from "@novaclaw/core/location-services"
 import { AbsolutePath } from "@novaclaw/core/schema"
 import { Log } from "@novaclaw/schema/log"
 import { EffectBridge } from "@/effect/bridge"
-import { Duration, Effect, Option, Semaphore, Stream } from "effect"
+import { Duration, Effect, Option, Schedule, Semaphore, Stream } from "effect"
 import { HttpApiBuilder } from "effect/unstable/httpapi"
 import { InstanceHttpApi } from "../api"
 import { InvalidRequestError } from "../errors"
+
+export const DISCOVERY_INTERVAL = Duration.minutes(10)
+
+export const DISCOVERY_FIRST_DELAY = Duration.seconds(20)
+
+export const ensureOfficialRoom = Effect.fn("CommunityDiscovery.ensureOfficialRoom")(function* (
+  channels: CommunityChannels.Interface,
+) {
+  const official = CommunityTopic.canonical(CommunityChannels.DEFAULT_CHANNEL)
+  const joined = yield* channels.channels()
+  const left = yield* channels.archived()
+  if ([...joined, ...left].some((entry) => CommunityTopic.canonical(entry.name) === official)) return false
+  yield* channels.join(CommunityChannels.DEFAULT_CHANNEL)
+  return true
+})
+
+export const discoveryRound = Effect.fn("CommunityDiscovery.round")(function* (
+  deps: {
+    readonly sync: CommunitySync.Interface
+    readonly dht: CommunityDht.Interface
+    readonly channels: CommunityChannels.Interface
+    readonly fork?: (effect: Effect.Effect<void>) => void
+  },
+  supplied: readonly string[],
+) {
+  yield* ensureOfficialRoom(deps.channels)
+  const found = yield* Effect.promise(() => MDNS.browse())
+  const lan = found.map((entry) => entry.url)
+  const stored = CommunityConsent.storedConfig() as
+    | { community?: { seeds?: { enabled?: boolean; host?: string }; announce?: string } }
+    | undefined
+  const seedHost = stored?.community?.seeds?.host ?? CommunitySeeds.DEFAULT_SEED_HOST
+  const seeds = yield* CommunitySeeds.resolve({
+    ...(stored?.community?.seeds === undefined ? {} : { settings: stored.community.seeds }),
+  })
+
+  const announce = stored?.community?.announce
+  const viaDht = Effect.gen(function* () {
+    const addresses = yield* deps.dht.find(announce === undefined ? {} : { announce })
+    if (addresses.length > 0) yield* deps.sync.learnFrom(addresses, "dht")
+    yield* Log.event("community.dht.searched", { "community.peers": addresses.length })
+  }).pipe(Effect.catchCause(() => Effect.void))
+  if (deps.fork === undefined) yield* viaDht
+  else deps.fork(viaDht)
+
+  yield* deps.sync.learnFrom(lan, "lan")
+  yield* deps.sync.learnFrom(seeds, "dns")
+  yield* deps.sync.learnFrom(supplied, "manual")
+  const exchange = yield* deps.sync.discover()
+  yield* deps.sync.successions(undefined)
+  const announced = yield* deps.sync.exchangeAnnouncements()
+  return {
+    learned: exchange.learned,
+    asked: exchange.asked,
+    announcements: announced.learned,
+    seedsAsked: stored?.community?.seeds?.enabled !== false && seedHost !== undefined,
+    seedsFound: seeds.length,
+  }
+})
+
+export const backgroundDiscovery = Effect.gen(function* () {
+  const sync = yield* CommunitySync.Service
+  const dht = yield* CommunityDht.Service
+  const channels = yield* CommunityChannels.Service
+  yield* Effect.gen(function* () {
+    if (!CommunityConsent.participates(CommunityConsent.currentGate())) return
+    const round = yield* discoveryRound({ sync, dht, channels }, [])
+    yield* Log.event("community.discovery.background", {
+      "community.asked": round.asked,
+      "community.learned": round.learned,
+      "community.announcements": round.announcements,
+    })
+  }).pipe(
+    Effect.catchCause((cause) => Log.event("community.discovery.failed", { "community.cause": Log.fault(cause) })),
+    Effect.repeat(Schedule.spaced(DISCOVERY_INTERVAL)),
+    Effect.delay(DISCOVERY_FIRST_DELAY),
+  )
+})
 
 export const communityHandlers = HttpApiBuilder.group(InstanceHttpApi, "community", (handlers) =>
   Effect.gen(function* () {
@@ -51,6 +132,7 @@ export const communityHandlers = HttpApiBuilder.group(InstanceHttpApi, "communit
     const bridge = yield* EffectBridge.make()
     const posts = yield* CommunityPost.Service
     const successions = yield* CommunitySuccession.Store
+    const announcements = yield* CommunityAnnouncement.Service
 
     return (
       handlers
@@ -141,6 +223,7 @@ export const communityHandlers = HttpApiBuilder.group(InstanceHttpApi, "communit
             if (who === undefined) return { found: false }
 
             yield* peersStore.learn(who.networkID, [who.route], "manual")
+            yield* peersStore.verified(who.networkID, who.name)
             const added = yield* contacts
               .add({
                 networkID: who.networkID,
@@ -167,41 +250,11 @@ export const communityHandlers = HttpApiBuilder.group(InstanceHttpApi, "communit
                 refused: refusals,
               }
 
-            const found = yield* Effect.promise(() => MDNS.browse())
-            const lan = found.map((entry) => entry.url)
-            const supplied = ctx.payload.addresses ?? []
-            const stored = CommunityConsent.storedConfig() as
-              | { community?: { seeds?: { enabled?: boolean; host?: string }; announce?: string } }
-              | undefined
-            const seedHost = stored?.community?.seeds?.host ?? CommunitySeeds.DEFAULT_SEED_HOST
-            const seeds = yield* CommunitySeeds.resolve({
-              ...(stored?.community?.seeds === undefined ? {} : { settings: stored.community.seeds }),
-            })
-
-            const announce = stored?.community?.announce
-            bridge.fork(
-              Effect.gen(function* () {
-                const viaDht = yield* dht.find(announce === undefined ? {} : { announce })
-                if (viaDht.length > 0) yield* sync.learnFrom(viaDht, "dht")
-                yield* Log.event("community.dht.searched", { "community.peers": viaDht.length })
-              }).pipe(
-                Effect.catchCause(() => Effect.void),
-              ),
+            const round = yield* discoveryRound(
+              { sync, dht, channels, fork: (effect) => bridge.fork(effect) },
+              ctx.payload.addresses ?? [],
             )
-
-            yield* sync.learnFrom(lan, "lan")
-            yield* sync.learnFrom(seeds, "dns")
-            yield* sync.learnFrom(supplied, "manual")
-            const exchange = yield* sync.discover()
-
-            yield* sync.successions(undefined)
-            return {
-              learned: exchange.learned,
-              asked: exchange.asked,
-              peers: (yield* peersStore.list()).length,
-              seedsAsked: stored?.community?.seeds?.enabled !== false && seedHost !== undefined,
-              seedsFound: seeds.length,
-            }
+            return { ...round, peers: (yield* peersStore.list()).length }
           }),
         )
         .handle(
@@ -260,7 +313,15 @@ export const communityHandlers = HttpApiBuilder.group(InstanceHttpApi, "communit
             const published = (CommunityConsent.storedConfig() as { community?: { announce?: string } } | undefined)
               ?.community?.announce
             const announcedState = yield* dht.announced()
+            const name = InstanceIdentityStore.cleanName(
+              (CommunityConsent.storedConfig() as { community?: { name?: unknown } } | undefined)?.community?.name,
+            )
             return {
+              networkID: (yield* identity.identity()).networkID,
+              welcomed:
+                (CommunityConsent.storedConfig() as { community?: { welcomed?: unknown } } | undefined)?.community
+                  ?.welcomed === true,
+              ...(name === "" ? {} : { name }),
               participating: CommunityConsent.participates(gate),
               consented: gate.consented,
               enabled: gate.enabled,
@@ -372,6 +433,56 @@ export const communityHandlers = HttpApiBuilder.group(InstanceHttpApi, "communit
          * the history is about to be looked at.
          */
         .handle(
+          "instanceList",
+          Effect.fn("CommunityHttpApi.instanceList")(function* () {
+            const known = yield* contacts.list()
+            const learned = yield* peersStore.list()
+            const byID = new Map(learned.map((peer) => [peer.networkID, peer]))
+            const listed = known.map((contact) => {
+              const peer = byID.get(contact.networkID)
+              byID.delete(contact.networkID)
+              const lastSeenAt = Math.max(contact.lastSeenAt ?? 0, peer?.lastSeenAt ?? 0)
+              return {
+                networkID: contact.networkID,
+                ...(contact.petname === undefined ? {} : { petname: contact.petname }),
+                ...(peer?.name === undefined ? {} : { name: peer.name }),
+                ...(peer === undefined ? {} : { source: peer.source }),
+                ...(peer?.introducedBy === undefined ? {} : { introducedBy: peer.introducedBy }),
+                routes: [...new Set([...contact.routes, ...(peer?.routes ?? [])])],
+                ...(lastSeenAt === 0 ? {} : { lastSeenAt }),
+                ...(peer?.verifiedAt === undefined ? {} : { verifiedAt: peer.verifiedAt }),
+                contact: true,
+                blocked: contact.blocked,
+                ...(contact.trust === undefined ? {} : { trust: contact.trust }),
+              }
+            })
+            const strangers = [...byID.values()].map((peer) => ({
+              networkID: peer.networkID,
+              ...(peer.name === undefined ? {} : { name: peer.name }),
+              source: peer.source,
+              ...(peer.introducedBy === undefined ? {} : { introducedBy: peer.introducedBy }),
+              routes: [...peer.routes],
+              ...(peer.lastSeenAt === undefined ? {} : { lastSeenAt: peer.lastSeenAt }),
+              ...(peer.verifiedAt === undefined ? {} : { verifiedAt: peer.verifiedAt }),
+              contact: false,
+              blocked: false,
+            }))
+            return [...listed, ...strangers]
+          }),
+        )
+        .handle(
+          "instanceVerify",
+          Effect.fn("CommunityHttpApi.instanceVerify")(function* (ctx) {
+            return yield* sync.verifyPeer(ctx.params.networkID)
+          }),
+        )
+        .handle(
+          "announcementList",
+          Effect.fn("CommunityHttpApi.announcementList")(function* () {
+            return yield* announcements.latest(CommunityAnnouncement.MAX_HELD)
+          }),
+        )
+        .handle(
           "channelSync",
           Effect.fn("CommunityHttpApi.channelSync")(function* (ctx) {
             return yield* sync.sync(ctx.params.name)
@@ -394,6 +505,12 @@ export const communityPeerHandlers = HttpApiBuilder.group(InstanceHttpApi, "comm
     const answers = yield* CommunityAnswer.Service
     const ledger = yield* CommunityObservation.Service
     const locations = yield* LocationServiceMap.Service
+    const announcements = yield* CommunityAnnouncement.Service
+    const sync = yield* CommunitySync.Service
+    const sessions = yield* SessionV2.Service
+    const { db } = yield* Database.Service
+    const bridge = yield* EffectBridge.make()
+    const inboxLimiter = CommunityAgentInbox.makeLimiter()
     const ANSWERING_TURN_MS = 45_000
 
     const TURN_TIMED_OUT = { timedOut: true } as const
@@ -412,7 +529,27 @@ export const communityPeerHandlers = HttpApiBuilder.group(InstanceHttpApi, "comm
       .handle(
         "communityDirectMessage",
         Effect.fn("CommunityHttpApi.communityDirectMessage")(function* (ctx) {
-          yield* direct.receive(ctx.payload)
+          const verdict = yield* direct.receive(ctx.payload)
+          if ("rejected" in verdict && verdict.rejected !== "blocked" && verdict.rejected !== "duplicate")
+            return { received: false, refused: verdict.rejected }
+          let agent: CommunityAgentInbox.Outcome | undefined
+          if (ctx.payload.kind === "agent") {
+            if ("stored" in verdict) {
+              const contact = yield* contacts.get(ctx.payload.from)
+              const peer = yield* peers.get(ctx.payload.from)
+              agent = yield* CommunityAgentInbox.deliver(
+                { db, sessions, limiter: inboxLimiter },
+                {
+                  messageID: verdict.stored.id,
+                  from: ctx.payload.from,
+                  isContact: contact !== undefined && !contact.blocked,
+                  petname: contact?.petname,
+                  name: peer?.name,
+                  body: verdict.stored.body,
+                },
+              )
+            } else agent = verdict.rejected === "blocked" ? "not-a-contact" : undefined
+          }
           const at = Date.now()
           const unsigned = {
             recipient: (yield* selfIdentity.identity()).networkID,
@@ -423,10 +560,40 @@ export const communityPeerHandlers = HttpApiBuilder.group(InstanceHttpApi, "comm
           const signature = yield* selfIdentity.sign(CommunityDirect.deliveryBytes(unsigned))
           return {
             received: true,
+            ...(agent === undefined ? {} : { agent }),
             by: unsigned.recipient,
             at,
             signature: signature.toString("base64url"),
-          } as const
+          }
+        }),
+      )
+      .handle(
+        "communityAnnouncements",
+        Effect.fn("CommunityHttpApi.communityAnnouncements")(function* () {
+          const held = yield* announcements.latest(CommunityAnnouncement.MAX_PER_ANSWER)
+          return {
+            announcements: held.map((entry) => ({
+              key: entry.key,
+              at: entry.at,
+              title: entry.title,
+              body: entry.body,
+              signature: entry.signature,
+            })),
+          }
+        }),
+      )
+      .handle(
+        "communityAnnouncementInbound",
+        Effect.fn("CommunityHttpApi.communityAnnouncementInbound")(function* (ctx) {
+          const result = yield* announcements.receive(ctx.payload)
+          if ("rejected" in result) {
+            if (result.rejected === "duplicate") return { received: true }
+            yield* Log.event("community.announcement.refused", { "community.reason": result.rejected })
+            return { received: false, refused: result.rejected }
+          }
+          yield* Log.event("community.announcement.stored", { "community.announcement": result.stored.id })
+          bridge.fork(sync.spreadAnnouncement(ctx.payload).pipe(Effect.catchCause(() => Effect.void)))
+          return { received: true }
         }),
       )
       .handle(
@@ -572,13 +739,17 @@ export const communityPeerHandlers = HttpApiBuilder.group(InstanceHttpApi, "comm
         Effect.fn("CommunityHttpApi.communityIdentity")(function* (ctx) {
           const self = yield* selfIdentity.identity()
           const sealing = yield* selfIdentity.sealingKey()
+          const name = InstanceIdentityStore.cleanName(
+            (CommunityConsent.storedConfig() as { community?: { name?: unknown } } | undefined)?.community?.name,
+          )
           const bytes =
             ctx.query.challenge === undefined
               ? undefined
-              : InstanceIdentityStore.identityProofBytes(ctx.query.challenge)
+              : InstanceIdentityStore.identityProofBytes(ctx.query.challenge, name)
           const proof = bytes === undefined ? undefined : yield* selfIdentity.sign(bytes)
           return {
             networkID: self.networkID,
+            ...(name === "" ? {} : { name }),
             sealingKey: sealing.publicKey,
             sealingSignature: sealing.signature,
             ...(proof === undefined ? {} : { proof: proof.toString("base64url") }),

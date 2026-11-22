@@ -3,7 +3,7 @@ import { ToolDefinition } from "@novaclaw/llm"
 import { makeLocationNode } from "../../effect/app-node"
 import { LazyBuiltin } from "../lazy-builtin"
 import { Database } from "../../database/database"
-import { PermissionV2 } from "../../permission"
+import { Access } from "../../access"
 import { ToolRegistry } from ".././registry"
 
 export const node = makeLocationNode({
@@ -11,7 +11,7 @@ name: "tool/db-registry",
 layer: LazyBuiltin.layer({
 definition: new ToolDefinition({
   "name": "registry",
-  "description": "Browse and edit THIS instance's SQLite database directly — the same surface the Developer-mode\nRegistry app gives a person. Use it to inspect or repair state that lives only in the database and\nhas no other tool, after you have established from the log what is actually wrong.\nOps: {op:'tables'} — every table with its row count (start here);\n{op:'rows',table,limit?,offset?} — a page of rows, each with the `rowid` the write ops take;\n{op:'insert',table,values} · {op:'update',table,rowid,values} · {op:'delete',table,rowid}.\nConfiguration tables are read-only here — change settings with `configure`, which applies their\npermission rules. The permission kernel's own tables (`permission`, `session_auto_grant`) are\nread-only too: if you need an action you do not have, ask for it in your reply. The\nschema-migration journal is read-only to everyone.\nStored credentials come back redacted — passwords, API tokens, peer tokens and signing keys are\nreplaced with a placeholder, so a value you read here is never one you can use.\nBrowsing is free; each insert/update/delete spends the `registry_write` permission for the one\ntable it names, so read first and write once.",
+  "description": "Browse and edit THIS instance's SQLite database directly — the same surface the Developer-mode\nRegistry app gives a person. Use it to inspect or repair state that lives only in the database and\nhas no other tool, after you have established from the log what is actually wrong.\nOps: {op:'tables'} — every table with its row count (start here);\n{op:'rows',table,limit?,offset?} — a page of rows, each with the `rowid` the write ops take;\n{op:'insert',table,values} · {op:'update',table,rowid,values} · {op:'delete',table,rowid}.\nConfiguration tables are read-only here — change settings with `configure`. The\nschema-migration journal is read-only to everyone.\nStored credentials come back redacted — passwords, API tokens, peer tokens and signing keys are\nreplaced with a placeholder, so a value you read here is never one you can use.\nBrowsing is free. Inserting, updating or deleting needs full access, so read first and write once.",
   "inputSchema": {
     "anyOf": [
       {
@@ -173,5 +173,5 @@ sideEffect: "external-unknown",
 load: () => import("../db-registry"),
 
 }),
-deps: [ToolRegistry.node, Database.node, PermissionV2.node],
+deps: [ToolRegistry.node, Database.node, Access.node],
 })

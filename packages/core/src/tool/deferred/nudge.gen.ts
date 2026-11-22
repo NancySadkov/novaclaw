@@ -4,7 +4,7 @@ import { makeLocationNode } from "../../effect/app-node"
 import { LazyBuiltin } from "../lazy-builtin"
 import { AgentConfigStore } from "../../agent-config-store"
 import { AgentV2 } from "../../agent"
-import { PermissionV2 } from "../../permission"
+import { Access } from "../../access"
 import { ToolRegistry } from ".././registry"
 import { NudgeService } from "../../nudge-service"
 
@@ -809,6 +809,38 @@ definition: new ToolDefinition({
                   "type": {
                     "type": "string",
                     "enum": [
+                      "working-folder"
+                    ]
+                  }
+                },
+                "required": [
+                  "type"
+                ],
+                "additionalProperties": false,
+                "description": "Fires at the start of a turn when the colleague's working folder is new to the session or has changed, and again after each compaction. `<WORKING_FOLDER>` in the text is replaced with the folder, its project root, whether it uses Git, and a short listing of its files."
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "scratch-cleanup"
+                    ]
+                  }
+                },
+                "required": [
+                  "type"
+                ],
+                "additionalProperties": false,
+                "description": "Fires once per scratch cleanup cycle, on the officer's next turn after its scratch folder's trash list was written (files that will be deleted at the next review unless changed)."
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
                       "introspection"
                     ]
                   }
@@ -1148,5 +1180,5 @@ sideEffect: "idempotent-write",
 load: () => import("../nudge"),
 
 }),
-deps: [ToolRegistry.node, PermissionV2.node, AgentConfigStore.node, AgentV2.node, NudgeService.node],
+deps: [ToolRegistry.node, Access.node, AgentConfigStore.node, AgentV2.node, NudgeService.node],
 })

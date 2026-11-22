@@ -51,8 +51,7 @@ export interface Result {
   readonly anchorHeuristicTokens: number
 }
 
-export const MIN_RESPONSE_RESERVE = 8_192
-export const AUTO_COMPACT_PERCENT = 90
+export const MIN_RESPONSE_RESERVE = 2_048
 
 export interface Capacity {
   readonly contextTokens: number
@@ -75,21 +74,13 @@ const tokenCount = (value: number | undefined): number => {
 
 export const capacity = (input: {
   readonly contextTokens: number
-  readonly outputTokens?: number
   readonly minimumResponseReserveTokens?: number
   readonly prefixCacheRetentionTokens?: number
 }): Capacity => {
   const contextTokens = tokenCount(input.contextTokens)
-  const responseReserveTokens = Math.max(
-    tokenCount(input.outputTokens),
-    Math.min(
-      Math.floor(contextTokens / 4),
-      Math.max(
-        Math.ceil((contextTokens * (100 - AUTO_COMPACT_PERCENT)) / 100),
-        MIN_RESPONSE_RESERVE,
-        tokenCount(input.minimumResponseReserveTokens),
-      ),
-    ),
+  const responseReserveTokens = Math.min(
+    Math.floor(contextTokens / 4),
+    Math.max(MIN_RESPONSE_RESERVE, tokenCount(input.minimumResponseReserveTokens)),
   )
   const prefixCacheRetentionTokens = positiveInt(input.prefixCacheRetentionTokens)
     ? input.prefixCacheRetentionTokens
@@ -104,6 +95,20 @@ export const capacity = (input: {
 
 export const dispatchCeiling = (contextTokens: number, outputTokens: number): number =>
   Math.max(0, tokenCount(contextTokens) - tokenCount(outputTokens))
+
+export const replyReserve = (input: {
+  readonly contextTokens: number
+  readonly promptTokens: number
+  readonly marginTokens?: number
+  readonly declaredOutputTokens: number
+}): number => {
+  const declared = Math.max(0, Math.trunc(input.declaredOutputTokens) || 0)
+  if (declared === 0) return 0
+  const answerFloorTokens = capacity({ contextTokens: input.contextTokens }).responseReserveTokens
+  const unclaimedTokens = tokenCount(input.contextTokens) - tokenCount(input.promptTokens)
+  const answerRoomTokens = unclaimedTokens - tokenCount(input.marginTokens)
+  return Math.min(declared, Math.max(answerFloorTokens, answerRoomTokens))
+}
 
 export const withMargin = (estimate: Pick<Result, "estimatedTokens" | "marginTokens">): number => {
   const total = tokenCount(estimate.estimatedTokens) + tokenCount(estimate.marginTokens)

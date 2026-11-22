@@ -1,5 +1,7 @@
 import { Effect } from "effect"
 import { resolveNetworkOptions } from "../network"
+import { StartingResponder } from "@novaclaw/core/starting-responder"
+import { StartupProgress } from "@novaclaw/core/startup-progress"
 import type { NetworkOptions } from "../network-options"
 import { DatabasePath } from "@novaclaw/core/database/db-path"
 import { ServerLaunchCredential } from "@novaclaw/core/server-launch-credential"
@@ -13,7 +15,7 @@ import { ExitIntent } from "../exit-intent"
 
 const SHUTDOWN_DEADLINE = "5 seconds"
 
-export const run = (args: NetworkOptions) =>
+export const run = (args: NetworkOptions, starting: StartingResponder.Responder) =>
   AppRuntime.runPromise(
     Effect.gen(function* () {
       const containment = yield* Effect.promise(() => InstanceJob.adopt())
@@ -30,7 +32,10 @@ export const run = (args: NetworkOptions) =>
         )
       }
       const opts = yield* resolveNetworkOptions(args)
-      const server = yield* Effect.promise(() => Server.listen({ ...opts, memoMap }))
+      StartupProgress.beat("starting services")
+      const server = yield* Effect.promise(() =>
+        Server.listen({ ...opts, memoMap, beforeBind: () => starting.release() }),
+      ).pipe(Effect.ensuring(Effect.promise(() => starting.release())))
       for (const line of DatabasePath.databaseNotice({ file: DatabasePath.path(), real: DatabasePath.realFile() }))
         console.log(line)
       console.log(`novaclaw server listening on http://${server.hostname}:${server.port}`)

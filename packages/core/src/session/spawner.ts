@@ -27,7 +27,6 @@ export interface SpawnInput {
   readonly controlBinding?: string
   readonly type?: "interactive" | "sub-agent" | "goal-oriented"
   readonly priority?: number
-  readonly permissionMode?: "plan" | "ask" | "surgical" | "bypass" | "yolo"
   readonly title?: string
   readonly metadata?: Record<string, unknown>
   readonly origin?: Prompt["origin"]
@@ -77,7 +76,6 @@ export const layer = Layer.effect(
             controlBinding: input.controlBinding,
             type: input.type ?? "sub-agent",
             priority: input.priority,
-            permissionMode: input.permissionMode,
             title: input.title,
             metadata: input.metadata,
             openingPrompt,

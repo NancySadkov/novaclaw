@@ -1,5 +1,6 @@
 export * as ReapRecord from "./reap-record"
 
+import { StallWatch } from "./stall-watch"
 import fs from "node:fs/promises"
 import path from "node:path"
 import type { ProcessProbe } from "./process-probe"
@@ -58,6 +59,49 @@ export interface Entry {
   readonly reaped?: ProcessProbe.Reading
   readonly marks: Readonly<Partial<Record<Mark, string>>>
   readonly tail: readonly string[]
+  readonly stalls?: readonly StallWatch.Record[]
+}
+
+export const STALL_TAIL_BYTES = 256 * 1024
+
+export const stallsFor = async (file: string, pid: number): Promise<readonly StallWatch.Record[]> => {
+  try {
+    const handle = await fs.open(file, "r")
+    try {
+      const size = (await handle.stat()).size
+      const length = Math.min(size, STALL_TAIL_BYTES)
+      const buffer = Buffer.alloc(length)
+      await handle.read(buffer, 0, length, size - length)
+      return StallWatch.recordsFor(buffer.toString("utf8"), pid)
+    } finally {
+      await handle.close()
+    }
+  } catch {
+    return []
+  }
+}
+
+export const stallSentence = (stalls: readonly StallWatch.Record[] | undefined): string => {
+  const wedged = [...(stalls ?? [])].reverse().find((record) => record.kind === "wedged")
+  if (wedged !== undefined) {
+    const phase = wedged.phase ? ` during ${wedged.phase.label}` : ""
+    const detail = [...(stalls ?? [])].reverse().find((record) => record.kind === "wedged-detail")
+    const pending = detail?.pendingRPC?.length ? `; it was waiting on ${detail.pendingRPC.join(", ")}` : ""
+    const last = `${wedged.last ? `; its last labelled call was "${wedged.last.label}"` : ""}${pending}`
+    return (
+      `Its watchdog thread woke a parked event loop, but the turn made no progress for ${wedged.silentMs ?? 0} ms` +
+      `${phase}${last}, so the worker stopped its heartbeat to be restarted.`
+    )
+  }
+  const worst = [...(stalls ?? [])].reverse().find((record) => record.kind === "stall")
+  if (worst === undefined) return "Its watchdog thread recorded no stall."
+  const inside = worst.current
+    ? `inside "${worst.current.label}" for ${worst.current.forMs} ms`
+    : worst.last
+      ? `outside any labelled call; the last one was "${worst.last.label}", left ${worst.last.agoMs} ms earlier`
+      : "outside any labelled call"
+  const phase = worst.phase ? ` during ${worst.phase.label}` : ""
+  return `Its watchdog thread saw the main thread stopped ${worst.silentMs ?? 0} ms ${inside}${phase}, with ${worst.pendingWrites ?? 0} protocol writes pending.`
 }
 
 export const append = async (file: string, entry: Entry): Promise<string | undefined> => {
@@ -74,6 +118,7 @@ export const append = async (file: string, entry: Entry): Promise<string | undef
 
 export const summary = (entry: Entry, described: string, file: string | undefined, failure: string | undefined) =>
   `Measured from outside the worker ${described}. Last stage mark: ${entry.marks["[stage]"] ?? "none"}. ` +
+  `${stallSentence(entry.stalls)} ` +
   (file === undefined
     ? "No reap record file is configured."
     : failure === undefined

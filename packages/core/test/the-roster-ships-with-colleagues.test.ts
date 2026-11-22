@@ -60,9 +60,10 @@ describe("the colleagues that ship", () => {
 })
 
 describe("the companion is a chat", () => {
-  test("🔴 Xenia ships in the fast chat stance, with no memory", () => {
+  test("🔴 Xenia ships as a Chat officer, with no memory", () => {
     const xenia = SEED_SOURCE.slice(SEED_SOURCE.indexOf('id: "xenia"'), SEED_SOURCE.indexOf('id: "daedalus"'))
-    expect(xenia).toContain("shortChat: true")
+    expect(xenia).toContain('kind: "chat"')
+    expect(xenia, "the seed writes the retired chat flag instead of the kind").not.toContain("shortChat")
     expect(xenia).not.toContain("brief:")
     expect(xenia).not.toContain("personality:")
   })

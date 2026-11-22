@@ -1,55 +1,6 @@
 
 import { Effect } from "effect"
 
-export type PermissionMode = "plan" | "ask" | "surgical" | "bypass" | "yolo"
-
-const MODE_RANK: Record<PermissionMode, number> = { plan: 0, ask: 1, surgical: 2, bypass: 3, yolo: 4 }
-
-export const moreRestrictive = (a: PermissionMode, b: PermissionMode): PermissionMode =>
-  MODE_RANK[a] <= MODE_RANK[b] ? a : b
-
-export const ASK_BEFORE_CHANGES_RULES: readonly PermissionRule[] = [
-  { action: "edit", resource: "*", effect: "ask" },
-  { action: "write", resource: "*", effect: "ask" },
-  { action: "create", resource: "*", effect: "ask" },
-  { action: "trash", resource: "*", effect: "ask" },
-  { action: "bash", resource: "*", effect: "ask" },
-]
-
-export const MODE_RULES: Record<PermissionMode, readonly PermissionRule[]> = {
-  plan: [
-    { action: "edit", resource: "*", effect: "deny" },
-    { action: "write", resource: "*", effect: "deny" },
-    { action: "create", resource: "*", effect: "deny" },
-    { action: "trash", resource: "*", effect: "deny" },
-    { action: "external_directory_write", resource: "*", effect: "deny" },
-    { action: "bash", resource: "*", effect: "deny" },
-    { action: "js", resource: "*", effect: "deny" },
-    { action: "provision", resource: "*", effect: "deny" },
-    { action: "revert", resource: "*", effect: "deny" },
-  ],
-  ask: ASK_BEFORE_CHANGES_RULES,
-  surgical: [{ action: "write", resource: "*", effect: "deny" }],
-  bypass: [
-    { action: "edit", resource: "*", effect: "allow" },
-    { action: "write", resource: "*", effect: "allow" },
-    { action: "create", resource: "*", effect: "allow" },
-    { action: "trash", resource: "*", effect: "allow" },
-    { action: "bash", resource: "*", effect: "allow" },
-  ],
-  yolo: [
-    { action: "edit", resource: "*", effect: "allow" },
-    { action: "write", resource: "*", effect: "allow" },
-    { action: "create", resource: "*", effect: "allow" },
-    { action: "trash", resource: "*", effect: "allow" },
-    { action: "bash", resource: "*", effect: "allow" },
-    { action: "external_directory_write", resource: "*", effect: "allow" },
-  ],
-}
-
-export const HOST_MUTATING_ACTIONS: readonly string[] = [...new Set(MODE_RULES.yolo.map((rule) => rule.action))]
-
-
 export type RootType = SessionType | "unknown"
 
 const UNREADABLE_CHAIN_ROOT_TYPE: SessionType = "goal-oriented"
@@ -62,13 +13,6 @@ export const attendedRoot = (rootType: RootType): boolean => {
   return known === "interactive" || known === "sub-agent"
 }
 
-export const UNATTENDED_CONFINED_RULES: readonly PermissionRule[] = [
-  { action: "external_directory_write", resource: "*", effect: "deny" },
-]
-
-export const unattendedStanceRules = (rootType: RootType, mode: PermissionMode): readonly PermissionRule[] =>
-  attendedRoot(rootType) || mode === "yolo" ? [] : UNATTENDED_CONFINED_RULES
-
 export interface ModelRef {
   readonly providerID: string
   readonly id: string
@@ -78,12 +22,6 @@ export interface ModelRef {
 export type SessionType = "interactive" | "sub-agent" | "goal-oriented"
 
 export type Responder = "nova" | "operator"
-
-export interface PermissionRule {
-  readonly action: string
-  readonly resource: string
-  readonly effect: "allow" | "ask" | "deny"
-}
 
 export interface StrictOverride {
   readonly enabled?: boolean
@@ -105,12 +43,10 @@ export interface SessionConfig {
   readonly type?: SessionType
   readonly priority?: number
   readonly responder?: Responder
-  readonly permissionMode?: PermissionMode
   readonly quality?: boolean
   readonly affective?: boolean
   readonly thinkingBudget?: boolean
   readonly surgicalEdits?: boolean
-  readonly askBeforeChanges?: boolean
   readonly safeMode?: boolean
   readonly contextBudget?: boolean
   readonly shortChat?: boolean
@@ -126,7 +62,6 @@ export interface EffectiveConfig {
   readonly type: SessionType
   readonly priority: number
   readonly responder: Responder
-  readonly permissionMode: PermissionMode
   readonly quality?: boolean
   readonly affective?: boolean
   readonly affectiveDetail?: {
@@ -135,11 +70,10 @@ export interface EffectiveConfig {
   }
   readonly thinkingBudget?: boolean
   readonly surgicalEdits?: boolean
-  readonly askBeforeChanges?: boolean
   readonly safeMode?: boolean
   readonly contextBudget?: boolean
   readonly shortChat?: boolean
-  readonly reasoningBudget?: number
+  readonly reasoningBudget?: number | "unlimited"
   readonly maxToolTimeoutMs?: number
   readonly schedulerSliceMinutes?: number
   readonly noSubstitute?: boolean
@@ -155,15 +89,10 @@ export interface EffectiveConfig {
 
 export function resolveConfig(defaults: EffectiveConfig, chain: readonly SessionConfig[]): EffectiveConfig {
   const overrides: Record<string, unknown> = {}
-  chain.forEach((layer, index) => {
+  chain.forEach((layer) => {
     for (const key of SESSION_CONFIG_FIELD_KEYS) {
       const value = layer[key]
       if (value === undefined) continue
-      if (SESSION_CONFIG_FIELDS[key].merge === "narrow") {
-        const current = (overrides[key] ?? defaults[key]) as PermissionMode
-        overrides[key] = index === 0 ? value : moreRestrictive(current, value as PermissionMode)
-        continue
-      }
       overrides[key] = value
     }
   })
@@ -182,13 +111,11 @@ export interface SessionLike {
   readonly type?: SessionType
   readonly priority?: number
   readonly responder?: Responder
-  readonly permissionMode?: PermissionMode
   readonly strict?: StrictOverride
   readonly quality?: boolean
   readonly affective?: boolean
   readonly thinkingBudget?: boolean
   readonly surgicalEdits?: boolean
-  readonly askBeforeChanges?: boolean
   readonly safeMode?: boolean
   readonly contextBudget?: boolean
   readonly shortChat?: boolean
@@ -251,18 +178,8 @@ export const resolveSessionConfig = <E, R>(
   sessionConfigChain(sessionID, getSession).pipe(Effect.map((chain) => resolveConfig(defaults, chain)))
 
 
-export type SessionConfigMerge =
-  | "override"
-  /**
-   * `permissionMode` only: the ROOT sets it freely (it defines the ceiling for its subtree) and
-   * every deeper layer can only make it MORE restrictive. This is the keystone that makes spawn
-   * and privilege self-revocation safe.
-   */
-  | "narrow"
-
 export interface SessionConfigField {
   readonly column: string | undefined
-  readonly merge: SessionConfigMerge
   readonly fallback: SessionConfigFallback
 }
 
@@ -274,29 +191,25 @@ export type SessionConfigFallback =
   | { readonly kind: "derived"; readonly by: string }
 
 export const SESSION_CONFIG_FIELDS = {
-  model: { column: "model", merge: "override", fallback: { kind: "derived", by: "the model catalog" } },
-  agent: { column: "agent", merge: "override", fallback: { kind: "derived", by: "the agent registry" } },
-  device: { column: "device", merge: "override", fallback: { kind: "derived", by: "the resolved model's endpoint" } },
-  controlBinding: { column: "control_binding", merge: "override", fallback: { kind: "instance", block: "computer" } },
-  type: { column: "type", merge: "override", fallback: { kind: "base", value: "interactive" } },
-  priority: { column: "priority", merge: "override", fallback: { kind: "base", value: 0 } },
-  responder: { column: "responder", merge: "override", fallback: { kind: "base", value: "nova" } },
-  permissionMode: { column: "permission_mode", merge: "narrow", fallback: { kind: "base", value: "bypass" } },
-  quality: { column: "quality", merge: "override", fallback: { kind: "officer", block: "quality" } },
+  model: { column: "model", fallback: { kind: "derived", by: "the model catalog" } },
+  agent: { column: "agent", fallback: { kind: "derived", by: "the agent registry" } },
+  device: { column: "device", fallback: { kind: "derived", by: "the resolved model's endpoint" } },
+  controlBinding: { column: "control_binding", fallback: { kind: "instance", block: "computer" } },
+  type: { column: "type", fallback: { kind: "base", value: "interactive" } },
+  priority: { column: "priority", fallback: { kind: "base", value: 0 } },
+  responder: { column: "responder", fallback: { kind: "base", value: "nova" } },
+  quality: { column: "quality", fallback: { kind: "officer", block: "quality" } },
   affective: {
     column: "affective",
-    merge: "override",
     fallback: { kind: "stance", value: false },
   },
-  thinkingBudget: { column: "thinking_budget", merge: "override", fallback: { kind: "stance", value: true } },
-  surgicalEdits: { column: "surgical_edits", merge: "override", fallback: { kind: "stance", value: false } },
-  askBeforeChanges: { column: "ask_before_changes", merge: "override", fallback: { kind: "stance", value: false } },
-  safeMode: { column: "safe_mode", merge: "override", fallback: { kind: "stance", value: false } },
-  contextBudget: { column: "context_budget", merge: "override", fallback: { kind: "officer", block: "context" } },
-  shortChat: { column: "short_chat", merge: "override", fallback: { kind: "stance", value: false } },
+  thinkingBudget: { column: "thinking_budget", fallback: { kind: "stance", value: true } },
+  surgicalEdits: { column: "surgical_edits", fallback: { kind: "stance", value: false } },
+  safeMode: { column: "safe_mode", fallback: { kind: "stance", value: false } },
+  contextBudget: { column: "context_budget", fallback: { kind: "officer", block: "context" } },
+  shortChat: { column: "short_chat", fallback: { kind: "stance", value: false } },
   strict: {
     column: "strict",
-    merge: "override",
     fallback: { kind: "stance", value: false },
   },
 } as const satisfies Readonly<Record<keyof SessionConfig, SessionConfigField>>
@@ -315,7 +228,6 @@ export const EFFECTIVE_CONFIG_DEFAULTS: EffectiveConfig = {
   type: SESSION_CONFIG_FIELDS.type.fallback.value,
   priority: SESSION_CONFIG_FIELDS.priority.fallback.value,
   responder: SESSION_CONFIG_FIELDS.responder.fallback.value,
-  permissionMode: SESSION_CONFIG_FIELDS.permissionMode.fallback.value,
 }
 
 export const SESSION_CONFIG_FIELD_KEYS: readonly (keyof SessionConfig)[] = Object.keys(
@@ -370,50 +282,3 @@ export const rootSessionType = <E, R>(
   sessionID: string,
   getSession: (id: string) => Effect.Effect<SessionLike | undefined, E, R>,
 ): Effect.Effect<SessionType, E, R> => rootAttendance(sessionID, getSession).pipe(Effect.map(narrowRootType))
-
-
-export const modeRank = (mode: PermissionMode): number => MODE_RANK[mode]
-
-export const AUTO_FLOOR: PermissionMode = "plan"
-
-export const AUTO_UNATTENDED_CEILING: PermissionMode = "bypass"
-
-export const autoCeiling = (input: {
-  readonly resolvedMode: PermissionMode
-  readonly rootType: RootType
-  readonly ancestorGrant?: PermissionMode
-}): PermissionMode => {
-  const capped = attendedRoot(input.rootType)
-    ? input.resolvedMode
-    : moreRestrictive(input.resolvedMode, AUTO_UNATTENDED_CEILING)
-  return input.ancestorGrant === undefined ? capped : moreRestrictive(capped, input.ancestorGrant)
-}
-
-export const autoResolvedMode = (input: {
-  readonly resolvedMode: PermissionMode
-  readonly rootType: RootType
-  readonly grant?: PermissionMode
-}): PermissionMode =>
-  input.grant === undefined
-    ? input.resolvedMode
-    : moreRestrictive(input.grant, autoCeiling({ resolvedMode: input.resolvedMode, rootType: input.rootType }))
-
-export const chainAutoGrant = <E, R, E2, R2>(
-  sessionID: string,
-  getSession: (id: string) => Effect.Effect<SessionLike | undefined, E, R>,
-  grantOf: (id: string) => Effect.Effect<PermissionMode | undefined, E2, R2>,
-): Effect.Effect<PermissionMode | undefined, E | E2, R | R2> =>
-  Effect.gen(function* () {
-    const seen = new Set<string>()
-    let id: string | undefined = sessionID
-    let grant: PermissionMode | undefined
-    while (id !== undefined && !seen.has(id)) {
-      seen.add(id)
-      const own = yield* grantOf(id)
-      if (own !== undefined) grant = grant === undefined ? own : moreRestrictive(grant, own)
-      const session: SessionLike | undefined = yield* getSession(id)
-      if (!session) break
-      id = session.parentID
-    }
-    return grant
-  })

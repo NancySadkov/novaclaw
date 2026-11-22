@@ -6,7 +6,6 @@ import { PluginTools } from "@novaclaw/core/tool/plugin-tools"
 import { Tool } from "@novaclaw/core/tool/tool"
 import { Config } from "@novaclaw/core/config"
 import { Location } from "@novaclaw/core/location"
-import { PermissionV2 } from "@novaclaw/core/permission"
 import { Glob } from "@novaclaw/core/util/glob"
 import { makeLocationNode } from "@novaclaw/core/effect/app-node"
 import { type ToolContext as PluginToolContext, type ToolDefinition } from "@novaclaw/plugin/tool"
@@ -21,10 +20,9 @@ const NEVER_ABORT = new AbortController().signal
 
 export type DefinitionAdapter = (name: string, definition: ToolDefinition) => Tool.AnyTool
 
-export const makeDefinitionAdapter: Effect.Effect<DefinitionAdapter, never, Location.Service | PermissionV2.Service> =
+export const makeDefinitionAdapter: Effect.Effect<DefinitionAdapter, never, Location.Service> =
   Effect.gen(function* () {
     const location = yield* Location.Service
-    const permission = yield* PermissionV2.Service
 
     const fromDefinition = (name: string, def: ToolDefinition): Tool.AnyTool =>
       Tool.makeExternal({
@@ -32,25 +30,6 @@ export const makeDefinitionAdapter: Effect.Effect<DefinitionAdapter, never, Loca
         inputSchema: pluginToolSchema(def).jsonSchema as unknown as JsonSchema.JsonSchema,
         execute: (input, context) =>
           Effect.gen(function* () {
-            yield* permission
-              .assert({
-                sessionID: context.sessionID,
-                action: name,
-                resources: ["*"],
-                save: ["*"],
-                source: { type: "tool", messageID: context.assistantMessageID, callID: context.toolCallID },
-                agent: context.agent,
-              })
-              .pipe(
-                Effect.mapError(
-                  (error) =>
-                    new Tool.Failure({
-                      message:
-                        PermissionV2.denialMessage(error) ??
-                        `Permission check failed for tool '${name}': ${String(error)}`,
-                    }),
-                ),
-              )
             const { zodParams } = pluginToolSchema(def)
             if (zodParams) {
               const parsed = zodParams.safeParse(input)
@@ -65,7 +44,6 @@ export const makeDefinitionAdapter: Effect.Effect<DefinitionAdapter, never, Loca
               worktree: location.directory,
               abort: NEVER_ABORT,
               metadata: () => {},
-              ask: async () => {},
             }
             const result = yield* Effect.tryPromise({
               try: () => def.execute(input as Parameters<typeof def.execute>[0], pluginCtx),
@@ -154,5 +132,5 @@ export const layer = Layer.effect(
 export const node = makeLocationNode({
   service: ExternalToolSource.Service,
   layer,
-  deps: [MCP.node, Location.node, PermissionV2.node, Config.node, PluginTools.node],
+  deps: [MCP.node, Location.node, Config.node, PluginTools.node],
 })

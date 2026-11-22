@@ -43,14 +43,4 @@ describe("Tool.makeExternal", () => {
     const out: any = await Effect.runPromise(Tool.settle(tool, call({}), ctx) as any)
     expect(out.content).toEqual([{ type: "file", uri: "data:image/png;base64,AAA", mime: "image/png", name: "x.png" }])
   })
-
-  test("an external tool is governed by the name it is registered under — there is no override", () => {
-    const tool = Tool.makeExternal({
-      description: "d",
-      inputSchema: {} as any,
-      execute: () => Effect.succeed({ structured: null, content: [] }),
-    })
-    expect(Tool.permission(tool, "searxng_search")).toBe("searxng_search")
-    expect(Tool.permission(tool, "playwright_click")).toBe("playwright_click")
-  })
 })

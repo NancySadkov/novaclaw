@@ -8,11 +8,11 @@ import { CommandConfigStore } from "../command-config-store"
 import { Config } from "../config"
 import { ConfigProjection } from "../config-projection"
 import { ConfigStoreWrite } from "../config-store-write"
-import { KEY_TIERS, REDACTED, TIER_ACTION, TIERS, tierOf, type Tier } from "../config-tier"
+import { KEY_TIERS, REDACTED, TIERS, tierOf, type Tier } from "../config-tier"
 import { Database } from "../database/database"
 import { makeLocationNode } from "../effect/app-node"
 import { CapabilityRegistry } from "../effect/capability-registry"
-import { PermissionV2 } from "../permission"
+import { Access } from "../access"
 import { ReferenceConfigStore } from "../reference-config-store"
 import { SettingsConfigStore } from "../settings-config-store"
 import { SessionScheduler } from "../session/scheduler"
@@ -23,7 +23,7 @@ import { Tools } from "./tools"
 export const name = "configure"
 
 
-export { KEY_TIERS, REDACTED, TIER_ACTION, TIERS, tierOf, type Tier }
+export { KEY_TIERS, REDACTED, TIERS, tierOf, type Tier }
 
 export const configKeys = (): string[] => Object.keys(Config.Info.fields)
 
@@ -240,7 +240,7 @@ export const metadata = { description, input: Input, output: Output } as const
 export const layer = Layer.effectDiscard(
   Effect.gen(function* () {
     const tools = yield* Tools.Service
-    const permission = yield* PermissionV2.Service
+    const access = yield* Access.Service
     const capabilities = yield* CapabilityRegistry.Service
     const scheduler = yield* SessionScheduler.Service
     yield* ConfigStoreWrite.registerReload("devices", scheduler.refreshDevices)
@@ -365,23 +365,14 @@ export const layer = Layer.effectDiscard(
                   const targets = [...new Set(paths.map((path) => path[0]!))]
                   const unknown = targets.filter((key) => !known.includes(key))
                   if (unknown.length > 0) return yield* failure(unknownKeyMessage(unknown, known))
-                  for (const tier of ["consequential", "privileged"] as const) {
-                    const keys = targets.filter((key) => tierOf(key) === tier)
-                    if (keys.length === 0) continue
-                    yield* permission.assert({
-                      action: TIER_ACTION[tier],
-                      resources: keys,
-                      save: keys,
-                      metadata: { tier, paths: paths.filter((path) => keys.includes(path[0]!)) },
+                  const governed = targets.filter((key) => tierOf(key) !== "operational")
+                  if (governed.length > 0)
+                    yield* access.check({
                       sessionID: context.sessionID,
                       agent: context.agent,
-                      source: {
-                        type: "tool" as const,
-                        messageID: context.assistantMessageID,
-                        callID: context.toolCallID,
-                      },
+                      need: "privileged",
+                      subjects: governed.map((key) => `the ${key} setting`),
                     })
-                  }
                   const outcome = yield* ConfigStoreWrite.remove(paths).pipe(Effect.provide(stores), Effect.exit)
                   if (Exit.isFailure(outcome))
                     return yield* failure(`Nothing was removed. The kernel reported: ${decodeReason(outcome.cause)}`)
@@ -413,24 +404,14 @@ export const layer = Layer.effectDiscard(
 
                 const patch = yield* decodePatch(input.config)
 
-                const source = {
-                  type: "tool" as const,
-                  messageID: context.assistantMessageID,
-                  callID: context.toolCallID,
-                }
-                for (const tier of ["consequential", "privileged"] as const) {
-                  const keys = requested.filter((key) => tierOf(key) === tier)
-                  if (keys.length === 0) continue
-                  yield* permission.assert({
-                    action: TIER_ACTION[tier],
-                    resources: keys,
-                    save: keys,
-                    metadata: { tier, values: Object.fromEntries(keys.map((key) => [key, input.config[key]])) },
+                const governed = requested.filter((key) => tierOf(key) !== "operational")
+                if (governed.length > 0)
+                  yield* access.check({
                     sessionID: context.sessionID,
                     agent: context.agent,
-                    source,
+                    need: "privileged",
+                    subjects: governed.map((key) => `the ${key} setting`),
                   })
-                }
 
                 const exit = yield* ConfigStoreWrite.apply(patch).pipe(Effect.provide(stores), Effect.exit)
                 if (Exit.isFailure(exit)) {
@@ -449,7 +430,7 @@ export const layer = Layer.effectDiscard(
                     remove: "Nothing was removed.",
                     retry: "Nothing was retried.",
                   }[input.op]
-                  const denial = PermissionV2.denialMessage(error)
+                  const denial = Access.denialMessage(error)
                   if (denial) return failure(`${nothing} ${denial}`)
                   return failure(`configure failed: ${error instanceof Error ? error.message : String(error)}`)
                 }),
@@ -466,7 +447,7 @@ export const node = makeLocationNode({
   layer,
   deps: [
     ToolRegistry.node,
-    PermissionV2.node,
+    Access.node,
     Database.node,
     SettingsConfigStore.node,
     CatalogStore.node,

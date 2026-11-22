@@ -22,6 +22,7 @@ import { showToast } from "@/utils/toast"
 import { createSettledResource } from "@/utils/settled-resource"
 import { sessionHref } from "@/utils/session-route"
 import { instanceGlobalDirectory } from "@/utils/routing-directory"
+import { openMaintenance } from "@/utils/scheduler-maintenance"
 
 
 export function SchedulerPanel() {
@@ -314,13 +315,10 @@ export function SchedulerPanel() {
                       readAt={schedulerReadAt()}
                       now={() => schedulerClock()}
                       rate={(sessionID) => serverSync().session.data.session_live(sessionID)?.tps}
-                      compaction={(ownerID) => {
+                      maintenance={(ownerID) => {
                         const status = serverSync().session.data.session_status[ownerID]
-                        if (status?.type !== "busy" || status.timing === undefined) return undefined
-                        const phase = status.timing.phases.findLast(
-                          (candidate) => candidate.phase === "compaction" && candidate.completedAt === undefined,
-                        )
-                        return phase === undefined ? undefined : { startedAt: phase.startedAt }
+                        if (status?.type !== "busy") return undefined
+                        return openMaintenance(status.timing?.phases)
                       }}
                       policy={schedulerPolicy(group)}
                       recovery={recoveryFor(group.key)}

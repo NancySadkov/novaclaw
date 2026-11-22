@@ -16,6 +16,7 @@ import {
   type LLMRequest,
 } from "@novaclaw/llm"
 import * as OpenAIChat from "@novaclaw/llm/protocols/openai-chat"
+import * as AnthropicMessages from "@novaclaw/llm/protocols/anthropic-messages"
 import { LLMClient, RequestExecutor } from "@novaclaw/llm/route"
 import { SessionSchema } from "../schema"
 import { SessionScheduler } from "../scheduler"
@@ -25,6 +26,8 @@ import { ProviderCapability } from "../../provider-capability"
 import { ContextPack } from "./context-pack"
 import { PromptEstimate } from "./prompt-estimate"
 import { ProviderDispatch } from "./provider-dispatch"
+import { CloseThinking } from "./close-thinking"
+import { ReasoningBudget } from "./reasoning-budget"
 
 const events = {
   publish: () => Effect.void,
@@ -69,24 +72,6 @@ describe("ProviderDispatch", () => {
     }
   })
 
-  test("last-resort hard packing reaches the production dispatcher", () => {
-    const model = Model.make({ id: "fake", provider: "fake", route: OpenAIChat.route })
-    const input = {
-      request: LLM.request({
-        model,
-        generation: { maxTokens: 512 },
-        messages: [Message.user("T".repeat(80_000)), Message.assistant("a".repeat(2_000))],
-      }),
-      promptCacheKey: "hard",
-      contextSize: 16_384,
-      promptMarginTokens: 0,
-    }
-    expect(ProviderDispatch.prepare(input).packed.fits).toBe(false)
-    const hard = ProviderDispatch.prepare({ ...input, hard: true })
-    expect(hard.packed.fits).toBe(true)
-    expect(hard.request.messages).toEqual([Message.assistant("a".repeat(2_000))])
-  })
-
   test("a budgeted turn streams the officer's own reasoning to the caller, live, in one request", async () => {
     const model = Model.make({ id: "officer", provider: "fake", route: OpenAIChat.route })
     const requests: LLMRequest[] = []
@@ -114,9 +99,29 @@ describe("ProviderDispatch", () => {
     expect(Array.from(output).filter(LLMEvent.is.reasoningDelta).map((event) => event.text)).toEqual(["weigh it"])
   })
 
-  test("zero-budget officers disable reasoning without dropping existing provider options", () => {
-    const model = Model.make({ id: "fake", provider: "fake", route: OpenAIChat.route })
-    const request = ProviderDispatch.withoutReasoning(
+  test("🔴 a zero-budget officer on a model server sends no thinking switch at all", async () => {
+    const model = Model.make({ id: "flint", provider: "spark", route: OpenAIChat.route })
+    const asked = LLM.request({
+      model,
+      messages: [Message.user("hi")],
+      http: { body: { chat_template_kwargs: { custom: true } } },
+    })
+    expect(ProviderDispatch.withoutHostedReasoning(asked)).toBe(asked)
+    const opening = ProviderDispatch.openingRequest({ request: asked, enabled: true, budget: 0 })
+    const sent = JSON.parse((await Effect.runPromise(LLMClient.prepare(opening))).bodyText!)
+    expect(sent.chat_template_kwargs).toEqual({ custom: true })
+    expect(sent.reasoning_effort).toBeUndefined()
+    expect(sent.thinking_budget_tokens).toBeUndefined()
+    expect(sent.continue_final_message).toBe(true)
+    expect(sent.messages.at(-1)).toMatchObject({
+      role: "assistant",
+      content: `<think>\n${CloseThinking.SPENT}\n</think>\n\n`,
+    })
+  })
+
+  test("a hosted API, which cannot be continued mid-thought, is told natively not to think", () => {
+    const model = Model.make({ id: "claude", provider: "anthropic", route: AnthropicMessages.route })
+    const request = ProviderDispatch.withoutHostedReasoning(
       LLM.request({
         model,
         messages: [Message.user("classify this")],
@@ -125,28 +130,40 @@ describe("ProviderDispatch", () => {
           gemini: { thinkingConfig: { includeThoughts: true } },
           anthropic: { thinking: { type: "enabled", budgetTokens: 1024 }, beta: "keep" },
         },
-        http: { body: { temperature: 0, chat_template_kwargs: { custom: true } } },
       }),
     )
-
     expect(request.providerOptions?.openai).toMatchObject({ promptCacheKey: "stable", reasoningEffort: "none" })
     expect(request.providerOptions?.anthropic).toEqual({ thinking: { type: "disabled" }, beta: "keep" })
     expect(request.providerOptions?.gemini?.thinkingConfig).toEqual({ thinkingBudget: 0, includeThoughts: false })
-    expect(request.http?.body).toMatchObject({
-      temperature: 0,
-      chat_template_kwargs: { custom: true, enable_thinking: false },
-    })
   })
 
-  test("a learned effort floor replaces the neutral 'none' a no-thinking request would send, on the wire", async () => {
+  test("🔴 Unlimited outranks the model's default; an unset budget falls back to it", () => {
+    expect(ReasoningBudget.resolve("unlimited", 32_000)).toBeUndefined()
+    expect(ReasoningBudget.resolve(undefined, 32_000)).toBe(32_000)
+    expect(ReasoningBudget.resolve(0, 32_000)).toBe(0)
+    expect(ReasoningBudget.resolve(512, undefined)).toBe(512)
+  })
+
+  test("an unset budget leaves the officer's thinking alone", () => {
+    const model = Model.make({ id: "flint", provider: "spark", route: OpenAIChat.route })
+    const asked = LLM.request({ model, messages: [Message.user("hi")] })
+    expect(ProviderDispatch.openingRequest({ request: asked, enabled: true, budget: undefined })).toEqual(
+      ProviderDispatch.fitOutput(asked),
+    )
+  })
+
+  test("a learned accepted set replaces the neutral 'none' a no-thinking request would send, on the wire", async () => {
     const model = Model.make({
       id: "muse",
       provider: "gateway",
       route: OpenAIChat.route,
-      compatibility: { reasoningEffortFloor: "minimal" },
+      compatibility: { reasoningEfforts: ["minimal", "low", "medium", "high", "xhigh", "max"] },
     })
-    const request = ProviderDispatch.withoutReasoning(LLM.request({ model, messages: [Message.user("summarise")] }))
-    expect(request.providerOptions?.openai).toMatchObject({ reasoningEffort: "none" })
+    const request = LLM.request({
+      model,
+      messages: [Message.user("summarise")],
+      providerOptions: { openai: { reasoningEffort: "none" } },
+    })
     const prepared = await Effect.runPromise(LLMClient.prepare(request))
     expect(JSON.parse(prepared.bodyText!).reasoning_effort).toBe("minimal")
   })
@@ -193,12 +210,12 @@ describe("ProviderDispatch", () => {
       contextSize: 8_192,
     })
     expect(prepared.request.providerOptions?.openai).toMatchObject({ promptCacheKey: "stable-session" })
-    expect(prepared.packed.dropped).toBe(0)
+    expect(prepared.packed.repaired).toBe(0)
     expect(prepared.packed.fits).toBe(false)
     expect(prepared.request.messages.at(-1)).toEqual(Message.user("new task"))
   })
 
-  test("a kept set that could not be packed under budget reports the overrun", () => {
+  test("a history over budget reports the overrun and keeps every message", () => {
     const newest = Message.user("x".repeat(40_000))
     const packed = ContextPack.pack([Message.user("an older task"), newest], 1_000)
     expect(packed.fits).toBe(false)
@@ -206,45 +223,23 @@ describe("ProviderDispatch", () => {
     expect(packed.findings.find((finding) => finding.kind === "budget-overrun")).toMatchObject({
       kind: "budget-overrun",
       limitTokens: 1_000,
-      keptMessages: 1,
-      droppedMessages: 1,
+      keptMessages: 2,
     })
-  })
-
-  test("hard mode gives up the original-task anchor rather than dispatch an over-window request", () => {
-    const messages = [Message.user("T".repeat(8_000)), Message.assistant("a".repeat(2_000))]
-    const ordinary = ContextPack.pack(messages, 1_000)
-    expect(ordinary.fits).toBe(false)
-    expect(ordinary.messages.some((message) => message.role === "user")).toBe(true)
-
-    const hard = ContextPack.pack(messages, 1_000, { hard: true })
-    expect(hard.fits).toBe(true)
-    expect(hard.messages).toEqual([Message.assistant("a".repeat(2_000))])
-  })
-
-  test("the re-prepended anchor is the newest task, not the opening one", () => {
-    const packed = ContextPack.pack(
-      [Message.user("O".repeat(8_000)), Message.user("N".repeat(8_000)), Message.assistant("a".repeat(2_000))],
-      1_000,
-    )
-    expect(packed.messages[0]).toEqual(Message.user("N".repeat(8_000)))
-    expect(packed.messages.filter((message) => message.role === "user")).toHaveLength(1)
   })
 
   test("the packer reserves the compactor's response budget, not only its own 10%", () => {
     const model = Model.make({ id: "fake", provider: "fake", route: OpenAIChat.route })
     const request = LLM.request({ model, messages: [Message.user("old".repeat(145_000)), Message.user("new task")] })
-    const base = ProviderDispatch.prepare({ request, promptCacheKey: "s", contextSize: 128_000, hard: true })
+    const base = ProviderDispatch.prepare({ request, promptCacheKey: "s", contextSize: 128_000 })
     const reserved = ProviderDispatch.prepare({
       request,
       promptCacheKey: "s",
       contextSize: 128_000,
-      hard: true,
       minimumResponseReserveTokens: 20_000,
     })
-    expect(base.packed.dropped).toBe(0)
-    expect(reserved.packed.dropped).toBe(1)
-    expect(reserved.packed.messages.at(-1)).toEqual(Message.user("new task"))
+    expect(base.packed.fits).toBe(true)
+    expect(reserved.packed.fits).toBe(false)
+    expect(reserved.packed.messages).toEqual([...request.messages])
   })
 
   test("does not mistake exact-route prefix retention for semantic capacity", () => {
@@ -261,8 +256,8 @@ describe("ProviderDispatch", () => {
       prefixCacheRetentionTokens: 1_000,
     })
 
-    expect(ordinary.packed.dropped).toBe(0)
-    expect(retained.packed.dropped).toBe(0)
+    expect(ordinary.packed.repaired).toBe(0)
+    expect(retained.packed.repaired).toBe(0)
     expect(retained.packed.contextSize).toBe(64_000)
     expect(retained.request.messages).toEqual(ordinary.request.messages)
     expect(retained.request.messages.at(-1)).toEqual(Message.user("new task"))
@@ -367,8 +362,8 @@ describe("ProviderDispatch", () => {
       promptCorrectionTokens: secondEstimate.correctionTokens,
       promptMarginTokens: secondEstimate.marginTokens,
     })
-    expect(plainPacked.packed.dropped).toBe(0)
-    expect(openingPacked.packed.dropped).toBe(0)
+    expect(plainPacked.packed.repaired).toBe(0)
+    expect(openingPacked.packed.repaired).toBe(0)
     expect(plainPacked.packed.fits).toBe(false)
     expect(openingPacked.packed.fits).toBe(false)
     expect(openingPacked.request).toEqual(plainPacked.request)
@@ -571,8 +566,9 @@ describe("ProviderDispatch", () => {
       stream: (request: LLMRequest) => {
         requests.push(request)
         return requests.length === 1
-          ? Stream.fromIterable([LLMEvent.reasoningDelta({ id: "reasoning-0", text: "r".repeat(40) })])
+          ? Stream.fromIterable([LLMEvent.reasoningDelta({ id: "reasoning-0", text: "r".repeat(300) })])
           : Stream.fromIterable([
+              LLMEvent.reasoningDelta({ id: "reasoning-0", text: "done" }),
               LLMEvent.textDelta({ id: "text-0", text: "OK" }),
               LLMEvent.stepFinish({ index: 0, reason: "stop", usage }),
             ])
@@ -584,7 +580,7 @@ describe("ProviderDispatch", () => {
         llm,
         request: LLM.request({ model, messages: [Message.user("answer")] }),
         enabled: true,
-        budget: 8,
+        budget: 100,
         onProviderStep: (step) =>
           Effect.sync(() => {
             observed.push(step)

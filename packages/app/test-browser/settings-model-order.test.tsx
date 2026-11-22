@@ -1,3 +1,4 @@
+import { testPlatform } from "./lib/test-platform"
 import { afterEach, expect, test } from "bun:test"
 import { createStore } from "solid-js/store"
 import { render } from "solid-js/web"
@@ -68,7 +69,7 @@ test("marks the effective default and saves keyboard reordering through instance
   document.body.append(host)
   dispose = render(
     () => (
-      <PlatformProvider value={{ platform: "web" } as never}>
+      <PlatformProvider value={testPlatform()}>
         <SettingsProvider>
           <LanguageContext.Provider value={languageStub as never}>
             <GlobalContext.Provider value={globalStub as never}>

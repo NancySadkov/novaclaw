@@ -63,7 +63,7 @@ function exportedType(source: string, name: string): string | undefined {
 
 const GENERATE_TIMEOUT_MS = 60_000
 
-const SCHEMA_NAME_FINGERPRINT = "a0e4a2fa6f3ff0954401d7589fc31ea2e1159c91bdac4a961a1b14aba9f9e3ea"
+const SCHEMA_NAME_FINGERPRINT = "995c930c2764b5b83037d273162108ceccb7cebbf69433fa8fcf9cb92f9dd5e8"
 
 function describeDrift(committed: Document, fresh: Document): string {
   const lines: string[] = []

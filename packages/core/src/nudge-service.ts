@@ -189,7 +189,6 @@ export const layer = Layer.effect(
         if ((yield* resolveSessionMode(db, SessionSchema.ID.make(input.sessionID))) !== "agent") return undefined
         const agent = AgentConfigStore.fold((yield* agents.configured())[input.agentID] ?? [])
         if (input.agentID === AgentV2.OWNER_ID || AgentV2.kindOf(agent) !== "agent") return undefined
-        if (AgentV2.operationModeOf(agent) === "interactive") return undefined
         const event: Nudge.Event = {
           type: "tool",
           phase: "before",
@@ -277,7 +276,7 @@ export const layer = Layer.effect(
             ? undefined
             : AgentConfigStore.fold((yield* agents.configured())[input.agentID] ?? [])
         if (input.agentID === AgentV2.OWNER_ID || AgentV2.kindOf(agent) !== "agent") return []
-        if (AgentV2.operationModeOf(agent) === "interactive") return []
+        if (AgentV2.operationModeOf(agent) === "interactive" && Nudge.ambient(input.event)) return []
         if (input.agentID !== undefined && (yield* AgentConfigStore.paused(agents)).has(input.agentID)) return []
         if (yield* StopMark.stoppedByPerson(db, SessionSchema.ID.make(input.sessionID))) return []
         const compacted = yield* db
@@ -393,7 +392,7 @@ export const layer = Layer.effect(
           const interpolated =
             input.body ?? generatedBody ?? (yield* renderInline(scoped.nudge.text, input.directory, absoluteFilePath))
           const text = [
-            interpolated,
+            input.event.type === "working-folder" ? Nudge.workingFolderText(interpolated, input.event.listing) : interpolated,
             hookOutput ? SessionOrigin.externalContentFrame("configured nudge hook output") + hookOutput : "",
             dynamic ? SessionOrigin.externalContentFrame("configured nudge script output") + dynamic : "",
           ]

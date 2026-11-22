@@ -29,6 +29,7 @@ import launch from "cross-spawn"
 import { makeGlobalNode } from "./effect/app-node"
 import { filesystem, path } from "./effect/app-node-platform"
 import { killTree, killTreeSync } from "./util/kill-tree"
+import { ChildLiveness } from "./util/child-liveness"
 import { OwnedProcesses } from "./util/owned-processes"
 
 const toError = (err: unknown): Error => (err instanceof globalThis.Error ? err : new globalThis.Error(String(err)))
@@ -287,17 +288,41 @@ export const make = Effect.gen(function* () {
           exit = args
           Deferred.doneUnsafe(exited, Exit.succeed(args))
         })
-        proc.on("close", (...args) => {
+        const settle = (args: readonly [code: number | null, signal: NodeJS.Signals | null]) => {
+          liveness.stop()
           Deferred.doneUnsafe(exited, Exit.succeed(exit ?? args))
           releaseOwned()
           if (end) return
           end = true
           Deferred.doneUnsafe(signal, Exit.succeed(exit ?? args))
+        }
+        const liveness = ChildLiveness.watch(proc, () => exit !== undefined, () => {
+          if (end) return
+          const lostExit = exit === undefined
+          const known = exit ?? ([proc.exitCode, proc.signalCode] as const)
+          if (lostExit) {
+            exit = known
+            Deferred.doneUnsafe(exited, Exit.succeed(known))
+          }
+          if (!ChildLiveness.isRunToCompletion(command)) {
+            if (lostExit)
+              process.stderr.write(`[spawn] ${command.command} pid=${proc.pid} is gone but never reported its exit\n`)
+            return
+          }
+          const lostPipes = ChildLiveness.closeOpenPipes(proc, !lostExit && known[0] !== null)
+          process.stderr.write(
+            `[spawn] ${command.command} pid=${proc.pid} is gone but never reported ` +
+              `${lostExit ? "its exit or " : ""}its pipes closing; closed ${lostPipes} pipe(s) after ` +
+              `${ChildLiveness.CLOSE_GRACE_MS} ms\n`,
+          )
+          settle(known)
         })
+        proc.on("close", (...args) => settle(args))
         proc.on("spawn", () => {
           resume(Effect.succeed([proc, signal, exited]))
         })
         return Effect.sync(() => {
+          liveness.stop()
           releaseOwned()
           killTreeSync(proc)
         })

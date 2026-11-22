@@ -105,17 +105,16 @@ export const renderDispatchDone = (title: string | undefined, result: string): s
   return body.length === 0 ? head : `${head}\n${body}`
 }
 
-export const bypassBindRefusal = (input: {
+export const fullAccessBindRefusal = (input: {
   readonly trust: Messenger.Trust
-  readonly permissionMode: string
+  readonly fullAccess: boolean
   readonly force: boolean
 }): string | undefined => {
-  if (input.trust === "operator" || input.force) return undefined
-  if (input.permissionMode !== "bypass" && input.permissionMode !== "yolo") return undefined
+  if (input.trust === "operator" || input.force || !input.fullAccess) return undefined
   return (
-    `This session is in "${input.permissionMode}" permission mode — it auto-approves every tool call. ` +
-    `Binding an untrusted ${input.trust} chat to it means a stranger's messages drive an agent with no consent gate. ` +
-    `Confirm with the user that this is intended (ideally switch to a curated agent preset first), then retry with force:true.`
+    `This officer has full access: it may read and change anything on this computer. ` +
+    `Binding an untrusted ${input.trust} chat to it means a stranger's messages drive an agent with that reach. ` +
+    `Confirm with the user that this is intended (or bind the chat to an officer without full access), then retry with force:true.`
   )
 }
 

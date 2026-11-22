@@ -97,6 +97,24 @@ describe("Xdg.homeOverride", () => {
     expect(Xdg.homeOverride([], {})).toBeUndefined()
   })
 
+  test("a relative home resolves against the launch folder, never a later cwd", () => {
+    const launch = path.resolve("D:\\launch")
+    expect(Xdg.homeOverride(["--home", "hb2"], {}, launch)).toBe(path.join(launch, "hb2"))
+    expect(Xdg.homeOverride([], { NOVACLAW_HOME: "hb2" }, launch)).toBe(path.join(launch, "hb2"))
+  })
+
+  test("pinHome hands children an absolute home that survives their different cwd", () => {
+    const launch = path.resolve("D:\\launch")
+    const env: Record<string, string | undefined> = {}
+    const pinned = Xdg.pinHome(["serve", "--home", "hb2"], env, launch)
+    expect(pinned).toBe(path.join(launch, "hb2"))
+    expect(env.NOVACLAW_HOME).toBe(pinned)
+    expect(Xdg.homeOverride([], env, path.resolve("D:\\scratch\\nova"))).toBe(pinned)
+    const untouched: Record<string, string | undefined> = {}
+    expect(Xdg.pinHome([], untouched, launch)).toBeUndefined()
+    expect("NOVACLAW_HOME" in untouched).toBe(false)
+  })
+
   test("paths containing spaces survive (one argv entry, not re-split)", () => {
     expect(Xdg.homeOverride(["--home", "D:\\My Instances\\one"], {})).toBe("D:\\My Instances\\one")
   })

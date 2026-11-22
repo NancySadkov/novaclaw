@@ -128,46 +128,46 @@ describe("docs — the op vocabulary", () => {
   })
 
   test("list with a topic returns that page's section headings", () => {
-    const { ok, message: text } = message({ op: "list", topic: "permissions" })
+    const { ok, message: text } = message({ op: "list", topic: "access" })
     expect(ok).toBe(true)
-    expect(text).toContain("The five modes")
-    expect(text).not.toContain("reads and thinks, changes nothing")
+    expect(text).toContain("Full access")
+    expect(text).not.toContain("Switch it on per officer")
   })
 
   test("read returns the page, and a section returns only that section", () => {
-    const whole = message({ op: "read", topic: "permissions" }).message
-    expect(whole).toContain("# Permissions")
+    const whole = message({ op: "read", topic: "access" }).message
+    expect(whole).toContain("# Folder access")
     expect(whole).toContain("Trash, not deletion")
 
-    const section = message({ op: "read", topic: "permissions", section: "The five modes" }).message
-    expect(section).toContain("surgical")
+    const section = message({ op: "read", topic: "access", section: "Full access" }).message
+    expect(section).toContain("Settings → Work")
     expect(section).not.toContain("Trash, not deletion")
     expect(section.length).toBeLessThan(whole.length)
   })
 
   test("topic lookup is trimmed and case-insensitive", () => {
-    expect(message({ op: "read", topic: "  Permissions " }).message).toContain("# Permissions")
+    expect(message({ op: "read", topic: "  Access " }).message).toContain("# Folder access")
   })
 
   test("an unknown topic fails by NAMING the topics", () => {
     const result = DocsTool.run({ op: "read", topic: "nope" })
     expect(result).toBeInstanceOf(ToolFailure)
-    expect((result as ToolFailure).message).toContain("permissions")
+    expect((result as ToolFailure).message).toContain("access")
   })
 
   test("an unknown section is repair text, not a failure", () => {
-    const result = message({ op: "read", topic: "permissions", section: "nope" })
+    const result = message({ op: "read", topic: "access", section: "nope" })
     expect(result.ok).toBe(false)
-    expect(result.message).toContain("The five modes")
+    expect(result.message).toContain("Full access")
   })
 
   test("search returns the matching snippet, with its topic and section", () => {
-    const { ok, message: text } = message({ op: "search", query: "surgical" })
+    const { ok, message: text } = message({ op: "search", query: "Nova has it from the start" })
     expect(ok).toBe(true)
     const first = text.split("\n")[0]!
-    expect(first).toContain("permissions")
-    expect(first).toContain("The five modes")
-    expect(first).toContain("surgical")
+    expect(first).toContain("access")
+    expect(first).toContain("Full access")
+    expect(first).toContain("Nova has it from the start")
   })
 
   test("a hit is a whole bullet or paragraph, never a hard-wrap fragment", () => {
@@ -179,9 +179,9 @@ describe("docs — the op vocabulary", () => {
   })
 
   test("a bullet is its own hit, not the whole list", () => {
-    const first = message({ op: "search", query: "no gate at all" }).message.split("\n")[0]!
-    expect(first).toContain("yolo")
-    expect(first).not.toContain("reads and thinks")
+    const first = message({ op: "search", query: "the essentials" }).message.split("\n")[0]!
+    expect(first).toContain("Normal")
+    expect(first).not.toContain("everything, including internals")
   })
 
   test("search honours k and clamps it", () => {

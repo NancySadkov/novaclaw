@@ -3,7 +3,7 @@ import { ToolDefinition } from "@novaclaw/llm"
 import { makeLocationNode } from "../../effect/app-node"
 import { LazyBuiltin } from "../lazy-builtin"
 import { LocationMutation } from "../../location-mutation"
-import { PermissionV2 } from "../../permission"
+import { Access } from "../../access"
 import { ToolRegistry } from ".././registry"
 
 export const node = makeLocationNode({
@@ -54,5 +54,5 @@ sideEffect: "idempotent-write",
 load: () => import("../trash"),
 
 }),
-deps: [ToolRegistry.node, LocationMutation.node, PermissionV2.node],
+deps: [ToolRegistry.node, LocationMutation.node, Access.node],
 })

@@ -1,6 +1,9 @@
 import { describe, expect } from "bun:test"
+import { spawn } from "node:child_process"
 import { Duration, Effect, Exit, Layer, Stream } from "effect"
 import { ChildProcess } from "effect/unstable/process"
+import fs from "node:fs"
+import path from "node:path"
 import { Database } from "@novaclaw/core/database/database"
 import { AppNodeBuilder } from "@novaclaw/core/effect/app-node-builder"
 import { LayerNode } from "@novaclaw/core/effect/layer-node"
@@ -8,7 +11,19 @@ import { AppProcess } from "@novaclaw/core/process"
 import { BashJobs } from "@novaclaw/core/tool/bash-jobs"
 import { KillRelayService, killRelayNode } from "@novaclaw/core/tool/bash-jobs"
 import { BashJobTable } from "@novaclaw/core/tool/bash-jobs.sql"
+import { tmpdirPath } from "./fixture/tmpdir"
 import { testEffect } from "./lib/effect"
+
+const LEAK_FIXTURE = path.join(import.meta.dir, "fixture/leak-child.ts")
+
+const alive = (pid: number): boolean => {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "EPERM"
+  }
+}
 
 
 const appProcess = Layer.succeed(
@@ -317,6 +332,44 @@ describe("a running row whose process is gone is settled, not left as a phantom"
       expect(rows.find((r) => r.id === "job_b1")!.status).toBe("running")
     }),
   )
+  it.effect("interruptSessions reaps the process a held row names, so a worker exit does not orphan it", () => {
+    const child = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], {
+      stdio: "ignore",
+      detached: true,
+    })
+    child.unref()
+    const pid = child.pid!
+    return Effect.gen(function* () {
+      const { db } = yield* Database.Service
+      expect(alive(pid)).toBe(true)
+      yield* db
+        .insert(BashJobTable)
+        .values({
+          id: "job_held",
+          owner: "ses_held",
+          command: "leaky probe",
+          status: "running",
+          survivors: [pid],
+          time_started: Date.now(),
+        })
+        .run()
+        .pipe(Effect.orDie)
+
+      expect(yield* BashJobs.interruptSessions(db, ["ses_held"])).toBe(1)
+      for (let i = 0; i < 40 && alive(pid); i++) yield* Effect.sleep(Duration.millis(125))
+      expect(alive(pid)).toBe(false)
+      const row = (yield* db.select().from(BashJobTable).all().pipe(Effect.orDie)).find(
+        (item) => item.id === "job_held",
+      )!
+      expect(row.status).toBe("interrupted")
+    }).pipe(
+      Effect.ensuring(
+        Effect.sync(() => {
+          if (alive(pid)) process.kill(pid)
+        }),
+      ),
+    )
+  })
 })
 
 describe("the kill relay reaches jobs the runner interrupt cannot", () => {
@@ -351,5 +404,59 @@ describe("the kill relay reaches jobs the runner interrupt cannot", () => {
       yield* jobs.stop(done.id, "ses_done")
       expect(yield* relay.stopOwner("ses_done", "The chat was cleared.")).toBe(0)
     }),
+  )
+})
+
+describe("a shell that leaves processes behind is not a finished job", () => {
+  itLive.live(
+    "the job stays running, the survivor is named, and stop reaps it",
+    () => {
+      const out = tmpdirPath("novaclaw-leak.json")
+      let survivor = -1
+      return Effect.gen(function* () {
+        const bashJobs = yield* BashJobs.Service
+        const { db } = yield* Database.Service
+        const command = ChildProcess.make(process.execPath, [LEAK_FIXTURE, out], { stdin: "ignore" })
+        const { id } = yield* bashJobs.start({
+          owner: "ses_leak",
+          command,
+          commandText: "leaky probe",
+          maxOutputBytes: 4096,
+        })
+
+        for (let i = 0; i < 50 && survivor < 0; i++) {
+          yield* Effect.sleep(Duration.millis(100))
+          if (fs.existsSync(out)) survivor = Number(fs.readFileSync(out, "utf8"))
+        }
+        expect(survivor).toBeGreaterThan(0)
+        expect(alive(survivor)).toBe(true)
+
+        let leaked = yield* bashJobs.wait(id, "ses_leak", 30_000)
+        expect(leaked.running).toBe(true)
+        expect(leaked.survivors).toEqual([survivor])
+        const listed = (yield* BashJobs.listRunning(db, ["ses_leak"])).find((job) => job.id === id)
+        expect(listed?.survivors).toEqual([survivor])
+
+        const stopped = yield* bashJobs.stop(id, "ses_leak")
+        expect(stopped.running).toBe(false)
+        expect(stopped.interrupted).toBe(true)
+        for (let i = 0; i < 40 && alive(survivor); i++) yield* Effect.sleep(Duration.millis(125))
+        expect(alive(survivor)).toBe(false)
+
+        const row = (yield* db.select().from(BashJobTable).all().pipe(Effect.orDie)).find(
+          (item) => item.id === id,
+        )!
+        expect(row.status).toBe("interrupted")
+        expect(yield* BashJobs.listRunning(db, ["ses_leak"])).toEqual([])
+      }).pipe(
+        Effect.ensuring(
+          Effect.sync(() => {
+            if (survivor > 0 && alive(survivor)) process.kill(survivor)
+            fs.rmSync(out, { force: true })
+          }),
+        ),
+      )
+    },
+    60_000,
   )
 })

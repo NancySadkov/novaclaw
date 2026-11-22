@@ -6,6 +6,7 @@ import path from "node:path"
 import { execFile } from "node:child_process"
 import { randomUUID } from "node:crypto"
 import { Git } from "../git"
+import { SAVED_FOLDER } from "../scratch"
 
 export const LIST_NAME = "trash-list.txt"
 const GIT_ENTRY = ".git"
@@ -47,6 +48,8 @@ export async function open(folder: string) {
   if (!rootStat.isDirectory() || rootStat.isSymbolicLink() || path.relative(root, await fs.realpath(root)) !== "")
     throw new Error(`Scratch folder must be a real directory: ${root}`)
   const list = path.join(root, LIST_NAME)
+  const saved = path.join(root, SAVED_FOLDER)
+  const keptForGood = (target: string) => target === saved || inside(saved, target)
   const validateRoot = async () => {
     const current = await stat(root)
     if (
@@ -151,7 +154,7 @@ export async function open(folder: string) {
         if (entry.isDirectory() && !entry.isSymbolicLink() && (await visit(target))) continue
         empty = false
       }
-      if (!empty || !quiet || directory === root) return false
+      if (!empty || !quiet || directory === root || keptForGood(directory)) return false
       return fs.rmdir(directory).then(
         () => true,
         () => false,
@@ -166,7 +169,7 @@ export async function open(folder: string) {
     for (const entry of new Set(await read())) {
       if (isTreeEntry(entry)) {
         const directory = entry.slice(0, -1)
-        if (!(await insideEntry(directory, "directory"))) continue
+        if (keptForGood(path.resolve(directory)) || !(await insideEntry(directory, "directory"))) continue
         if (!(await idleWorktree(directory, cutoff, references))) continue
         if (await removeWorktree(directory)) {
           removed.push(entry)
@@ -174,7 +177,7 @@ export async function open(folder: string) {
         }
         continue
       }
-      if (path.resolve(entry) === list) continue
+      if (path.resolve(entry) === list || keptForGood(path.resolve(entry))) continue
       const info = await insideEntry(entry, "file")
       if (!info || lastChange(info) > cutoff || mentions(references, entry)) continue
       await fs.unlink(entry).catch((error) => {
@@ -199,7 +202,7 @@ export async function open(folder: string) {
       for (const entry of await fs.readdir(directory, { withFileTypes: true })) {
         if (/[\r\n]/.test(entry.name) || entry.isSymbolicLink()) continue
         const target = path.join(directory, entry.name)
-        if (target === list) continue
+        if (target === list || keptForGood(target)) continue
         const info = await stat(target)
         if (!info || info.isSymbolicLink()) continue
         if (info.isDirectory()) await visit(target)
@@ -225,5 +228,7 @@ export async function open(folder: string) {
     }
   }
 
-  return { list, read, removeListed, scan, write }
+  const ensureSaved = () => fs.mkdir(saved, { recursive: true }).then(() => undefined)
+
+  return { list, saved, read, removeListed, scan, write, ensureSaved }
 }

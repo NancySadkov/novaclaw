@@ -231,7 +231,7 @@ describe("a stalled fold ends instead of holding the officer forever", () => {
     route: OpenAIChat.route.with({ limits: { context: 100_000, output: 512 } }),
   })
 
-  test("a provider that never speaks is failed open by the inactivity bound", async () => {
+  test("a provider that never speaks folds nothing and reports the stall within its bound", async () => {
     const published: { readonly type: string }[] = []
     const compactor = SessionCompaction.make({
       events: {
@@ -261,7 +261,7 @@ describe("a stalled fold ends instead of holding the officer forever", () => {
         "manual",
       ),
     )
-    expect(compacted).toBe(true)
+    expect(compacted).toBe(false)
     expect(published.map((event) => event.type)).toContain("session.next.compaction.ended")
   })
 })

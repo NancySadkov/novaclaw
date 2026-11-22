@@ -150,6 +150,16 @@ export const sweep = (db: Database.Interface["db"], events: EventV2.Interface, n
 
     let told = 0
     const stalls = stalled({ landed, agentOf, chatOf, chatBornAt, now })
+    const colleagueName = (agentID: string) =>
+      db
+        .select({ layers: AgentConfigTable.layers })
+        .from(AgentConfigTable)
+        .where(eq(AgentConfigTable.name, agentID))
+        .get()
+        .pipe(
+          Effect.orDie,
+          Effect.map((row) => AgentConfigStore.fold(row?.layers ?? [])?.name?.trim() || agentID),
+        )
 
     for (const stall of stalls) {
       const chat = chatOf[stall.asker]
@@ -173,7 +183,11 @@ export const sweep = (db: Database.Interface["db"], events: EventV2.Interface, n
         id,
         sessionID: chat as SessionSchema.ID,
         prompt: {
-          text: notice({ ...stall, minutes: Math.round((now - stall.askedAt) / 60_000) }),
+          text: notice({
+            ...stall,
+            colleague: yield* colleagueName(stall.colleague),
+            minutes: Math.round((now - stall.askedAt) / 60_000),
+          }),
           files: [],
           agents: [],
           origin: undefined,

@@ -28,7 +28,6 @@ export type Cardinality = (typeof CARDINALITIES)[number]
 export const KERNEL_KIND_NAMES = [
   "title",
   "tuning",
-  "permission_mode",
   "working_folder",
   "missing_working_folder",
   "device",
@@ -919,7 +918,6 @@ const compiledDefinitions = Effect.gen(function* () {
     affective: SessionTable.affective,
     thinkingBudget: SessionTable.thinking_budget,
     surgicalEdits: SessionTable.surgical_edits,
-    askBeforeChanges: SessionTable.ask_before_changes,
     safeMode: SessionTable.safe_mode,
     contextBudget: SessionTable.context_budget,
     shortChat: SessionTable.short_chat,

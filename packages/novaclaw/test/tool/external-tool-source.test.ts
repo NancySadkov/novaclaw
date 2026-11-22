@@ -5,7 +5,6 @@ import { AbsolutePath } from "@novaclaw/core/schema"
 import { Config } from "@novaclaw/core/config"
 import { Location } from "@novaclaw/core/location"
 import { Project } from "@novaclaw/core/project"
-import { PermissionV2 } from "@novaclaw/core/permission"
 import { ToolPolicyGate } from "@novaclaw/core/tool-policy-gate"
 import { McpExternal } from "@novaclaw/core/tool/mcp-external"
 import { PluginTools } from "@novaclaw/core/tool/plugin-tools"
@@ -60,7 +59,6 @@ const testBase = (
       Config.Service.of({ entries: () => Effect.succeed([new Config.Directory({ type: "directory", path: root })]) }),
     ),
     Layer.mock(Location.Service, { directory: root, root, origin: Project.ID.make(origin) }),
-    Layer.mock(PermissionV2.Service, { assert: () => Effect.void }),
     Layer.mock(MCP.Service, { tools: () => Effect.succeed(mcpTools) }),
     PluginTools.layer,
   )
@@ -88,7 +86,7 @@ const registryOver = (base: ReturnType<typeof testBase>) =>
 const settleCall = (name: string, input: Record<string, unknown>, tag: string) =>
   Effect.gen(function* () {
     const service = yield* ToolRegistry.Service
-    const materialized = yield* service.materialize([], undefined, new Set([name]))
+    const materialized = yield* service.materialize(undefined, new Set([name]))
     const settlement = yield* materialized.settle({
       sessionID: SessionV2.ID.make(`ses_${tag}`),
       agent: AgentV2.ID.make("build"),
@@ -216,7 +214,7 @@ describe("AggregateExternalToolSource", () => {
         ),
       })
       const before = yield* service.materialize()
-      const after = yield* service.materialize([], undefined, new Set(["tracker_create_issue"]))
+      const after = yield* service.materialize(undefined, new Set(["tracker_create_issue"]))
       expect(before.deferred.map((source) => source.definition.name)).toEqual(["tracker_create_issue"])
       expect(JSON.stringify(after.definitions)).toBe(JSON.stringify(before.definitions))
 

@@ -272,25 +272,16 @@ describe("the prune flag is honoured, and absent means inert", () => {
       buffer: 1_000,
       tokens: 8_000,
       prune: false,
-      summarize: true,
       threshold: 100,
     })
   })
 
-  test("summarize defaults TRUE and only an explicit false turns it off", async () => {
-    expect(SessionCompaction.settings().summarize).toBe(true)
-    expect(SessionCompaction.settings(officer({ prune: true })).summarize).toBe(true)
-    expect(SessionCompaction.settings(officer({ summarize: false })).summarize).toBe(false)
-    expect(SessionCompaction.settings(officer({ summarize: true })).summarize).toBe(true)
-  })
-
-  test("the other keys still fold — the reduce was not broken by adding prune", async () => {
+  test("the other keys still fold - the reduce was not broken by adding prune", async () => {
     expect(SessionCompaction.settings()).toEqual({
       auto: true,
-      buffer: 20_000,
+      buffer: 2_048,
       tokens: 8_000,
       prune: false,
-      summarize: true,
       threshold: 100,
     })
     expect(SessionCompaction.settings(officer({ keep: { tokens: 2_000 } })).tokens).toBe(2_000)

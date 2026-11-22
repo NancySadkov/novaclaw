@@ -140,14 +140,15 @@ export const format = (entries: readonly Entry[], selfID: string): string => {
   if (entries.length === 0) return "No one to show — name a supervisor whose team you belong to."
   return entries
     .map((item) => {
-      const role = item.title?.trim() || item.name?.trim() || item.agent
+      const name = item.name?.trim() || item.agent
+      const role = item.title?.trim()
       const you = item.agent === selfID ? " (you)" : ""
       const coordination = item.teamCoordination ? "" : " · team coordination off"
       const line =
         item.task === undefined
           ? taskOrNone(undefined)
           : formatDetail({ title: item.taskTitle ?? "", task: item.task })
-      return `${item.agent} - ${role}${you}: ${line}${coordination}`
+      return `${name}${role ? ` - ${role}` : ""}${you}: ${line}${coordination}`
     })
     .join("\n")
 }

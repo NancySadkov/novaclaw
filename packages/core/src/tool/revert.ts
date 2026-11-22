@@ -5,7 +5,6 @@ import { and, asc, eq } from "drizzle-orm"
 import { Effect, Layer, Schema } from "effect"
 import { Database } from "../database/database"
 import { makeLocationNode } from "../effect/app-node"
-import { PermissionV2 } from "../permission"
 import { RelativePath } from "../schema"
 import { SessionMessage } from "../session/message"
 import { SessionRevert } from "../session/revert"
@@ -74,7 +73,6 @@ export const metadata = {
 export const layer = Layer.effectDiscard(
   Effect.gen(function* () {
     const tools = yield* Tools.Service
-    const permission = yield* PermissionV2.Service
     const snapshot = yield* Snapshot.Service
     const database = yield* Database.Service
 
@@ -86,11 +84,6 @@ export const layer = Layer.effectDiscard(
             toModelOutput: ({ output }) => [{ type: "text", text: toModelOutput(output) }],
             execute: (input, context) =>
               Effect.gen(function* () {
-                const source = {
-                  type: "tool" as const,
-                  messageID: context.assistantMessageID,
-                  callID: context.toolCallID,
-                }
                 const restore = new Map<RelativePath, Snapshot.ID>()
                 if (input.messageID !== undefined) {
                   const planned = yield* SessionRevert.plan({
@@ -138,29 +131,12 @@ export const layer = Layer.effectDiscard(
                         "Nothing to revert: no file changes are recorded in the selected steps (snapshots may be disabled, or the steps changed no files).",
                     }),
                   )
-                yield* permission.assert({
-                  action: name,
-                  resources: [...restore.keys()],
-                  save: ["*"],
-                  sessionID: context.sessionID,
-                  agent: context.agent,
-                  source,
-                })
                 yield* snapshot
                   .restore({ files: restore })
                   .pipe(Effect.mapError((error) => new ToolFailure({ message: `Restore failed: ${error.message}` })))
                 const files = [...restore.keys()].sort()
                 return { files, count: files.length }
-              }).pipe(
-                Effect.mapError((error) => {
-                  if (error instanceof ToolFailure) return error
-                  const denial = PermissionV2.denialMessage(error)
-                  if (denial) return new ToolFailure({ message: denial })
-                  return new ToolFailure({
-                    message: `Unable to revert: ${error instanceof Error ? error.message : String(error)}`,
-                  })
-                }),
-              ),
+              }),
           }),
         ),
       })
@@ -212,5 +188,5 @@ const loadStep = Effect.fnUntraced(function* (
 export const node = makeLocationNode({
   name: "tool/revert",
   layer,
-  deps: [ToolRegistry.node, PermissionV2.node, Snapshot.node, Database.node],
+  deps: [ToolRegistry.node, Snapshot.node, Database.node],
 })

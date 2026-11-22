@@ -1,5 +1,6 @@
 import type { Writable } from "node:stream"
 import { spillLarge } from "./protocol-framing"
+import { StallLabel } from "@novaclaw/core/util/stall-label"
 
 export type ProtocolWritable = Pick<Writable, "write" | "on">
 
@@ -30,8 +31,11 @@ async function submit(stream: ProtocolWritable, line: string, fail: (error: Erro
   const payload = await spillLarge(line)
   if (process.env.NOVACLAW_BEAT_PROBE !== "0" && line.length >= SENDING_REPORT_BYTES)
     process.stderr.write(`[proto] sending logical=${line.length} wire=${payload.length} pid=${process.pid}\n`)
+  const settle = StallLabel.writeQueued()
   try {
+    StallLabel.enter(`protocol write ${payload.length}B`)
     stream.write(payload, (error?: Error | null) => {
+      settle()
       const flushedMs = Date.now() - startedAt
       if (flushedMs >= SLOW_FLUSH_MS || large)
         process.stderr.write(
@@ -40,6 +44,9 @@ async function submit(stream: ProtocolWritable, line: string, fail: (error: Erro
       if (error) fail(error)
     })
   } catch (error) {
+    settle()
     fail(error instanceof Error ? error : new Error(String(error)))
+  } finally {
+    StallLabel.leave()
   }
 }

@@ -8,7 +8,6 @@ import { Location } from "@novaclaw/schema/location"
 import { Model } from "@novaclaw/schema/model"
 import { AgentAttachment, FileAttachment, Prompt, Source } from "@novaclaw/schema/prompt"
 import { Provider } from "@novaclaw/schema/provider"
-import { PermissionRuleset } from "@novaclaw/schema/permission-ruleset"
 import { Session } from "@novaclaw/schema/session"
 import { SessionInput } from "@novaclaw/schema/session-input"
 import { SessionMessage } from "@novaclaw/schema/session-message"
@@ -19,7 +18,6 @@ import { Credential } from "@novaclaw/schema/credential"
 import { FileSystem } from "@novaclaw/schema/filesystem"
 import { Integration } from "@novaclaw/schema/integration"
 import { LLM } from "@novaclaw/schema/llm"
-import { Permission } from "@novaclaw/schema/permission"
 import { Plugin } from "@novaclaw/schema/plugin"
 import { Pty } from "@novaclaw/schema/pty"
 import { Reference } from "@novaclaw/schema/reference"
@@ -37,7 +35,6 @@ test("Core reuses the canonical shared schemas", async () => {
     coreIntegration,
     coreLocation,
     coreLLM,
-    corePermission,
     corePty,
     coreReference,
     coreSessionInput,
@@ -55,7 +52,6 @@ test("Core reuses the canonical shared schemas", async () => {
     import("@novaclaw/core/integration"),
     import("@novaclaw/core/location"),
     import("@novaclaw/llm"),
-    import("@novaclaw/core/permission"),
     import("@novaclaw/core/pty"),
     import("@novaclaw/core/reference"),
     import("@novaclaw/core/session/input"),
@@ -113,9 +109,6 @@ test("Core reuses the canonical shared schemas", async () => {
     [ProviderV2.Api, Provider.Api],
     [ProviderV2.Request, Provider.Request],
     [ProviderV2.Info, Provider.Info],
-    [corePermission.Effect, Permission.Effect],
-    [corePermission.Rule, Permission.Rule],
-    [corePermission.Ruleset, Permission.Ruleset],
     [PluginV2.ID, Plugin.ID],
     [PluginV2.Event, Plugin.Event],
     [corePty.Info, Pty.Info],

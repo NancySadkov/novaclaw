@@ -442,9 +442,12 @@ export function markedMath() {
 
 export const AGENT_FILE_PATH_ATTRIBUTE = "data-agent-file-path"
 
+export const AGENT_MEDIA_ATTRIBUTE = "data-agent-media"
+
 export interface HostFileTarget {
   readonly name: string
   readonly image: boolean
+  readonly media?: "audio" | "video"
 }
 
 export type HostImage =
@@ -468,6 +471,7 @@ export interface HostFileResolver {
   readonly target: (href: string) => HostFileTarget | undefined
   readonly inline: (href: string) => Promise<HostImage>
   readonly download: (href: string) => void
+  readonly play?: (href: string, anchor: HTMLElement) => void
 }
 
 export const hostImagePrepass =
@@ -485,7 +489,7 @@ export const fileRenderer = (resolveFile?: HostFileResolver) => ({
   link({ href, title, text }: Tokens.Link): string {
     const local = resolveFile?.target(href)
     if (local)
-      return `<a href="#"${attr("title", title)} class="agent-file-link"${flagAttr("download", text)} data-agent-file="true"${attr(AGENT_FILE_PATH_ATTRIBUTE, href)}>${text}</a>`
+      return `<a href="#"${attr("title", title)} class="agent-file-link"${flagAttr("download", text)} data-agent-file="true"${attr(AGENT_FILE_PATH_ATTRIBUTE, href)}${local.media ? attr(AGENT_MEDIA_ATTRIBUTE, local.media) : ""}>${text}</a>`
     return `<a${attr("href", href)}${attr("title", title)} class="external-link" target="_blank" rel="noopener noreferrer">${text}</a>`
   },
   image(token: Tokens.Image): string {
@@ -496,7 +500,10 @@ export const fileRenderer = (resolveFile?: HostFileResolver) => ({
 
     const inlined = stashedHostImage(token)
     if (inlined?.ok)
-      return `<img${attr("src", inlined.src)}${flagAttr("alt", text)}${attr("title", title)} class="agent-file-image" />`
+      return (
+        `<span class="agent-file-figure"><img${attr("src", inlined.src)}${flagAttr("alt", text)}${attr("title", title)} class="agent-file-image" />` +
+        `<a href="#" class="agent-file-link agent-file-save"${flagAttr("download", local.name)} data-agent-file="true"${attr(AGENT_FILE_PATH_ATTRIBUTE, href)}>${escapeHtml(local.name)}</a></span>`
+      )
 
     const label = text === "" ? escapeHtml(local.name) : text
     const anchor = `<a href="#"${attr("title", title)} class="agent-file-link"${flagAttr("download", local.name)} data-agent-file="true"${attr(AGENT_FILE_PATH_ATTRIBUTE, href)}${attr("data-agent-file-inline", inlined?.reason ?? "unreadable")}>${label}</a>`

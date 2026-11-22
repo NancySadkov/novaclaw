@@ -8,8 +8,7 @@ import type { SuperviseStatus } from "@novaclaw/script/supervise"
 import type { FatalRendererError, ServerReadyData, TitlebarTheme } from "../preload/types"
 import { assertAttachmentBudget, createPickedFileAuthorizations } from "./attachment-picker"
 import { createSaveFileAuthorizations, parseSavePickerOptions } from "./save-picker"
-import { getStore, isStoreName } from "./store"
-import { getPinchZoomEnabled, setPinchZoomEnabled, setTitlebar, updateTitlebar } from "./windows"
+import { setPinchZoomEnabled, setTitlebar, updateTitlebar } from "./windows"
 import { createSubscriptions } from "./subscriptions"
 import type { OpenedRecipePackage } from "./recipe-package-open"
 import { isRecipeNavigation, recipeBrowserURL } from "./recipe-browser"
@@ -18,11 +17,6 @@ import { restoreWindowDrag, windowDragPosition, type WindowDrag } from "./window
 const pickerFilters = (ext?: string[]) => {
   if (!ext || ext.length === 0) return undefined
   return [{ name: "Files", extensions: ext }]
-}
-
-const openStore = (name: unknown) => {
-  if (isStoreName(name)) return getStore(name)
-  throw new Error(`Refused store name: ${typeof name === "string" ? JSON.stringify(name) : typeof name}`)
 }
 
 const pickedFiles = createPickedFileAuthorizations()
@@ -38,8 +32,6 @@ type Deps = {
   awaitInitialization: () => Promise<ServerReadyData>
   consumeInitialDeepLinks: () => Promise<string[]> | string[]
   consumeInitialRecipePackages: () => Promise<OpenedRecipePackage[]> | OpenedRecipePackage[]
-  getDefaultServerUrl: () => Promise<string | null> | string | null
-  setDefaultServerUrl: (url: string | null) => Promise<void> | void
   getDisplayBackend: () => Promise<string | null>
   setDisplayBackend: (backend: string | null) => Promise<void> | void
   checkAppExists: (appName: string) => Promise<boolean> | boolean
@@ -72,10 +64,6 @@ export function registerIpcHandlers(deps: Deps) {
   ipcMain.handle("await-initialization", () => deps.awaitInitialization())
   ipcMain.handle("consume-initial-deep-links", () => deps.consumeInitialDeepLinks())
   ipcMain.handle("consume-initial-recipe-packages", () => deps.consumeInitialRecipePackages())
-  ipcMain.handle("get-default-server-url", () => deps.getDefaultServerUrl())
-  ipcMain.handle("set-default-server-url", (_event: IpcMainInvokeEvent, url: string | null) =>
-    deps.setDefaultServerUrl(url),
-  )
   ipcMain.handle("get-display-backend", () => deps.getDisplayBackend())
   ipcMain.handle("set-display-backend", (_event: IpcMainInvokeEvent, backend: string | null) =>
     deps.setDisplayBackend(backend),
@@ -90,32 +78,6 @@ export function registerIpcHandlers(deps: Deps) {
     deps.recordFatalRendererError(error),
   )
   ipcMain.on("mark-boot-phase", (_event: IpcMainEvent, phase: string) => deps.markBootPhase(phase))
-  ipcMain.handle("store-get", (_event: IpcMainInvokeEvent, name: unknown, key: string) => {
-    const store = openStore(name)
-    try {
-      const value = store.get(key)
-      if (value === undefined || value === null) return null
-      return typeof value === "string" ? value : JSON.stringify(value)
-    } catch {
-      return null
-    }
-  })
-  ipcMain.handle("store-set", (_event: IpcMainInvokeEvent, name: unknown, key: string, value: string) => {
-    openStore(name).set(key, value)
-  })
-  ipcMain.handle("store-delete", (_event: IpcMainInvokeEvent, name: unknown, key: string) => {
-    openStore(name).delete(key)
-  })
-  ipcMain.handle("store-clear", (_event: IpcMainInvokeEvent, name: unknown) => {
-    openStore(name).clear()
-  })
-  ipcMain.handle("store-keys", (_event: IpcMainInvokeEvent, name: unknown) => {
-    return Object.keys(openStore(name).store)
-  })
-  ipcMain.handle("store-length", (_event: IpcMainInvokeEvent, name: unknown) => {
-    return Object.keys(openStore(name).store).length
-  })
-
   ipcMain.handle(
     "open-directory-picker",
     async (_event: IpcMainInvokeEvent, opts?: { multiple?: boolean; title?: string; defaultPath?: string }) => {
@@ -267,7 +229,6 @@ export function registerIpcHandlers(deps: Deps) {
     if (!win) return
     updateTitlebar(win)
   })
-  ipcMain.handle("get-pinch-zoom-enabled", () => getPinchZoomEnabled())
   ipcMain.handle("set-pinch-zoom-enabled", (_event: IpcMainInvokeEvent, enabled: boolean) => {
     setPinchZoomEnabled(enabled)
   })

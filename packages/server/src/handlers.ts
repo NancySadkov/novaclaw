@@ -22,6 +22,7 @@ import { AppHandler } from "./handlers/app"
 import { WorkProjectHandler } from "./handlers/work-project"
 import { ConfigHandler } from "./handlers/config"
 import { LogHandler } from "./handlers/log"
+import { NovaGarbHandler } from "./handlers/novagarb"
 import { QualityHandler } from "./handlers/quality"
 
 type HandlerLayers =
@@ -48,6 +49,7 @@ type HandlerLayers =
   | typeof ReferenceHandler
   | typeof ConfigHandler
   | typeof LogHandler
+  | typeof NovaGarbHandler
   | typeof QualityHandler
 
 export const handlers: Layer.Layer<
@@ -78,5 +80,6 @@ export const handlers: Layer.Layer<
   ReferenceHandler,
   ConfigHandler,
   LogHandler,
+  NovaGarbHandler,
   QualityHandler,
 )

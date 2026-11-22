@@ -1,0 +1,5 @@
+[data-slot="device-link"] {
+  app-region: no-drag;
+  -webkit-app-region: no-drag;
+  pointer-events: auto;
+}

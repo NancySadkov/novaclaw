@@ -69,6 +69,7 @@ export const directoryStatus = (): DirectoryStatus => {
 const dirs = (): Xdg.Dirs => {
   if (cached) return cached
 
+  Xdg.pinHome(process.argv, process.env)
   const found = Xdg.baseDirs(process.argv, process.env, os.homedir(), app)
   if (found === undefined || Object.values(found).some((v) => typeof v === "string" && Xdg.isSuspect(v))) {
     throw new Error("NovaClaw could not determine a usable instance home. Pass --home <dir> to select one.")

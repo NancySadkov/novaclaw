@@ -6,7 +6,7 @@ import * as Fiber from "effect/Fiber"
 import { identity } from "effect/Function"
 import * as Layer from "effect/Layer"
 import * as Scope from "effect/Scope"
-import * as Semaphore from "effect/Semaphore"
+import { ConnectionPermit } from "./connection-permit"
 import * as Stream from "effect/Stream"
 import * as Reactivity from "effect/unstable/reactivity/Reactivity"
 import * as Client from "effect/unstable/sql/SqlClient"
@@ -45,7 +45,8 @@ interface SqliteConnection extends Connection {
   readonly loadExtension: (path: string) => Effect.Effect<void, SqlError>
 }
 
-const BUSY_RETRY_DEADLINE_MS = 30_000
+const statementHead = (query: string) => query.replace(/\s+/g, " ").slice(0, 72)
+    const BUSY_RETRY_DEADLINE_MS = 30_000
 const BUSY_RETRY_DELAY_MS = 20
 const isBusyMessage = (message: string) =>
   /database is locked|database table is locked|SQLITE_BUSY|SQLITE_LOCKED/i.test(message)
@@ -157,7 +158,7 @@ const make = (options: Config) =>
           }
         }
         return Effect.suspend(attempt)
-      })
+      }).pipe(Effect.withSpan(`sql ${statementHead(query)}`))
 
     const runValues = (query: string, params: ReadonlyArray<unknown> = []) =>
       Effect.withFiber<ReadonlyArray<ReadonlyArray<unknown>>, SqlError>((fiber) => {
@@ -179,7 +180,7 @@ const make = (options: Config) =>
           }
         }
         return Effect.suspend(attempt)
-      })
+      }).pipe(Effect.withSpan(`sql ${statementHead(query)}`))
 
     const connection = identity<SqliteConnection>({
       execute(query, params, transformRows) {
@@ -207,11 +208,7 @@ const make = (options: Config) =>
         }),
     })
 
-    const semaphore = yield* Semaphore.make(1)
-    const acquirer = semaphore.withPermits(1)(Effect.succeed(connection))
-    const transactionAcquirer = Effect.uninterruptibleMask(() =>
-      Effect.acquireRelease(semaphore.take(1), () => semaphore.release(1)).pipe(Effect.as(connection)),
-    )
+    const { acquirer, transactionAcquirer } = yield* ConnectionPermit.make(connection)
 
     const client = Object.assign(
       (yield* Client.make({

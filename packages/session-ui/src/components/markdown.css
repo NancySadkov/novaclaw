@@ -377,6 +377,39 @@
     opacity: 0.7;
   }
 
+  a.agent-file-link[data-agent-media]::before {
+    content: "▶";
+  }
+
+  .agent-file-player {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    margin: 0.4rem 0;
+  }
+
+  .agent-file-player audio {
+    width: min(100%, 28rem);
+    height: 2.25rem;
+  }
+
+  .agent-file-player video {
+    max-width: 100%;
+    max-height: 28rem;
+    border-radius: 0.5rem;
+  }
+
+  .agent-file-player button {
+    align-self: flex-start;
+    padding: 0;
+    border: none;
+    background: transparent;
+    color: var(--v2-text-text-muted);
+    font-size: 0.9em;
+    text-decoration: underline dotted;
+    cursor: pointer;
+  }
+
   a.agent-file-link {
     text-decoration: underline;
     text-decoration-style: dotted;
@@ -390,6 +423,19 @@
     max-height: 28rem;
     object-fit: contain;
     object-position: left;
+  }
+
+  span.agent-file-figure {
+    display: inline-flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.25rem;
+    max-width: 100%;
+  }
+
+  a.agent-file-save {
+    color: var(--v2-text-text-muted);
+    font-size: 0.9em;
   }
 
   /* The sentence that stands in for an image the chat could not put inline — too large for the

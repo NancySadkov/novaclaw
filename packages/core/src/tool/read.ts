@@ -8,7 +8,7 @@ import { FileSystem } from "../filesystem"
 import { FileObservation } from "../file-observation"
 import { Image } from "../image"
 import { LocationMutation } from "../location-mutation"
-import { PermissionV2 } from "../permission"
+import { Access } from "../access"
 import { AbsolutePath } from "../schema"
 import { SessionSchema } from "../session/schema"
 import { displayPath } from "../util/path"
@@ -22,7 +22,7 @@ import { Tools } from "./tools"
 export const name = "read"
 
 const SHARED_TAIL =
-  "Prefer this over bash cat/head/tail. Continue paged reads with `offset` until complete; never conclude from a partial view. A complete lossless text read returns the observation token `write` needs to replace that existing file; pages accumulate only while its version is unchanged. Binary files give a `read-hex` hint. Relative paths use the current location; absolute paths may read anywhere the host account permits. An observation proves freshness, not write permission."
+  "Prefer this over bash cat/head/tail. Continue paged reads with `offset` until complete; never conclude from a partial view. A complete lossless text read returns the observation token `write` needs to replace that existing file; pages accumulate only while its version is unchanged. Binary files give a `read-hex` hint. Relative paths use the current location. You may read your project folder, your scratch folder and files the user attached; anywhere else needs full access. An observation proves freshness, not write permission."
 
 export const readFailureMessage = (error: unknown, path: string): string => {
   const shownPath = displayPath(path)
@@ -101,7 +101,7 @@ export const layer = Layer.effectDiscard(
     const reader = yield* ReadToolFileSystem.Service
     const mutation = yield* LocationMutation.Service
     const image = yield* Image.Service
-    const permission = yield* PermissionV2.Service
+    const access = yield* Access.Service
     const observations = yield* FileObservation.Service
 
     yield* tools
@@ -122,31 +122,17 @@ export const layer = Layer.effectDiscard(
           },
           execute: (input, context) => {
             return Effect.gen(function* () {
-              const source = {
-                type: "tool" as const,
-                messageID: context.assistantMessageID,
-                callID: context.toolCallID,
-              }
               const target = yield* mutation.resolve({ path: input.path, kind: "directory" })
-              const external = target.externalDirectory
-              if (external)
-                yield* permission.assert({
-                  ...LocationMutation.externalDirectoryPermission(external, "read"),
-                  sessionID: context.sessionID,
-                  agent: context.agent,
-                  source,
-                })
+              yield* access.check({
+                sessionID: context.sessionID,
+                agent: context.agent,
+                need: "read",
+                subjects: [target.canonical],
+                attachments: [...(context.attachmentPaths ?? [])],
+              })
               const resource = target.resource
               const absolute = AbsolutePath.make(target.canonical)
               const type = yield* reader.inspect(absolute)
-              yield* permission.assert({
-                action: name,
-                resources: [resource],
-                save: ["*"],
-                sessionID: context.sessionID,
-                agent: context.agent,
-                source,
-              })
               if (type === "directory")
                 return yield* reader.list(absolute, { offset: input.offset, limit: input.limit })
               const content = yield* reader.read(absolute, resource, {
@@ -199,7 +185,7 @@ export const layer = Layer.effectDiscard(
               return content
             }).pipe(
               Effect.mapError((error) => {
-                const denial = PermissionV2.denialMessage(error)
+                const denial = Access.denialMessage(error)
                 if (denial) return new ToolFailure({ message: denial })
                 const message =
                   error instanceof FileObservation.ChangedDuringReadError
@@ -230,7 +216,7 @@ export const node = makeLocationNode({
     LocationMutation.node,
     FileObservation.node,
     Image.node,
-    PermissionV2.node,
+    Access.node,
   ],
 })
 

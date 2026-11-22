@@ -9,7 +9,7 @@ import { FileMutation } from "../file-mutation"
 import { FSUtil } from "../fs-util"
 import { LocationMutation } from "../location-mutation"
 import { Patch } from "../patch"
-import { PermissionV2 } from "../permission"
+import { Access } from "../access"
 import { displayPath } from "../util/path"
 import { ToolRegistry } from "./registry"
 import { Tool } from "./tool"
@@ -67,158 +67,122 @@ export const layer = Layer.effectDiscard(
     const mutation = yield* LocationMutation.Service
     const files = yield* FileMutation.Service
     const fs = yield* FSUtil.Service
-    const permission = yield* PermissionV2.Service
+    const access = yield* Access.Service
 
     yield* tools
       .register({
-        [name]: Tool.withPermission(
-          Tool.make({
-            sideEffect: "idempotent-write",
-            description: `Apply one patch containing add, update, and delete file operations. ${PATCH_FORMAT_HELP} All targets are resolved and approved before target contents are read. Operations apply sequentially; if a later operation fails, earlier operations remain applied and the failure reports them explicitly. Moves and atomic rollback are not supported yet.`,
-            input: Input,
-            output: Output,
-            toModelOutput: ({ output }) => [{ type: "text", text: toModelOutput(output) }],
-            execute: (input, context) => {
-              const applied: Array<typeof Applied.Type> = []
-              const fail = (path: string) => {
-                const prefix =
-                  applied.length === 0
-                    ? `Unable to apply patch at ${displayPath(path)}`
-                    : `Patch partially applied before failing at ${displayPath(path)}. Applied: ${applied.map((item) => displayPath(item.resource)).join(", ")}`
-                return new ToolFailure({ message: prefix })
-              }
-              return Effect.gen(function* () {
-                const source = {
-                  type: "tool" as const,
-                  messageID: context.assistantMessageID,
-                  callID: context.toolCallID,
-                }
-                if (!input.patchText.trim()) return yield* new ToolFailure({ message: "patchText is required" })
-                const hunks = yield* Effect.try({
-                  try: () => Patch.parse(input.patchText),
-                  catch: (cause) =>
-                    new ToolFailure({
-                      message: `apply_patch verification failed: ${String(cause)}. ${PATCH_FORMAT_HELP} Do not retry the same malformed patch.`,
-                    }),
-                })
-                if (hunks.length === 0) return yield* new ToolFailure({ message: "patch rejected: empty patch" })
-                const move = hunks.find((hunk) => hunk.type === "update" && hunk.movePath !== undefined)
-                if (move) return yield* new ToolFailure({ message: "apply_patch moves are not supported yet" })
+        [name]: Tool.make({
+          sideEffect: "idempotent-write",
+          description: `Apply one patch containing add, update, and delete file operations. ${PATCH_FORMAT_HELP} All targets are resolved and approved before target contents are read. Operations apply sequentially; if a later operation fails, earlier operations remain applied and the failure reports them explicitly. Moves and atomic rollback are not supported yet.`,
+          input: Input,
+          output: Output,
+          toModelOutput: ({ output }) => [{ type: "text", text: toModelOutput(output) }],
+          execute: (input, context) => {
+            const applied: Array<typeof Applied.Type> = []
+            const fail = (path: string) => {
+              const prefix =
+                applied.length === 0
+                  ? `Unable to apply patch at ${displayPath(path)}`
+                  : `Patch partially applied before failing at ${displayPath(path)}. Applied: ${applied.map((item) => displayPath(item.resource)).join(", ")}`
+              return new ToolFailure({ message: prefix })
+            }
+            return Effect.gen(function* () {
+              if (!input.patchText.trim()) return yield* new ToolFailure({ message: "patchText is required" })
+              const hunks = yield* Effect.try({
+                try: () => Patch.parse(input.patchText),
+                catch: (cause) =>
+                  new ToolFailure({
+                    message: `apply_patch verification failed: ${String(cause)}. ${PATCH_FORMAT_HELP} Do not retry the same malformed patch.`,
+                  }),
+              })
+              if (hunks.length === 0) return yield* new ToolFailure({ message: "patch rejected: empty patch" })
+              const move = hunks.find((hunk) => hunk.type === "update" && hunk.movePath !== undefined)
+              if (move) return yield* new ToolFailure({ message: "apply_patch moves are not supported yet" })
 
-                const targets: Array<{ readonly hunk: Patch.Hunk; readonly target: LocationMutation.Target }> = []
-                for (const hunk of hunks)
-                  targets.push({ hunk, target: yield* mutation.resolve({ path: hunk.path, kind: "file" }) })
-                const externalDirectories = new Map<string, LocationMutation.ExternalDirectoryAuthorization[]>()
-                for (const { target } of targets) {
-                  const external = target.externalDirectory
-                  if (external) {
-                    const group = externalDirectories.get(external.directory) ?? []
-                    group.push(external)
-                    externalDirectories.set(external.directory, group)
-                  }
-                }
-                for (const external of externalDirectories.values()) {
-                  yield* permission.assert({
-                    ...LocationMutation.externalDirectoryPermissions(external, "write"),
-                    sessionID: context.sessionID,
-                    agent: context.agent,
-                    source,
-                  })
-                }
-                yield* permission.assert({
-                  action: "edit",
-                  resources: [...new Set(targets.map(({ target }) => target.resource))],
-                  targets: [
-                    ...new Map(
-                      targets.map(({ target }) => [
-                        target.canonical,
-                        { resource: target.resource, canonical: target.canonical },
-                      ]),
-                    ).values(),
-                  ],
-                  attachmentPaths: [...(context.attachmentPaths ?? [])],
-                  save: ["*"],
-                  sessionID: context.sessionID,
-                  agent: context.agent,
-                  source,
-                })
+              const targets: Array<{ readonly hunk: Patch.Hunk; readonly target: LocationMutation.Target }> = []
+              for (const hunk of hunks)
+                targets.push({ hunk, target: yield* mutation.resolve({ path: hunk.path, kind: "file" }) })
+              yield* access.check({
+                sessionID: context.sessionID,
+                agent: context.agent,
+                need: "write",
+                subjects: [...new Set(targets.map(({ target }) => target.canonical))],
+              })
 
-                const prepared: Prepared[] = []
-                for (const { hunk, target } of targets) {
-                  yield* Effect.gen(function* () {
-                    if (hunk.type === "add") {
-                      prepared.push({
-                        ...hunk,
-                        target,
-                        before: "",
-                        after:
-                          hunk.contents.endsWith("\n") || hunk.contents === "" ? hunk.contents : `${hunk.contents}\n`,
-                      })
-                      return
-                    }
-                    if ((yield* fs.stat(target.canonical)).type !== "File") yield* fail(hunk.path)
-                    const source = yield* fs.readFile(target.canonical)
-                    const original = new TextDecoder("utf-8", { ignoreBOM: true }).decode(source)
-                    const before = original.replace(/^\uFEFF/, "")
-                    if (hunk.type === "delete") {
-                      prepared.push({ ...hunk, target, before, after: "" })
-                      return
-                    }
-                    const update = Patch.derive(hunk.path, hunk.chunks, original)
+              const prepared: Prepared[] = []
+              for (const { hunk, target } of targets) {
+                yield* Effect.gen(function* () {
+                  if (hunk.type === "add") {
                     prepared.push({
                       ...hunk,
                       target,
-                      source,
-                      content: Patch.joinBom(update.content, update.bom),
-                      before,
-                      after: update.content,
+                      before: "",
+                      after:
+                        hunk.contents.endsWith("\n") || hunk.contents === "" ? hunk.contents : `${hunk.contents}\n`,
                     })
-                  }).pipe(Effect.mapError(() => fail(hunk.path)))
-                }
+                    return
+                  }
+                  if ((yield* fs.stat(target.canonical)).type !== "File") yield* fail(hunk.path)
+                  const source = yield* fs.readFile(target.canonical)
+                  const original = new TextDecoder("utf-8", { ignoreBOM: true }).decode(source)
+                  const before = original.replace(/^\uFEFF/, "")
+                  if (hunk.type === "delete") {
+                    prepared.push({ ...hunk, target, before, after: "" })
+                    return
+                  }
+                  const update = Patch.derive(hunk.path, hunk.chunks, original)
+                  prepared.push({
+                    ...hunk,
+                    target,
+                    source,
+                    content: Patch.joinBom(update.content, update.bom),
+                    before,
+                    after: update.content,
+                  })
+                }).pipe(Effect.mapError(() => fail(hunk.path)))
+              }
 
-                const patchFiles = prepared.map(patchFile)
-                yield* Effect.forEach(
-                  prepared,
-                  (change) =>
-                    Effect.gen(function* () {
-                      if (change.type === "add") {
-                        const result = yield* files.create({
-                          target: change.target,
-                          content:
-                            change.contents.endsWith("\n") || change.contents === ""
-                              ? change.contents
-                              : `${change.contents}\n`,
-                        })
-                        applied.push({ type: change.type, resource: result.resource, target: result.target })
-                        return
-                      }
-                      if (change.type === "delete") {
-                        const result = yield* files.remove({ target: change.target })
-                        applied.push({ type: change.type, resource: result.resource, target: result.target })
-                        return
-                      }
-                      const result = yield* files.writeIfUnchanged({
+              const patchFiles = prepared.map(patchFile)
+              yield* Effect.forEach(
+                prepared,
+                (change) =>
+                  Effect.gen(function* () {
+                    if (change.type === "add") {
+                      const result = yield* files.create({
                         target: change.target,
-                        expected: change.source,
-                        content: change.content,
+                        content:
+                          change.contents.endsWith("\n") || change.contents === ""
+                            ? change.contents
+                            : `${change.contents}\n`,
                       })
                       applied.push({ type: change.type, resource: result.resource, target: result.target })
-                    }).pipe(Effect.mapError(() => fail(change.path))),
-                  { discard: true },
-                )
-                return { applied, files: patchFiles }
-              }).pipe(
-                Effect.mapError((error) => {
-                  if (error instanceof ToolFailure) return error
-                  const denial = PermissionV2.denialMessage(error)
-                  if (denial) return new ToolFailure({ message: denial })
-                  return fail("patch")
-                }),
+                      return
+                    }
+                    if (change.type === "delete") {
+                      const result = yield* files.remove({ target: change.target })
+                      applied.push({ type: change.type, resource: result.resource, target: result.target })
+                      return
+                    }
+                    const result = yield* files.writeIfUnchanged({
+                      target: change.target,
+                      expected: change.source,
+                      content: change.content,
+                    })
+                    applied.push({ type: change.type, resource: result.resource, target: result.target })
+                  }).pipe(Effect.mapError(() => fail(change.path))),
+                { discard: true },
               )
-            },
-          }),
-          "edit",
-        ),
+              return { applied, files: patchFiles }
+            }).pipe(
+              Effect.mapError((error) => {
+                if (error instanceof ToolFailure) return error
+                const denial = Access.denialMessage(error)
+                if (denial) return new ToolFailure({ message: denial })
+                return fail("patch")
+              }),
+            )
+          },
+        }),
       })
       .pipe(Effect.orDie)
   }),
@@ -227,7 +191,7 @@ export const layer = Layer.effectDiscard(
 export const node = makeLocationNode({
   name: "tool/apply-patch",
   layer,
-  deps: [ToolRegistry.node, LocationMutation.node, FileMutation.node, FSUtil.node, PermissionV2.node],
+  deps: [ToolRegistry.node, LocationMutation.node, FileMutation.node, FSUtil.node, Access.node],
 })
 
 function patchFile(change: Prepared): typeof FileDiff.Info.Type {

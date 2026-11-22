@@ -1,3 +1,4 @@
+import { testPlatform } from "./lib/test-platform"
 import { expect, test } from "bun:test"
 import { render } from "solid-js/web"
 import type { ParentProps } from "solid-js"
@@ -8,14 +9,13 @@ import { StartupScreen, useStartupScreen } from "@/components/startup-screen"
 function Providers(props: ParentProps) {
   return (
     <PlatformProvider
-      value={{
-        platform: "web",
+      value={testPlatform({
         openLink() {},
         back() {},
         forward() {},
         restart: async () => {},
         notify: async () => {},
-      }}
+      })}
     >
       <LanguageProvider locale="en">{props.children}</LanguageProvider>
     </PlatformProvider>

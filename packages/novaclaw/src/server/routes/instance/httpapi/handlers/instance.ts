@@ -36,29 +36,10 @@ import { Config } from "@/config/config"
 import { ConfigStoreWrite } from "@novaclaw/core/config-store-write"
 import { HostPressure } from "@/storage/host-pressure"
 import { Effect, Layer } from "effect"
-import fs from "fs/promises"
 import { HttpApiBuilder } from "effect/unstable/httpapi"
 import { InstanceHttpApi } from "../api"
 import { ApiAppRegisterError } from "../groups/instance"
 import { markInstanceForDisposal } from "../lifecycle"
-
-let cachedRoots: Promise<string[]> | undefined
-function probeRoots(): Promise<string[]> {
-  cachedRoots ??= (async () => {
-    if (process.platform !== "win32") return ["/"]
-    const letters = Array.from({ length: 26 }, (_, i) => String.fromCharCode(65 + i))
-    const found = await Promise.all(
-      letters.map((letter) =>
-        fs.stat(`${letter}:\\`).then(
-          () => `${letter}:\\`,
-          () => undefined,
-        ),
-      ),
-    )
-    return found.filter((root): root is string => root !== undefined)
-  })()
-  return cachedRoots
-}
 
 export const instanceHandlers = HttpApiBuilder.group(InstanceHttpApi, "instance", (handlers) =>
   Effect.gen(function* () {
@@ -72,7 +53,7 @@ export const instanceHandlers = HttpApiBuilder.group(InstanceHttpApi, "instance"
 
     const getPath = Effect.fn("InstanceHttpApi.path")(function* () {
       const ctx = yield* InstanceState.context
-      const roots: string[] = yield* Effect.promise(() => probeRoots())
+      const roots = OsPlaces.driveRoots(Global.Path.home)
       const scratchDir = yield* Effect.promise(() => Scratch.ensure())
       const places = yield* Effect.promise(() => OsPlaces.probePlaces(Global.Path.home)).pipe(
         Effect.orElseSucceed(() => []),

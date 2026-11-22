@@ -4,6 +4,8 @@ import * as Timestamp from "@novaclaw/schema/time"
 import type { AgentLike } from "./contacts"
 import { chatFor, type SessionLike, type UsageMinute } from "./roster-live"
 
+type EveryKey<T> = { readonly [K in keyof Required<T>]: T[K] }
+
 export const listAgents = async (
   sdk: {
     agent: {
@@ -32,24 +34,27 @@ export const listAgents = async (
         title: text("title"),
         description: text("description"),
         superior: text("superior"),
+        personality: text("personality"),
         system: text("system"),
-        ...(typeof (row["model"] as { providerID?: unknown } | undefined)?.providerID === "string"
-          ? { model: row["model"] as { providerID: string; id: string } }
-          : {}),
+        model:
+          typeof (row["model"] as { providerID?: unknown } | undefined)?.providerID === "string"
+            ? (row["model"] as { providerID: string; id: string })
+            : undefined,
         avatar: text("avatar"),
         workspace: text("workspace"),
-        ...(row["currentTask"] && typeof row["currentTask"] === "object"
-          ? { currentTask: row["currentTask"] as { title: string; task: string } }
-          : {}),
+        currentTask:
+          row["currentTask"] && typeof row["currentTask"] === "object"
+            ? (row["currentTask"] as { title: string; task: string })
+            : undefined,
         color: text("color"),
         service: row["service"] === true,
-        ...(typeof row["toolLabels"] === "boolean" ? { toolLabels: row["toolLabels"] } : {}),
+        toolLabels: typeof row["toolLabels"] === "boolean" ? row["toolLabels"] : undefined,
         config: Object.fromEntries(
           Object.keys(ConfigAgent.Info.fields)
             .filter((key) => row[key] !== undefined && row[key] !== null)
             .map((key) => [key, row[key]]),
         ),
-      } satisfies AgentLike,
+      } satisfies EveryKey<AgentLike>,
     ]
   })
   if (mapped.length === 0) throw new Error("agent.list returned no agents — an instance always has at least Nova")
@@ -83,16 +88,17 @@ export const listSessions = async (sdk: {
             ? row["type"]
             : undefined,
         title: text("title"),
-        ...(typeof (row["location"] as { directory?: unknown } | undefined)?.directory === "string"
-          ? { location: { directory: (row["location"] as { directory: string }).directory } }
-          : {}),
+        location:
+          typeof (row["location"] as { directory?: unknown } | undefined)?.directory === "string"
+            ? { directory: (row["location"] as { directory: string }).directory }
+            : undefined,
         tokens: row["tokens"] as SessionLike["tokens"],
         time: {
           created,
           ...(updated === undefined ? {} : { updated }),
           ...(archived === undefined ? {} : { archived }),
         },
-      } satisfies SessionLike,
+      } satisfies EveryKey<SessionLike>,
     ]
   })
 }

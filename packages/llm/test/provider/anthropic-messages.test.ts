@@ -55,6 +55,18 @@ describe("Anthropic Messages route", () => {
     }),
   )
 
+  it.effect("keeps the tools in the prefix and forbids calling them when tool choice is none", () =>
+    Effect.gen(function* () {
+      const tools = [{ name: "lookup", description: "Lookup data", inputSchema: { type: "object" } }]
+      const open = yield* LLMClient.prepare(LLM.updateRequest(request, { tools }))
+      const closed = yield* LLMClient.prepare(LLM.updateRequest(request, { tools, toolChoice: { type: "none" } }))
+
+      expect(closed.body).toMatchObject({ tool_choice: { type: "none" } })
+      expect((closed.body as { tools?: unknown }).tools).toEqual((open.body as { tools?: unknown }).tools)
+      expect((closed.body as { tools?: unknown[] }).tools).toHaveLength(1)
+    }),
+  )
+
   it.effect("lowers chronological system updates natively for Claude Opus 4.8 with cache hints", () =>
     Effect.gen(function* () {
       const prepared = yield* LLMClient.prepare<AnthropicMessages.AnthropicMessagesBody>(

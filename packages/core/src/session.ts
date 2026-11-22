@@ -65,6 +65,7 @@ import { SessionRead } from "./session/read"
 import { moveArchivedToHistory } from "./session/rekey"
 import { SessionSpawner } from "./session/spawner"
 import { SessionTodo } from "./session/todo"
+import { SessionTree } from "./session/tree"
 import { BashJobs, KillRelayService } from "./tool/bash-jobs"
 import { AppProcess } from "./process"
 import { Shell } from "./shell"
@@ -141,7 +142,6 @@ type CreateInput = {
   controlBinding?: string
   type?: "interactive" | "sub-agent" | "goal-oriented"
   priority?: number
-  permissionMode?: "plan" | "ask" | "surgical" | "bypass" | "yolo"
   responder?: SessionSchema.Info["responder"]
   strict?: StrictOverride
   introspection?: boolean
@@ -149,7 +149,6 @@ type CreateInput = {
   affective?: boolean
   thinkingBudget?: SessionSchema.Info["thinkingBudget"]
   surgicalEdits?: boolean
-  askBeforeChanges?: boolean
   safeMode?: boolean
   contextBudget?: boolean
   shortChat?: boolean
@@ -262,10 +261,6 @@ export interface Interface {
   readonly switchResponder: (input: {
     sessionID: SessionSchema.ID
     responder: "nova" | "operator"
-  }) => Effect.Effect<void, NotFoundError>
-  readonly switchMode: (input: {
-    sessionID: SessionSchema.ID
-    permissionMode: "plan" | "ask" | "surgical" | "bypass" | "yolo"
   }) => Effect.Effect<void, NotFoundError>
   readonly switchStrict: (input: {
     sessionID: SessionSchema.ID
@@ -495,7 +490,7 @@ export const ensureLiveChat = (deps: LiveChatDeps, agent: AgentV2.ID): Effect.Ef
     const directory = AgentWorkspace.folderFor({
       agentID: agent,
       directory: assignment?.directory ?? configured?.directory,
-      shortChat: configured?.shortChat,
+      kind: AgentV2.kindOf(configured),
     })
     if (directory === Scratch.forAgent(agent)) yield* Effect.promise(() => Scratch.ensureForAgent(agent))
     const created = yield* createSessionRecord(
@@ -547,29 +542,6 @@ const purgeSessionMessages = (db: Database.Interface["db"], sessionID: SessionSc
     }
   }).pipe(Effect.orDie)
 
-const sessionTreeIDs = (
-  db: Database.Interface["db"],
-  first: SessionSchema.ID,
-): Effect.Effect<SessionSchema.ID[]> =>
-  Effect.gen(function* () {
-    const ids: SessionSchema.ID[] = [first]
-    const seen = new Set<string>([String(first)])
-    for (let index = 0; index < ids.length; index++) {
-      const children = yield* db
-        .select({ id: SessionTable.id })
-        .from(SessionTable)
-        .where(eq(SessionTable.parent_id, ids[index]!))
-        .all()
-        .pipe(Effect.orDie)
-      for (const child of children) {
-        if (seen.has(child.id)) continue
-        seen.add(child.id)
-        ids.push(child.id)
-      }
-    }
-    return ids
-  })
-
 export const removeSessionRecord = (
   deps: {
     readonly db: Database.Interface["db"]
@@ -586,7 +558,7 @@ export const removeSessionRecord = (
     if (!row) return yield* new NotFoundError({ sessionID })
     if (deps.interrupt) yield* deps.interrupt(sessionID)
     if (deps.evict) yield* deps.evict(sessionID)
-    if (deps.stopShells) yield* deps.stopShells(yield* sessionTreeIDs(db, sessionID), "The chat was cleared.")
+    if (deps.stopShells) yield* deps.stopShells(yield* SessionTree.ids(db, sessionID), "The chat was cleared.")
     yield* JhStore.purgeSession(db, sessionID)
     const children = yield* db
       .select({ id: SessionTable.id })
@@ -968,16 +940,6 @@ export const layer = Layer.effect(
         })
         if (input.responder === "nova") yield* execution.wake(input.sessionID)
       }),
-      switchMode: Effect.fn("V2Session.switchMode")(function* (input) {
-        const session = yield* result.get(input.sessionID)
-        if ((session.permissionMode ?? "ask") === input.permissionMode) return
-        yield* events.publish(SessionEvent.ModeSwitched, {
-          sessionID: input.sessionID,
-          messageID: SessionMessage.ID.create(),
-          timestamp: yield* DateTime.now,
-          permissionMode: input.permissionMode,
-        })
-      }),
       switchStrict: Effect.fn("V2Session.switchStrict")(function* (input) {
         yield* result.get(input.sessionID)
         yield* events.publish(SessionEvent.StrictSwitched, {
@@ -1030,7 +992,7 @@ export const layer = Layer.effect(
         if (input.time !== undefined) {
           yield* Effect.uninterruptible(execution.interrupt(input.sessionID))
           yield* scheduler.evict(input.sessionID)
-          yield* stopSessionTreeShells(yield* sessionTreeIDs(db, input.sessionID), "The chat was archived.")
+          yield* stopSessionTreeShells(yield* SessionTree.ids(db, input.sessionID), "The chat was archived.")
           yield* Effect.uninterruptible(ColleagueStall.clearPending(db, input.sessionID))
         }
         yield* patchRecord(input.sessionID, (info) =>
@@ -1152,14 +1114,12 @@ export const layer = Layer.effect(
             controlBinding: inherited.controlBinding,
             type: inherited.type,
             priority: inherited.priority,
-            permissionMode: inherited.permissionMode,
             strict: inherited.strict,
             quality: inherited.quality,
             affective: inherited.affective,
             responder: inherited.responder,
             thinkingBudget: inherited.thinkingBudget,
             surgicalEdits: inherited.surgicalEdits,
-            askBeforeChanges: inherited.askBeforeChanges,
             safeMode: inherited.safeMode,
             contextBudget: inherited.contextBudget,
             shortChat: inherited.shortChat,

@@ -1,8 +1,11 @@
 import { describe, expect, test } from "bun:test"
-import { Effect } from "effect"
+import { Effect, Schema } from "effect"
 import { SessionV2 } from "@novaclaw/core/session"
 import { Prompt } from "@novaclaw/core/session/prompt"
 import { isSteerText } from "@novaclaw/core/session/steer-provenance"
+import { AgentConfigStore } from "@novaclaw/core/agent-config-store"
+import { ConfigAgent } from "@novaclaw/core/config/agent"
+import { Nudge } from "@novaclaw/core/nudge"
 import {
   HARNESS_SESSION,
   completeTurn,
@@ -57,4 +60,43 @@ describe("SessionRunnerLLM — project grounding rides the tail", () => {
    * The remaining case above (the first turn IS grounded, last, framed as automated) is the half this
    * harness CAN observe, and it stays.
    */
+
+  test("the reminder is a nudge: said once per folder, and silent once switched off in Nudges", async () => {
+    const grounded = (request: { messages: readonly { content: readonly { type: string; text?: string }[] }[] }) =>
+      request.messages.filter((message) =>
+        message.content.some((part) => part.type === "text" && (part.text ?? "").includes("Current working folder")),
+      ).length
+
+    const twice = makeRunnerHarness({ turns: [completeTurn("t1", "One"), completeTurn("t2", "Two")] })
+    await drive(
+      twice,
+      Effect.gen(function* () {
+        const session = yield* SessionV2.Service
+        yield* session.prompt({ sessionID: HARNESS_SESSION, prompt: Prompt.make({ text: "First" }), resume: false })
+        yield* resumeUntil("One")
+        yield* session.prompt({ sessionID: HARNESS_SESSION, prompt: Prompt.make({ text: "Second" }), resume: false })
+        yield* resumeUntil("Two")
+      }),
+      "grounding — second turn",
+    )
+    expect(grounded(twice.requests[0]!)).toBe(1)
+    expect(grounded(twice.requests.at(-1)!), "the same folder was announced again").toBe(1)
+
+    const off = makeRunnerHarness({ turns: [completeTurn("t1", "One")] })
+    await drive(
+      off,
+      Effect.gen(function* () {
+        yield* (yield* AgentConfigStore.Service).setLayers("nova", [
+          Schema.decodeUnknownSync(ConfigAgent.Info)({
+            nudges: Nudge.defaults().map((nudge) => (nudge.id === Nudge.WORKING_FOLDER_ID ? { ...nudge, enabled: false } : nudge)),
+          }),
+        ])
+        const session = yield* SessionV2.Service
+        yield* session.prompt({ sessionID: HARNESS_SESSION, prompt: Prompt.make({ text: "First" }), resume: false })
+        yield* resumeUntil("One")
+      }),
+      "grounding — switched off",
+    )
+    expect(grounded(off.requests[0]!), "a switched-off reminder still reached the model").toBe(0)
+  })
 })

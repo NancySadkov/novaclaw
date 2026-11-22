@@ -4,6 +4,8 @@ import { basename, dirname, resolve } from "node:path"
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { pathToFileURL } from "node:url"
 
+export const BUN_BUILTIN_PACKAGES = ["ws"]
+
 export async function bundleServer(options) {
   const nodeRuntime = options.runtime === "node"
   const resources = new Map()
@@ -34,7 +36,7 @@ export async function bundleServer(options) {
           'import { createRequire as novaCreateRequire } from "node:module"; const require = novaCreateRequire(import.meta.url); const __novaResourceModuleURL = import.meta.url;',
       },
       sourcemap: options.sourcemaps ? (nodeRuntime ? "linked" : "inline") : false,
-      external: nodeRuntime ? ["jsonc-parser", "@lydell/node-pty", "@mtcute/bun"] : ["node-gyp", "bun", "bun:*"],
+      external: nodeRuntime ? ["jsonc-parser", "@lydell/node-pty", "@mtcute/bun"] : ["node-gyp", "bun", "bun:*", ...BUN_BUILTIN_PACKAGES],
       loader: { ".txt": "text" },
       define: options.define,
       plugins: [

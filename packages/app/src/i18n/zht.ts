@@ -146,8 +146,6 @@ export const dict = {
   "dialog.server.edit.title": "編輯伺服器",
 
   "dialog.server.menu.edit": "編輯",
-  "dialog.server.menu.default": "設為預設",
-  "dialog.server.menu.defaultRemove": "取消預設",
   "dialog.server.menu.delete": "刪除",
   "dialog.server.status.default": "預設",
 
@@ -174,7 +172,8 @@ export const dict = {
   "context.systemPrompt.title": "系統提示詞",
 
   "context.stats.messages": "訊息數",
-  "context.officerStats.title": "長官統計",
+  "context.officerStats.noChat": "尚無對話——該長官開始對話後將顯示統計。",
+  "context.files.title": "變更與檔案",
 
   "context.usage.tokens": "Token",
   "context.usage.usage": "使用量",
@@ -352,8 +351,6 @@ export const dict = {
 
   "settings.general.sounds.agent.title": "代理程式",
   "settings.general.sounds.agent.description": "當代理程式完成或需要注意時播放聲音",
-  "settings.general.sounds.permissions.title": "權限",
-  "settings.general.sounds.permissions.description": "當需要權限時播放聲音",
   "settings.general.sounds.errors.title": "錯誤",
   "settings.general.sounds.errors.description": "發生錯誤時播放聲音",
 
@@ -377,18 +374,6 @@ export const dict = {
 
   "settings.models.title": "模型",
 
-  "settings.permissions.tool.read.title": "讀取",
-  "settings.permissions.tool.read.description": "讀取檔案（符合檔案路徑）",
-  "settings.permissions.tool.edit.title": "編輯",
-  "settings.permissions.tool.edit.description": "修改檔案，包括編輯、寫入、修補和多重編輯",
-  "settings.permissions.tool.bash.title": "Bash",
-  "settings.permissions.tool.bash.description": "執行 shell 命令",
-  "settings.permissions.tool.todowrite.title": "更新待辦",
-  "settings.permissions.tool.todowrite.description": "更新待辦清單",
-  "settings.permissions.tool.webfetch.title": "Web Fetch",
-  "settings.permissions.tool.webfetch.description": "從 URL 取得內容",
-  "settings.permissions.tool.websearch.title": "Web Search",
-  "settings.permissions.tool.websearch.description": "搜尋網頁",
 
   "workspace.new": "新增工作區",
   "workspace.type.local": "本地",

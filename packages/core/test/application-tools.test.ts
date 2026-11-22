@@ -121,7 +121,7 @@ describe("ApplicationTools", () => {
       yield* applications.register({ application_context: contextual(contexts) })
 
       expect(
-        yield* toolDefinitions(registry, [{ action: "application_context", resource: "*", effect: "deny" }]),
+        yield* toolDefinitions(registry, (name) => name !== "application_context"),
       ).toEqual([])
       expect(
         yield* settleTool(registry, {
@@ -300,7 +300,7 @@ describe("ApplicationTools", () => {
       yield* applications.register({ shared: contextual(applicationContexts) })
 
       expect(
-        (yield* toolDefinitions(registry, [{ action: "shared", resource: "*", effect: "deny" }])).map(
+        (yield* toolDefinitions(registry, (name) => name !== "shared")).map(
           (definition) => definition.name,
         ),
       ).toEqual([])

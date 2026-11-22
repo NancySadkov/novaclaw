@@ -7,7 +7,6 @@ import { ChildProcess } from "effect/unstable/process"
 import net from "node:net"
 import path from "node:path"
 import { TestLLMServer } from "./llm-server"
-import { ConfigPermission } from "@novaclaw/core/config/permission"
 import { testProviderConfig } from "./test-provider"
 import { it } from "./effect"
 
@@ -70,7 +69,6 @@ export type RunOpts = SpawnOpts & {
   readonly format?: "default" | "json"
   readonly command?: string
   readonly printLogs?: boolean
-  readonly permission?: Record<string, "ask" | "allow" | "deny">
   readonly extraArgs?: string[]
   readonly stdin?: "ignore" | "held-open-pipe"
 }
@@ -197,27 +195,13 @@ export function withCliFixture<A, E>(
       return argv
     }
 
-    const runOpts = (opts?: RunOpts): SpawnOpts | undefined => {
-      if (!opts?.permission) return opts
-      return {
-        ...opts,
-        env: {
-          ...opts.env,
-          NOVACLAW_CONFIG_CONTENT: JSON.stringify({
-            ...testProviderConfig(llm.url),
-            permissions: ConfigPermission.ruleset(opts.permission),
-          }),
-        },
-      }
-    }
-
     const run = (message: string, opts?: RunOpts): Effect.Effect<RunResult> => {
-      return spawn(runArgs(message, opts), runOpts(opts))
+      return spawn(runArgs(message, opts), opts)
     }
 
     const startRun = Effect.fn("novaclaw.startRun")(function* (message: string, opts?: RunOpts) {
       const start = Date.now()
-      const options = runOpts(opts)
+      const options = opts
       const proc = yield* Effect.acquireRelease(
         Effect.sync(() =>
           Bun.spawn([process.execPath, "run", "--conditions=browser", cliEntry, ...runArgs(message, opts)], {

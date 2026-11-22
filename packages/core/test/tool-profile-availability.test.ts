@@ -183,33 +183,6 @@ describe("ToolRegistry.withAvailability", () => {
     ),
   )
 
-  it.live("composes with Tool.withPermission when applied LAST, as registry.ts documents", () =>
-    Effect.scoped(
-      withLocation((location) =>
-        Effect.gen(function* () {
-          const tools = yield* Tools.Service
-          const registry = yield* ToolRegistry.Service
-          yield* tools
-            .register({
-              availability_after_permission: ToolRegistry.withAvailability(
-                Tool.withPermission(probeTool(), "explore"),
-                Effect.succeed(false),
-              ),
-              availability_before_permission: Tool.withPermission(
-                ToolRegistry.withAvailability(probeTool(), Effect.succeed(false)),
-                "explore",
-              ),
-            })
-            .pipe(Effect.orDie)
-
-          const names = yield* horizon(registry)
-          expect(names).not.toContain("availability_after_permission")
-          expect(names).toContain("availability_before_permission")
-        }).pipe(Effect.provide(LocationServiceMap.Service.get(location))),
-      ),
-    ),
-  )
-
   it.live("costs a query, not a rebuild — measured", () =>
     Effect.scoped(
       withLocation((location) =>

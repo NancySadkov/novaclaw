@@ -67,7 +67,7 @@ describe("host-owned colleague routing", () => {
     for (const agent of ["nova", "daedalus", "iris"])
       expect(ColleagueRoute.route({ agent }, "xenia", withChat)).toEqual({
         kind: "unavailable",
-        reason: '"xenia" is a plain chat, not an officer — agents cannot message it.',
+        reason: "xenia is a plain chat, not an officer — agents cannot message it.",
       })
   })
 

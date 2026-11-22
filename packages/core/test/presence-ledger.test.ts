@@ -24,6 +24,14 @@ const LEDGER: readonly Entry[] = [
     why: "selects among the shipped standalone, desktop, and prepared source layouts; the tool consumer validates the chosen file and rejects a missing bundle.",
   },
   {
+    file: "core/src/browser/launch.ts",
+    kind: "fallback",
+    why:
+      "picks the first Chromium binary that exists among the platform's candidates, and waits for the browser's " +
+      "DevToolsActivePort to appear. A miss means that candidate or that moment is not ready; the caller reports " +
+      "which executable it tried, and nothing is concluded about a file.",
+  },
+  {
     file: "core/src/community/dht.ts",
     kind: "fallback",
     why: "picks the first of several candidate sidecar paths; a miss falls through to the next candidate.",
@@ -42,6 +50,13 @@ const LEDGER: readonly Entry[] = [
     file: "core/src/observability/log-read.ts",
     kind: "fallback",
     why: "includes the active segment in a list when it is there; an omission is a shorter list, not a verdict.",
+  },
+  {
+    file: "core/src/scratch.ts",
+    kind: "fallback",
+    why:
+      "decides whether an officer's id alias still has to be created next to its named scratch folder; a " +
+      "wrong `false` only makes the link attempt fail with EEXIST, which is ignored.",
   },
   {
     file: "core/src/session/runner/strict.ts",

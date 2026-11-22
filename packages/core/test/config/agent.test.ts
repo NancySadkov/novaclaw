@@ -10,7 +10,6 @@ import { ConfigAgentPlugin } from "@novaclaw/core/config/plugin/agent"
 import { AppNodeBuilder } from "@novaclaw/core/effect/app-node-builder"
 import { LayerNode } from "@novaclaw/core/effect/layer-node"
 import { Location } from "@novaclaw/core/location"
-import { PermissionV2 } from "@novaclaw/core/permission"
 import { AgentPlugin } from "@novaclaw/core/plugin/agent"
 import { AbsolutePath } from "@novaclaw/core/schema"
 import { location } from "../fixture/location"
@@ -53,42 +52,34 @@ const memoryStore = () => {
 const decode = Schema.decodeUnknownSync(Config.Info)
 
 describe("ConfigAgentPlugin.Plugin", () => {
-  it.effect("applies all global permissions before agent-specific permissions", () =>
+  it.effect("applies stored layers in order, and a later layer overrides an earlier one", () =>
     Effect.gen(function* () {
       const agents = yield* AgentV2.Service
       const build = AgentV2.ID.make("build")
       yield* agents.transform((editor) =>
         editor.update(build, (agent) => {
           agent.mode = "primary"
-          agent.permissions.push({ action: "bash", resource: "*", effect: "allow" })
         }),
       )
 
       const first = decode({
         agents: {
-          build: {
-            permissions: [{ action: "bash", resource: "git *", effect: "allow" }],
-          },
+          build: { fullAccess: true },
           reviewer: {
             model: "openrouter/openai/gpt-5",
             description: "Review changes",
             maxToolTimeoutMs: 90_000,
             mode: "subagent",
-            permissions: [
-              { action: "edit", resource: "*", effect: "deny" },
-              { action: "read", resource: "*", effect: "deny" },
-            ],
+            fullAccess: true,
           },
           removed: { description: "Removed later" },
         },
       }).agents!
       const second = decode({
         agents: {
-          reviewer: { variant: "high", hidden: true },
+          reviewer: { variant: "high", hidden: true, fullAccess: false },
           removed: { disabled: true },
-          late: {
-            permissions: [{ action: "edit", resource: "*", effect: "allow" }],
-          },
+          late: { description: "Added later" },
         },
       }).agents!
       const store = memoryStore()
@@ -102,12 +93,7 @@ describe("ConfigAgentPlugin.Plugin", () => {
           Effect.succeed([
             new Config.Document({
               type: "document",
-              info: decode({
-                permissions: [
-                  { action: "bash", resource: "*", effect: "ask" },
-                  { action: "read", resource: "*", effect: "allow" },
-                ],
-              }),
+              info: decode({}),
             }),
           ]),
       })
@@ -119,20 +105,7 @@ describe("ConfigAgentPlugin.Plugin", () => {
 
       const buildAgent = yield* agents.get(build)
       if (!buildAgent) throw new Error("expected configured build agent")
-      expect(buildAgent.permissions.slice(0, 4)).toEqual([
-        { action: "bash", resource: "*", effect: "allow" },
-        { action: "bash", resource: "*", effect: "ask" },
-        { action: "read", resource: "*", effect: "allow" },
-        { action: "bash", resource: "git *", effect: "allow" },
-      ])
-      expect(buildAgent.permissions.slice(4)).toEqual([
-        { action: "external_directory_read", resource: expect.stringMatching(/\/scratch\/build$/), effect: "allow" },
-        { action: "external_directory_write", resource: expect.stringMatching(/\/scratch\/build$/), effect: "allow" },
-        { action: "external_directory_read", resource: expect.stringContaining("/scratch/build/*"), effect: "allow" },
-        { action: "external_directory_write", resource: expect.stringContaining("/scratch/build/*"), effect: "allow" },
-      ])
-      expect(PermissionV2.evaluate("bash", "git status", buildAgent.permissions).effect).toBe("allow")
-      expect(PermissionV2.evaluate("bash", "bun test", buildAgent.permissions).effect).toBe("ask")
+      expect(buildAgent.fullAccess).toBe(true)
 
       const reviewer = yield* agents.get(AgentV2.ID.make("reviewer"))
       if (!reviewer) throw new Error("expected configured reviewer agent")
@@ -143,20 +116,9 @@ describe("ConfigAgentPlugin.Plugin", () => {
         maxToolTimeoutMs: 90_000,
         model: { providerID: "openrouter", id: "openai/gpt-5", variant: "high" },
       })
-      const tail = (rules: PermissionV2.Ruleset, n: number) => rules.slice(-n)
-      expect(tail(reviewer.permissions, 4)).toEqual([
-        { action: "bash", resource: "*", effect: "ask" },
-        { action: "read", resource: "*", effect: "allow" },
-        { action: "edit", resource: "*", effect: "deny" },
-        { action: "read", resource: "*", effect: "deny" },
-      ])
-      expect(reviewer.permissions[0]).toEqual({ action: "read", resource: "*", effect: "allow" })
-      expect(PermissionV2.evaluate("read", "README.md", reviewer.permissions).effect).toBe("deny")
-      expect(tail((yield* agents.get(AgentV2.ID.make("late")))!.permissions, 3)).toEqual([
-        { action: "bash", resource: "*", effect: "ask" },
-        { action: "read", resource: "*", effect: "allow" },
-        { action: "edit", resource: "*", effect: "allow" },
-      ])
+      expect(reviewer.fullAccess).toBe(false)
+      expect(yield* agents.get(AgentV2.ID.make("late"))).toMatchObject({ description: "Added later" })
+      expect((yield* agents.get(AgentV2.ID.make("late")))?.fullAccess).toBeUndefined()
       expect(yield* agents.get(AgentV2.ID.make("removed"))).toMatchObject({ paused: true })
     }),
   )
@@ -361,9 +323,7 @@ Hostile ${mode} prompt.`,
                     system: `Stored ${mode} prompt.`,
                     description: `Stored ${mode} officer`,
                     directory: `stored-${mode}`,
-                    permissionMode: mode,
                     mode: "primary",
-                    permissions: [{ action: "bash", resource: "*", effect: "deny" }],
                   },
                 },
               }).agents![`${mode}-officer`],
@@ -389,11 +349,9 @@ Hostile ${mode} prompt.`,
               system: `Stored ${mode} prompt.`,
               description: `Stored ${mode} officer`,
               directory: `stored-${mode}`,
-              permissionMode: mode,
               mode: "primary",
             })
-            expect(agent!.permissions.at(-1)).toEqual({ action: "bash", resource: "*", effect: "deny" })
-            expect(PermissionV2.evaluate("bash", "whoami", agent!.permissions).effect).toBe("deny")
+            expect(agent!.fullAccess).toBeUndefined()
           }
           expect((yield* agents.default())?.id).toBe(AgentV2.ID.make("plan-officer"))
           expect(yield* agents.get(AgentV2.ID.make("injected"))).toBeUndefined()

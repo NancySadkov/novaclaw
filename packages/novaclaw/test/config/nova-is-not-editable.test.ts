@@ -113,7 +113,7 @@ describe("the governing agent is fixed in code", () => {
       for (const key of tunable) expect(Object.keys(ConfigAgent.Info.fields)).toContain(key)
       const charter = Object.keys(ConfigAgent.Info.fields).filter((key) => !AgentV2.PROTECTED_TUNABLE.has(key))
       expect(charter).toContain("system")
-      expect(charter).toContain("permissions")
+      expect(charter).toContain("fullAccess")
       expect(charter).toContain("disabled")
       const fragment = { ...Object.fromEntries(charter.map((key) => [key, 1])), directory: "/somewhere" }
       expect(AgentV2.protectedRefusedKeys(fragment, "instance")).toEqual(Object.keys(fragment))

@@ -95,7 +95,6 @@ describe.skipIf(skip !== undefined)("an officer with a real model", () => {
         name: "SmokeMarshal",
         title: "Fleet Coordinator",
         mode: "primary",
-        permissionMode: "bypass",
         system:
           "You are a coordinator. When work splits into independent parts you spawn one sub-agent per part and let them work in parallel. You do not do the parts yourself.",
       })
@@ -123,7 +122,6 @@ describe.skipIf(skip !== undefined)("an officer with a real model", () => {
         title: "Note taker",
         mode: "primary",
         directory: "C:/Users/nangl/d/code/llm/novaclaw",
-        permissionMode: "bypass",
         system: "You are a note taker. You keep working notes for the team.",
       })
       const roster = rowsOf(await call("GET", "/api/agent"))
@@ -154,7 +152,6 @@ describe.skipIf(skip !== undefined)("an officer with a real model", () => {
         name: "SmokeInherit",
         title: "Coordinator",
         mode: "primary",
-        permissionMode: "bypass",
         system: "You are a coordinator. You spawn sub-agents for independent work.",
       })
       const chat = await openChat("smoke_inherit")
@@ -196,14 +193,12 @@ describe.skipIf(skip !== undefined)("an officer with a real model", () => {
         name: "SmokeAris",
         title: "Coordinator",
         mode: "primary",
-        permissionMode: "bypass",
         system: "You are a coordinator. Work that belongs to another colleague goes to them.",
       })
       await officer("smoke_theron", {
         name: "SmokeTheron",
         title: "Bookkeeper",
         mode: "primary",
-        permissionMode: "bypass",
         system: "You are the bookkeeper. You own the ledger.",
       })
       await openChat("smoke_theron")

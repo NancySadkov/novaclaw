@@ -6,7 +6,7 @@ import { copiedFields, NOT_COPIED, planSettingsCopy } from "./agent-settings-cop
 const prototype = {
   model: "spark-holo/holo3.1",
   variant: "thinking",
-  permissionMode: "plan",
+  fullAccess: true,
   strict: { enabled: true, attempts: 3, wallMinutes: 20 },
   affective: { enabled: true, temperature: 0.4 },
   quality: true,
@@ -23,24 +23,27 @@ const prototype = {
   runtimeHeartbeatMinutes: 30,
   name: "Scout",
   title: "Talent Scout",
+  personality: "Warm, wry, and never in a hurry.",
   system: "Find people. Never hire without a trial.",
   goal: "Staff the night shift.",
   directory: "/data/scouting",
   avatar: "🔭",
   superior: "nova",
   kind: "agent",
-  shortChat: false,
   color: "accent",
   description: "Finds people",
 }
 
 describe("what a settings copy carries", () => {
+  test("full access never crosses to another officer", () => {
+    expect(planSettingsCopy({ prototypeID: "scout", targetID: "theron", source: prototype }).fragment["fullAccess"]).toBeUndefined()
+  })
+
   test("tuning rides along — model, harness detail, horizon", () => {
     const copy = planSettingsCopy({ prototypeID: "scout", targetID: "theron", source: prototype })
     expect(copy.prototypeID).toBe("scout")
     expect(copy.fragment).toMatchObject({
       model: "spark-holo/holo3.1",
-      permissionMode: "plan",
       strict: { enabled: true, attempts: 3, wallMinutes: 20 },
       affective: { enabled: true, temperature: 0.4 },
       tools: { bash: false },
@@ -53,13 +56,13 @@ describe("what a settings copy carries", () => {
     for (const key of [
       "name",
       "title",
+      "personality",
       "system",
       "goal",
       "directory",
       "avatar",
       "superior",
       "kind",
-      "shortChat",
       "color",
       "description",
     ])

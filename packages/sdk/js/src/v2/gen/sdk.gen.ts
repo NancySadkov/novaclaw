@@ -721,7 +721,7 @@ class ApiV2Agent extends NovaClawApiClient {
   /**
    * Remove agent
    *
-   * Delete a config-defined agent from the instance agent store, and clear `default_agent` when it pointed at that agent. Takes effect fully on the next serve boot. Nova and the instance owner cannot be removed and return 400.
+   * Delete a config-defined agent from the instance agent store, and clear `default_agent` when it pointed at that agent. Takes effect fully on the next serve boot. Nova and the instance operator cannot be removed and return 400.
    */
   public remove<ThrowOnError extends boolean = false>(
     parameters: {
@@ -1037,6 +1037,35 @@ class ApiV2SessionRevert extends NovaClawApiClient {
   }
 }
 
+class ApiV2SessionVoice extends NovaClawApiClient {
+  /**
+   * Hold a colleague while its reply is still being spoken
+   *
+   * A chat window speaking this session's reply asks the colleague to wait for it, for up to 5 seconds at a time, renewed while it speaks; ms 0 lets it go. The colleague waits at its next step, and a message from the user ends the wait.
+   */
+  public hold<ThrowOnError extends boolean = false>(
+    parameters: {
+      sessionID: string
+      ms: number
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const path = { sessionID: parameters?.["sessionID"] }
+    const body = { ms: parameters?.["ms"] }
+    return (options?.client ?? this.client).post<
+      T.V2SessionVoiceHoldResponses,
+      T.V2SessionVoiceHoldErrors,
+      ThrowOnError
+    >({
+      url: "/api/session/{sessionID}/voice-hold",
+      ...options,
+      path,
+      body,
+      headers: { "Content-Type": "application/json", ...options?.headers },
+    })
+  }
+}
+
 class ApiV2Session extends NovaClawApiClient {
   /**
    * List sessions
@@ -1088,7 +1117,6 @@ class ApiV2Session extends NovaClawApiClient {
       controlBinding?: string
       type?: "interactive" | "sub-agent" | "goal-oriented"
       priority?: number
-      permissionMode?: "plan" | "ask" | "surgical" | "bypass" | "yolo"
       responder?: "nova" | "operator"
       location?: T.LocationRef
       title?: string
@@ -1097,7 +1125,6 @@ class ApiV2Session extends NovaClawApiClient {
       affective?: boolean
       thinkingBudget?: boolean
       surgicalEdits?: boolean
-      askBeforeChanges?: boolean
       safeMode?: boolean
       contextBudget?: boolean
       shortChat?: boolean
@@ -1113,7 +1140,6 @@ class ApiV2Session extends NovaClawApiClient {
       controlBinding: parameters?.["controlBinding"],
       type: parameters?.["type"],
       priority: parameters?.["priority"],
-      permissionMode: parameters?.["permissionMode"],
       responder: parameters?.["responder"],
       location: parameters?.["location"],
       title: parameters?.["title"],
@@ -1122,7 +1148,6 @@ class ApiV2Session extends NovaClawApiClient {
       affective: parameters?.["affective"],
       thinkingBudget: parameters?.["thinkingBudget"],
       surgicalEdits: parameters?.["surgicalEdits"],
-      askBeforeChanges: parameters?.["askBeforeChanges"],
       safeMode: parameters?.["safeMode"],
       contextBudget: parameters?.["contextBudget"],
       shortChat: parameters?.["shortChat"],
@@ -1306,7 +1331,7 @@ class ApiV2Session extends NovaClawApiClient {
   /**
    * Resolve session config
    *
-   * Resolve a session's effective configuration by walking its parent chain root-ward (undefined = inherit), and report which ancestor supplied each field. Covers the SessionConfig fields only: the saved permission ruleset does not resolve through this walk, the reported permissionMode is the config-walk result before auto-mode grants and the unattended stance narrow it further.
+   * Resolve a session's effective configuration by walking its parent chain root-ward (undefined = inherit), and report which ancestor supplied each field.
    */
   public config<ThrowOnError extends boolean = false>(
     parameters: {
@@ -1534,33 +1559,6 @@ class ApiV2Session extends NovaClawApiClient {
   }
 
   /**
-   * Switch session permission mode (1K)
-   *
-   * Change the permission mode mid-session; the MODE_RULES overlay applies from the next turn.
-   */
-  public switchMode<ThrowOnError extends boolean = false>(
-    parameters: {
-      sessionID: string
-      permissionMode: "plan" | "ask" | "surgical" | "bypass" | "yolo"
-    },
-    options?: Options<never, ThrowOnError>,
-  ) {
-    const path = { sessionID: parameters?.["sessionID"] }
-    const body = { permissionMode: parameters?.["permissionMode"] }
-    return (options?.client ?? this.client).post<
-      T.V2SessionSwitchModeResponses,
-      T.V2SessionSwitchModeErrors,
-      ThrowOnError
-    >({
-      url: "/api/session/{sessionID}/mode",
-      ...options,
-      path,
-      body,
-      headers: { "Content-Type": "application/json", ...options?.headers },
-    })
-  }
-
-  /**
    * Set the session's Strict-harness override (jh.md)
    *
    * Enable/disable Strict mode for this session and set its racing attempts + time budget; null clears the override back to inherit (parent chain, then global config). Applies from the next turn.
@@ -1595,15 +1593,7 @@ class ApiV2Session extends NovaClawApiClient {
   public switchFeature<ThrowOnError extends boolean = false>(
     parameters: {
       sessionID: string
-      feature:
-        | "quality"
-        | "affective"
-        | "thinkingBudget"
-        | "surgicalEdits"
-        | "askBeforeChanges"
-        | "safeMode"
-        | "contextBudget"
-        | "shortChat"
+      feature: "quality" | "affective" | "thinkingBudget" | "surgicalEdits" | "safeMode" | "contextBudget" | "shortChat"
       enabled: boolean | null
     },
     options?: Options<never, ThrowOnError>,
@@ -1626,7 +1616,7 @@ class ApiV2Session extends NovaClawApiClient {
   /**
    * Set the session's kernel thread type (Mode)
    *
-   * Switch this chat between interactive and goal-oriented. Attendance derives from the chain root's type. Out-of-folder writes are refused when no person can answer a permission request. Applies immediately.
+   * Switch this chat between interactive and goal-oriented. Attendance derives from the chain root's type. Applies immediately.
    */
   public switchType<ThrowOnError extends boolean = false>(
     parameters: {
@@ -1842,6 +1832,74 @@ class ApiV2Session extends NovaClawApiClient {
   }
 
   /**
+   * Report what happens around a colleague
+   *
+   * A world adapter (a game, a robot, a sensor) tells the colleague of this session what just happened around it, in one plain sentence such as "A suspect points a pistol at you.". The colleague senses it at once, mid-thought or as a feel result, the same way it feels a touch, and an idle colleague wakes to it. It answers with ~act~ using the verbs set in its World actions. Answers felt false when the colleague has Visceral mode off, or neither touch nor world actions on, or the text is empty.
+   */
+  public sense<ThrowOnError extends boolean = false>(
+    parameters: {
+      sessionID: string
+      text: string
+      source?: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const path = { sessionID: parameters?.["sessionID"] }
+    const body = { text: parameters?.["text"], source: parameters?.["source"] }
+    return (options?.client ?? this.client).post<T.V2SessionSenseResponses, T.V2SessionSenseErrors, ThrowOnError>({
+      url: "/api/session/{sessionID}/sense",
+      ...options,
+      path,
+      body,
+      headers: { "Content-Type": "application/json", ...options?.headers },
+    })
+  }
+
+  /**
+   * Touch a colleague
+   *
+   * The owner touches the colleague of this session with one touch from the touch palette, at an intensity from 0 to 1. The colleague feels it inside its thinking at once, mid-thought or mid-reply, and an idle colleague wakes to it. Answers felt false when the colleague has touch switched off or the touch is not on the palette.
+   */
+  public touch<ThrowOnError extends boolean = false>(
+    parameters: {
+      sessionID: string
+      touch: string
+      intensity?: number
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const path = { sessionID: parameters?.["sessionID"] }
+    const body = { touch: parameters?.["touch"], intensity: parameters?.["intensity"] }
+    return (options?.client ?? this.client).post<T.V2SessionTouchResponses, T.V2SessionTouchErrors, ThrowOnError>({
+      url: "/api/session/{sessionID}/touch",
+      ...options,
+      path,
+      body,
+      headers: { "Content-Type": "application/json", ...options?.headers },
+    })
+  }
+
+  /**
+   * Like or unlike a colleague's message
+   *
+   * Toggles the owner's like on an assistant message. A new like is told to the colleague at once as a harness note that asks for no answer.
+   */
+  public like<ThrowOnError extends boolean = false>(
+    parameters: {
+      sessionID: string
+      messageID: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const path = { sessionID: parameters?.["sessionID"], messageID: parameters?.["messageID"] }
+    return (options?.client ?? this.client).post<T.V2SessionLikeResponses, T.V2SessionLikeErrors, ThrowOnError>({
+      url: "/api/session/{sessionID}/message/{messageID}/like",
+      ...options,
+      path,
+    })
+  }
+
+  /**
    * Interrupt session execution
    *
    * Interrupt active execution owned by this NovaClaw process. Idle interruption is a no-op.
@@ -2009,6 +2067,11 @@ class ApiV2Session extends NovaClawApiClient {
   private _revert?: ApiV2SessionRevert
   get revert(): ApiV2SessionRevert {
     return (this._revert ??= new ApiV2SessionRevert({ client: this.client }))
+  }
+
+  private _voice?: ApiV2SessionVoice
+  get voice(): ApiV2SessionVoice {
+    return (this._voice ??= new ApiV2SessionVoice({ client: this.client }))
   }
 }
 
@@ -4396,6 +4459,221 @@ class ApiV2Log extends NovaClawApiClient {
   }
 }
 
+class ApiV2NovagarbEmotions extends NovaClawApiClient {
+  /**
+   * Which emotion pictures an agent has
+   *
+   * The emotion states one agent has a picture for, and how far a running pre-generation is.
+   */
+  public status<ThrowOnError extends boolean = false>(
+    parameters: {
+      agentID: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const path = { agentID: parameters?.["agentID"] }
+    return (options?.client ?? this.client).get<
+      T.V2NovagarbEmotionsStatusResponses,
+      T.V2NovagarbEmotionsStatusErrors,
+      ThrowOnError
+    >({
+      url: "/api/novagarb/emotions/{agentID}",
+      ...options,
+      path,
+    })
+  }
+
+  /**
+   * Draw an agent's avatar in every emotion state
+   *
+   * Hands the avatar, as PNG bytes, to NovaGarb, which redraws it once per emotion state. The pictures replace the agent's earlier ones when the run ends. A 400 of kind 'novagarb-unavailable' carries the reason NovaGarb cannot draw them.
+   */
+  public start<ThrowOnError extends boolean = false>(
+    parameters: {
+      agentID: string
+      subject?: string
+      name?: string
+      body: Blob | File
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const path = { agentID: parameters?.["agentID"] }
+    const query = { subject: parameters?.["subject"], name: parameters?.["name"] }
+    const body = parameters?.["body"]
+    return (options?.client ?? this.client).post<
+      T.V2NovagarbEmotionsStartResponses,
+      T.V2NovagarbEmotionsStartErrors,
+      ThrowOnError
+    >({
+      url: "/api/novagarb/emotions/{agentID}",
+      ...options,
+      path,
+      query,
+      body,
+      bodySerializer: null,
+      headers: { "Content-Type": "application/octet-stream", ...options?.headers },
+    })
+  }
+
+  /**
+   * Give an agent a ready-made emotion set
+   *
+   * Takes a zip of PNG, JPEG or WebP pictures named after emotion states (happy.webp, eye-roll.jpg), wherever they sit in it, and makes it the agent's emotion set. Anything else in the zip is left out. The set is kept as one zip on the instance and each picture is read out of it when asked for. No NovaGarb is needed. A 400 when the zip holds no such picture.
+   */
+  public upload<ThrowOnError extends boolean = false>(
+    parameters: {
+      agentID: string
+      body: Blob | File
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const path = { agentID: parameters?.["agentID"] }
+    const body = parameters?.["body"]
+    return (options?.client ?? this.client).put<
+      T.V2NovagarbEmotionsUploadResponses,
+      T.V2NovagarbEmotionsUploadErrors,
+      ThrowOnError
+    >({
+      url: "/api/novagarb/emotions/{agentID}",
+      ...options,
+      path,
+      body,
+      bodySerializer: null,
+      headers: { "Content-Type": "application/octet-stream", ...options?.headers },
+    })
+  }
+
+  /**
+   * An agent's emotion set as one zip
+   *
+   * The agent's emotion set as the zip it is kept in, to retouch or to share. A 400 when the agent has none.
+   */
+  public download<ThrowOnError extends boolean = false>(
+    parameters: {
+      agentID: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const path = { agentID: parameters?.["agentID"] }
+    return (options?.client ?? this.client).get<
+      T.V2NovagarbEmotionsDownloadResponses,
+      T.V2NovagarbEmotionsDownloadErrors,
+      ThrowOnError
+    >({
+      url: "/api/novagarb/emotion-set/{agentID}",
+      ...options,
+      path,
+    })
+  }
+
+  /**
+   * An agent's avatar in one emotion state
+   *
+   * One agent's avatar in one emotion state, as the PNG, JPEG or WebP the set holds. Asked for with the set's current version (?v=), it may be cached for good: a changed set has another version, so another address. Without it, or with an old one, the answer is not cached. A 400 when the agent has no picture for it.
+   */
+  public face<ThrowOnError extends boolean = false>(
+    parameters: {
+      agentID: string
+      state: string
+      v?: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const path = { agentID: parameters?.["agentID"], state: parameters?.["state"] }
+    const query = { v: parameters?.["v"] }
+    return (options?.client ?? this.client).get<
+      T.V2NovagarbEmotionsFaceResponses,
+      T.V2NovagarbEmotionsFaceErrors,
+      ThrowOnError
+    >({
+      url: "/api/novagarb/emotions/{agentID}/{state}",
+      ...options,
+      path,
+      query,
+    })
+  }
+}
+
+class ApiV2Novagarb extends NovaClawApiClient {
+  /**
+   * Whether a NovaGarb media studio is connected
+   *
+   * The connection to NovaGarb as this instance last saw it, refreshed when stale. Never fails: an instance without NovaGarb answers 'off' or 'unavailable' with the reason.
+   */
+  public status<ThrowOnError extends boolean = false>(options?: Options<never, ThrowOnError>) {
+    return (options?.client ?? this.client).get<T.V2NovagarbStatusResponses, T.V2NovagarbStatusErrors, ThrowOnError>({
+      url: "/api/novagarb/status",
+      ...options,
+    })
+  }
+
+  /**
+   * Look for NovaGarb again now
+   *
+   * Probes NovaGarb at once, ignoring the retry wait, and returns the fresh status.
+   */
+  public check<ThrowOnError extends boolean = false>(options?: Options<never, ThrowOnError>) {
+    return (options?.client ?? this.client).post<T.V2NovagarbCheckResponses, T.V2NovagarbCheckErrors, ThrowOnError>({
+      url: "/api/novagarb/check",
+      ...options,
+    })
+  }
+
+  /**
+   * Read a text aloud
+   *
+   * Speech for a chat reply, as WAV bytes. A 400 of kind 'novagarb-unavailable' carries the reason NovaGarb cannot speak.
+   */
+  public speak<ThrowOnError extends boolean = false>(
+    parameters: {
+      novaGarbSpeakRequest: T.NovaGarbSpeakRequest
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const body = parameters?.["novaGarbSpeakRequest"]
+    return (options?.client ?? this.client).post<T.V2NovagarbSpeakResponses, T.V2NovagarbSpeakErrors, ThrowOnError>({
+      url: "/api/novagarb/speak",
+      ...options,
+      body,
+      headers: { "Content-Type": "application/json", ...options?.headers },
+    })
+  }
+
+  /**
+   * Turn a spoken message into text
+   *
+   * The words of a recording made with the chat's microphone button. The body is the recording as the browser made it.
+   */
+  public transcribe<ThrowOnError extends boolean = false>(
+    parameters: {
+      name?: string
+      language?: string
+      body: Blob | File
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const query = { name: parameters?.["name"], language: parameters?.["language"] }
+    const body = parameters?.["body"]
+    return (options?.client ?? this.client).post<
+      T.V2NovagarbTranscribeResponses,
+      T.V2NovagarbTranscribeErrors,
+      ThrowOnError
+    >({
+      url: "/api/novagarb/transcribe",
+      ...options,
+      query,
+      body,
+      bodySerializer: null,
+      headers: { "Content-Type": "application/octet-stream", ...options?.headers },
+    })
+  }
+
+  private _emotions?: ApiV2NovagarbEmotions
+  get emotions(): ApiV2NovagarbEmotions {
+    return (this._emotions ??= new ApiV2NovagarbEmotions({ client: this.client }))
+  }
+}
+
 class ApiV2 extends NovaClawApiClient {
   private _instance?: ApiV2Instance
   get instance(): ApiV2Instance {
@@ -4520,6 +4798,11 @@ class ApiV2 extends NovaClawApiClient {
   private _log?: ApiV2Log
   get log(): ApiV2Log {
     return (this._log ??= new ApiV2Log({ client: this.client }))
+  }
+
+  private _novagarb?: ApiV2Novagarb
+  get novagarb(): ApiV2Novagarb {
+    return (this._novagarb ??= new ApiV2Novagarb({ client: this.client }))
   }
 }
 
@@ -5256,6 +5539,71 @@ class ApiCommunityDirect extends NovaClawApiClient {
   }
 }
 
+class ApiCommunityInstance extends NovaClawApiClient {
+  /**
+   * Instances this one knows
+   *
+   * Contacts and peers merged into one list. verifiedAt is set ONLY when the instance answered a fresh random challenge signed with its key — being heard of through peer exchange or answering an unsigned request does not count. name is what the instance calls itself, signed by it; petname is what you call it.
+   */
+  public list<ThrowOnError extends boolean = false>(options?: Options<never, ThrowOnError>) {
+    return (options?.client ?? this.client).get<
+      T.CommunityInstanceListResponses,
+      T.CommunityInstanceListErrors,
+      ThrowOnError
+    >({
+      url: "/api/community/instances",
+      ...options,
+    })
+  }
+
+  /**
+   * Check an instance's identity now
+   *
+   * Sends a fresh random challenge to each known address and accepts only an answer signed by that instance's key. A failure says why: nothing answered, its Swarm is off, it is busy, or something answered that could not prove the key.
+   */
+  public verify<ThrowOnError extends boolean = false>(
+    parameters: {
+      networkID: string
+      body: {
+        [key: string]: unknown
+      }
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const path = { networkID: parameters?.["networkID"] }
+    const body = parameters?.["body"]
+    return (options?.client ?? this.client).post<
+      T.CommunityInstanceVerifyResponses,
+      T.CommunityInstanceVerifyErrors,
+      ThrowOnError
+    >({
+      url: "/api/community/instances/{networkID}/verify",
+      ...options,
+      path,
+      body,
+      headers: { "Content-Type": "application/json", ...options?.headers },
+    })
+  }
+}
+
+class ApiCommunityAnnouncement extends NovaClawApiClient {
+  /**
+   * Official NovaClaw announcements
+   *
+   * Only posts signed by a NovaClaw project key that ships inside this build are ever stored, so everything listed here verified. They arrive from peers, not from a server, so they keep coming when the website is down.
+   */
+  public list<ThrowOnError extends boolean = false>(options?: Options<never, ThrowOnError>) {
+    return (options?.client ?? this.client).get<
+      T.CommunityAnnouncementListResponses,
+      T.CommunityAnnouncementListErrors,
+      ThrowOnError
+    >({
+      url: "/api/community/announcement",
+      ...options,
+    })
+  }
+}
+
 class ApiCommunityPeerSuccession extends NovaClawApiClient {
   /**
    * Tell this instance a peer rotated its key
@@ -5304,6 +5652,42 @@ class ApiCommunityPeerSuccession extends NovaClawApiClient {
     >({
       url: "/api/community/succession",
       ...options,
+    })
+  }
+}
+
+class ApiCommunityPeerAnnouncements extends NovaClawApiClient {
+  /**
+   * Hand this instance an official announcement
+   *
+   * Verified against the project keys this build ships before anything is stored. A forgery is refused by name. A new post is passed on to this instance's peers, which is how announcements spread without a server.
+   */
+  public inbound<ThrowOnError extends boolean = false>(
+    parameters: {
+      key: string
+      at: number
+      title: string
+      body: string
+      signature: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const body = {
+      key: parameters?.["key"],
+      at: parameters?.["at"],
+      title: parameters?.["title"],
+      body: parameters?.["body"],
+      signature: parameters?.["signature"],
+    }
+    return (options?.client ?? this.client).post<
+      T.CommunityPeerAnnouncementsInboundResponses,
+      T.CommunityPeerAnnouncementsInboundErrors,
+      ThrowOnError
+    >({
+      url: "/api/community/announcements",
+      ...options,
+      body,
+      headers: { "Content-Type": "application/json", ...options?.headers },
     })
   }
 }
@@ -5388,12 +5772,13 @@ class ApiCommunityPeer extends NovaClawApiClient {
   /**
    * Accept a direct message
    *
-   * A message sealed to this instance's published key. Whoever carries it — including a relaying instance — holds ciphertext only; the seal is to the recipient's key, not to the hop. Answered uniformly, so a sender learns nothing about whether it was kept, and nothing about who this instance blocks.
+   * A message sealed to this instance's published key. Whoever carries it — including a relaying instance — holds ciphertext only; the seal is to the recipient's key, not to the hop. A fault the SENDER can fix (bad signature, unreadable seal, wrong recipient, too large) is refused by name so it is never reported as delivered. Being blocked is not disclosed: a blocked sender gets the same receipt as anyone else. For an agent message, agent says whether it reached this instance's Nova.
    */
   public dm<ThrowOnError extends boolean = false>(
     parameters: {
       to: string
       from: string
+      kind: "operator" | "agent"
       at: number
       sealed: {
         epk: string
@@ -5408,6 +5793,7 @@ class ApiCommunityPeer extends NovaClawApiClient {
     const body = {
       to: parameters?.["to"],
       from: parameters?.["from"],
+      kind: parameters?.["kind"],
       at: parameters?.["at"],
       sealed: parameters?.["sealed"],
       signature: parameters?.["signature"],
@@ -5588,9 +5974,30 @@ class ApiCommunityPeer extends NovaClawApiClient {
     })
   }
 
+  /**
+   * Official announcements this instance carries
+   *
+   * Every one is signed by a NovaClaw project key, so the asker verifies each itself and trusts this instance for nothing but carrying them.
+   */
+  public announcements<ThrowOnError extends boolean = false>(options?: Options<never, ThrowOnError>) {
+    return (options?.client ?? this.client).get<
+      T.CommunityPeerAnnouncementsResponses,
+      T.CommunityPeerAnnouncementsErrors,
+      ThrowOnError
+    >({
+      url: "/api/community/announcements",
+      ...options,
+    })
+  }
+
   private _succession?: ApiCommunityPeerSuccession
   get succession(): ApiCommunityPeerSuccession {
     return (this._succession ??= new ApiCommunityPeerSuccession({ client: this.client }))
+  }
+
+  private _announcements?: ApiCommunityPeerAnnouncements
+  get announcements2(): ApiCommunityPeerAnnouncements {
+    return (this._announcements ??= new ApiCommunityPeerAnnouncements({ client: this.client }))
   }
 
   private _sync?: ApiCommunityPeerSync
@@ -5722,9 +6129,180 @@ class ApiCommunity extends NovaClawApiClient {
     return (this._direct ??= new ApiCommunityDirect({ client: this.client }))
   }
 
+  private _instance?: ApiCommunityInstance
+  get instance(): ApiCommunityInstance {
+    return (this._instance ??= new ApiCommunityInstance({ client: this.client }))
+  }
+
+  private _announcement?: ApiCommunityAnnouncement
+  get announcement(): ApiCommunityAnnouncement {
+    return (this._announcement ??= new ApiCommunityAnnouncement({ client: this.client }))
+  }
+
   private _peer?: ApiCommunityPeer
   get peer(): ApiCommunityPeer {
     return (this._peer ??= new ApiCommunityPeer({ client: this.client }))
+  }
+}
+
+class ApiClientState extends NovaClawApiClient {
+  /**
+   * Read the client's state
+   *
+   * The NovaClaw client keeps nothing between sessions on its own machine: its settings, layout, tabs, known instances and home-screen shortcuts live here, on the home server it connects to first. One request returns a whole scope.
+   */
+  public read<ThrowOnError extends boolean = false>(
+    parameters: {
+      scope: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const path = { scope: parameters?.["scope"] }
+    return (options?.client ?? this.client).get<T.ClientStateReadResponses, T.ClientStateReadErrors, ThrowOnError>({
+      url: "/api/client-state/{scope}",
+      ...options,
+      path,
+    })
+  }
+
+  /**
+   * Store one client value
+   *
+   * Replaces the value under scope and key. Values are opaque text, at most 4 MB each.
+   */
+  public write<ThrowOnError extends boolean = false>(
+    parameters: {
+      scope: string
+      key: string
+      value: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const path = { scope: parameters?.["scope"], key: parameters?.["key"] }
+    const body = { value: parameters?.["value"] }
+    return (options?.client ?? this.client).put<T.ClientStateWriteResponses, T.ClientStateWriteErrors, ThrowOnError>({
+      url: "/api/client-state/{scope}/{key}",
+      ...options,
+      path,
+      body,
+      headers: { "Content-Type": "application/json", ...options?.headers },
+    })
+  }
+
+  /**
+   * Forget one client value
+   *
+   * Removes the value under scope and key.
+   */
+  public remove<ThrowOnError extends boolean = false>(
+    parameters: {
+      scope: string
+      key: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const path = { scope: parameters?.["scope"], key: parameters?.["key"] }
+    return (options?.client ?? this.client).delete<
+      T.ClientStateRemoveResponses,
+      T.ClientStateRemoveErrors,
+      ThrowOnError
+    >({
+      url: "/api/client-state/{scope}/{key}",
+      ...options,
+      path,
+    })
+  }
+}
+
+class ApiDevice extends NovaClawApiClient {
+  /**
+   * Devices lent to this server
+   *
+   * A NovaClaw client connected from another box lends that box to this server's agents: a desktop its shell and files, a browser file upload and download. This lists them with what each owner allows.
+   */
+  public list<ThrowOnError extends boolean = false>(options?: Options<never, ThrowOnError>) {
+    return (options?.client ?? this.client).get<T.DeviceListResponses, T.DeviceListErrors, ThrowOnError>({
+      url: "/api/device",
+      ...options,
+    })
+  }
+
+  /**
+   * Switch what a device allows
+   *
+   * Turns capabilities off or back on for one device, or records that its owner has read the first-connection notice. A connected device is told at once.
+   */
+  public consent<ThrowOnError extends boolean = false>(
+    parameters: {
+      deviceID: string
+      disabled?: Array<"shell" | "files" | "upload" | "download">
+      disclosed?: boolean
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const path = { deviceID: parameters?.["deviceID"] }
+    const body = { disabled: parameters?.["disabled"], disclosed: parameters?.["disclosed"] }
+    return (options?.client ?? this.client).patch<T.DeviceConsentResponses, T.DeviceConsentErrors, ThrowOnError>({
+      url: "/api/device/{deviceID}",
+      ...options,
+      path,
+      body,
+      headers: { "Content-Type": "application/json", ...options?.headers },
+    })
+  }
+
+  /**
+   * Forget a device
+   *
+   * Removes a device's switches. If it connects again it starts over, with the notice.
+   */
+  public forget<ThrowOnError extends boolean = false>(
+    parameters: {
+      deviceID: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const path = { deviceID: parameters?.["deviceID"] }
+    return (options?.client ?? this.client).delete<T.DeviceForgetResponses, T.DeviceForgetErrors, ThrowOnError>({
+      url: "/api/device/{deviceID}",
+      ...options,
+      path,
+    })
+  }
+
+  /**
+   * Ticket for the device socket
+   *
+   * A short-lived single-use ticket for opening the device WebSocket, so no password travels in a URL.
+   */
+  public connectToken<ThrowOnError extends boolean = false>(options?: Options<never, ThrowOnError>) {
+    return (options?.client ?? this.client).post<
+      T.DeviceConnectTokenResponses,
+      T.DeviceConnectTokenErrors,
+      ThrowOnError
+    >({
+      url: "/api/device/connect-token",
+      ...options,
+    })
+  }
+
+  /**
+   * Lend this device
+   *
+   * WebSocket a client opens to offer its own box to this server's agents. Authenticated by a ticket from device.connectToken.
+   */
+  public connect<ThrowOnError extends boolean = false>(
+    parameters?: {
+      ticket?: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const query = { ticket: parameters?.["ticket"] }
+    return (options?.client ?? this.client).get<T.DeviceConnectResponses, T.DeviceConnectErrors, ThrowOnError>({
+      url: "/api/device/connect",
+      ...options,
+      query,
+    })
   }
 }
 
@@ -6811,6 +7389,14 @@ export class NovaclawClient extends NovaClawApiClient {
   private _community?: ApiCommunity
   get community(): ApiCommunity {
     return (this._community ??= new ApiCommunity({ client: this.client }))
+  }
+  private _clientState?: ApiClientState
+  get clientState(): ApiClientState {
+    return (this._clientState ??= new ApiClientState({ client: this.client }))
+  }
+  private _device?: ApiDevice
+  get device(): ApiDevice {
+    return (this._device ??= new ApiDevice({ client: this.client }))
   }
   private _config?: ApiConfig
   get config(): ApiConfig {

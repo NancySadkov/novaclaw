@@ -111,7 +111,7 @@ describe("a nid_ is a KEY, not a spelling (p2p 1.2)", () => {
 
       const sealed = { epk: "ZXBr", iv: "aXY", ct: "Y3Q" }
       const send = (from: string) => {
-        const unsigned = { to: self, from, at: Date.now(), sealed }
+        const unsigned = { to: self, from, kind: "operator" as const, at: Date.now(), sealed }
         const signature = nodeSign(null, Buffer.from(CommunityDirect.canonicalBytes(unsigned)), key.privateKey)
         return CommunityWork.prove({ ...unsigned, signature: signature.toString("base64url") })!
       }

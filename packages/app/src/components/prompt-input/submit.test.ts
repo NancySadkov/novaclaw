@@ -2,6 +2,7 @@ import { beforeAll, beforeEach, describe, expect, mock, test } from "bun:test"
 import type { Prompt } from "@/context/prompt"
 
 let createPromptSubmit: typeof import("./submit").createPromptSubmit
+let sendFollowupDraft: typeof import("./submit").sendFollowupDraft
 
 const createdClients: string[] = []
 const createdSessions: string[] = []
@@ -141,10 +142,6 @@ beforeAll(async () => {
       agent: {
         current: () => ({ name: human ? "owner" : "agent" }),
       },
-      permissionMode: {
-        current: () => "ask",
-        set: () => {},
-      },
       strict: {
         current: () => undefined,
         set: () => {},
@@ -280,6 +277,7 @@ beforeAll(async () => {
 
   const mod = await import("./submit")
   createPromptSubmit = mod.createPromptSubmit
+  sendFollowupDraft = mod.sendFollowupDraft
 })
 
 beforeEach(() => {
@@ -656,4 +654,54 @@ describe("prompt submit worktree selection", () => {
 
     expect(navigated).toEqual([])
   })
+
+describe("the pending echo of a sent message", () => {
+  test("carries the attached images, so the bubble shows them before the server confirms", async () => {
+    const echoes: unknown[] = []
+    const dataUrl = "data:image/png;base64,iVBORw0KGgo="
+    await sendFollowupDraft({
+      client: {} as never,
+      serverSync: {
+        session: { set: () => undefined, get: () => undefined },
+        nativeMessages: { optimistic: (_session: string, message: unknown) => echoes.push(message), forget: () => undefined },
+      } as never,
+      sync: {} as never,
+      draft: {
+        sessionID: "session-images",
+        sessionDirectory: "/project",
+        prompt: [
+          { type: "text", content: "look", start: 0, end: 4 },
+          { type: "image", id: "img-1", filename: "shot.png", mime: "image/png", dataUrl },
+        ],
+        context: [],
+        agent: "nova",
+      },
+      before: () => false,
+    })
+    expect(echoes).toHaveLength(1)
+    expect((echoes[0] as { files?: unknown }).files).toEqual([{ uri: dataUrl, mime: "image/png", name: "shot.png" }])
+  })
+
+  test("a text-only message echoes no files", async () => {
+    const echoes: unknown[] = []
+    await sendFollowupDraft({
+      client: {} as never,
+      serverSync: {
+        session: { set: () => undefined, get: () => undefined },
+        nativeMessages: { optimistic: (_session: string, message: unknown) => echoes.push(message), forget: () => undefined },
+      } as never,
+      sync: {} as never,
+      draft: {
+        sessionID: "session-text",
+        sessionDirectory: "/project",
+        prompt: [{ type: "text", content: "hi", start: 0, end: 2 }],
+        context: [],
+        agent: "nova",
+      },
+      before: () => false,
+    })
+    expect(echoes).toHaveLength(1)
+    expect(echoes[0]).not.toHaveProperty("files")
+  })
+})
 })

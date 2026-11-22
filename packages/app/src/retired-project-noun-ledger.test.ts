@@ -11,9 +11,9 @@ const SELF = join(HERE, "retired-project-noun-ledger.test.ts")
 const EXCLUDED = ["node_modules", "dist", "out", ".ts-dist", "gen"]
 
 const BASELINE: Record<string, number> = {
-  novaclaw: 16,
+  novaclaw: 15,
   app: 13,
-  core: 12,
+  core: 11,
   server: 1,
   ui: 1,
 }

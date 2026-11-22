@@ -24,6 +24,10 @@ import { reportBootPhase, setBootPhaseReporter } from "@novaclaw/app/utils/boot-
 import { initI18n, t } from "./i18n"
 import { initializationData, initializationReady } from "./initialization"
 import { setPinchZoomEnabled, webviewZoom } from "./webview-zoom"
+import { createServerStorage, type ServerStorage } from "@novaclaw/app/utils/server-storage"
+
+const SETTINGS_SCOPE = "novaclaw.settings.dat"
+const PINCH_ZOOM_KEY = "pinchZoomEnabled"
 import "./styles.css"
 import { useTheme } from "@novaclaw/ui/theme/context"
 
@@ -32,7 +36,6 @@ if (import.meta.env.DEV && !(root instanceof HTMLElement)) {
   throw new Error(t("error.dev.rootNotFound"))
 }
 
-void initI18n()
 
 const deepLinkEvent = "novaclaw:deep-link"
 
@@ -61,7 +64,7 @@ const listenForRecipePackages = () => {
   return window.api.onRecipePackage(emitRecipePackages)
 }
 
-const createPlatform = (): Platform => {
+const createPlatform = (storage: ServerStorage): Platform => {
   const attachmentPaths = new WeakMap<File, string>()
   const os = (() => {
     const ua = navigator.userAgent
@@ -69,33 +72,6 @@ const createPlatform = (): Platform => {
     if (ua.includes("Windows")) return "windows"
     if (ua.includes("Linux")) return "linux"
     return undefined
-  })()
-
-  const storage = (() => {
-    const cache = new Map<string, AsyncStorage>()
-
-    const createStorage = (name: string) => {
-      const api: AsyncStorage = {
-        getItem: (key: string) => window.api.storeGet(name, key),
-        setItem: (key: string, value: string) => window.api.storeSet(name, key, value),
-        removeItem: (key: string) => window.api.storeDelete(name, key),
-        clear: () => window.api.storeClear(name),
-        key: async (index: number) => (await window.api.storeKeys(name))[index],
-        getLength: () => window.api.storeLength(name),
-        get length() {
-          return api.getLength()
-        },
-      }
-      return api
-    }
-
-    return (name = "default.dat") => {
-      const cached = cache.get(name)
-      if (cached) return cached
-      const api = createStorage(name)
-      cache.set(name, api)
-      return api
-    }
   })()
 
   return {
@@ -164,6 +140,12 @@ const createPlatform = (): Platform => {
       window.api.relaunch()
     },
 
+    device: {
+      identity: () => window.api.deviceIdentity(),
+      execute: (call) => window.api.deviceExecute(call),
+      cancel: (id) => window.api.deviceCancel(id),
+    },
+
     supervisor: {
       getState: () => window.api.supervisor.getState(),
       subscribe: (cb) => window.api.supervisor.subscribe(cb),
@@ -187,16 +169,6 @@ const createPlatform = (): Platform => {
 
     fetch: (input, init) => fetch(input, init),
 
-    getDefaultServer: async () => {
-      const url = await window.api.getDefaultServerUrl().catch(() => null)
-      if (!url) return null
-      return ServerConnection.Key.make(url)
-    },
-
-    setDefaultServer: async (url: string | null) => {
-      await window.api.setDefaultServerUrl(url)
-    },
-
     getDisplayBackend: async () => {
       return window.api.getDisplayBackend().catch(() => null)
     },
@@ -207,9 +179,12 @@ const createPlatform = (): Platform => {
 
     webviewZoom,
 
-    getPinchZoomEnabled: () => window.api.getPinchZoomEnabled(),
+    getPinchZoomEnabled: async () => (await storage(SETTINGS_SCOPE).getItem(PINCH_ZOOM_KEY)) === "true",
 
-    setPinchZoomEnabled,
+    setPinchZoomEnabled: async (enabled: boolean) => {
+      await storage(SETTINGS_SCOPE).setItem(PINCH_ZOOM_KEY, String(enabled))
+      await setPinchZoomEnabled(enabled)
+    },
 
     checkAppExists: async (appName: string) => {
       return window.api.checkAppExists(appName)
@@ -240,11 +215,21 @@ listenForDeepLinks()
 listenForRecipePackages()
 
 render(() => {
-  const platform = createPlatform()
+  let home: ServerConnection.HttpBase | undefined
+  const initialized = window.api.awaitInitialization().then((data) => {
+    home = { url: data.url, username: data.username ?? undefined, password: data.password ?? undefined }
+    return data
+  })
+  const storage = createServerStorage({ home: () => home, ready: initialized.catch(() => undefined) })
+  addEventListener("pagehide", () => void storage.flush())
+  const platform = createPlatform(storage)
+  const [sidecar] = createResource(() => initialized)
   const loadLocale = async () => {
-    const current = await platform.storage?.("novaclaw.global.dat").getItem("language")
-    const legacy = current ? undefined : await platform.storage?.().getItem("language.v1")
-    const raw = current ?? legacy
+    if ((await initialized.then(() => true).catch(() => false)) === false) return
+    void initI18n(() => storage("novaclaw.global.dat").getItem("language"))
+    if ((await storage(SETTINGS_SCOPE).getItem(PINCH_ZOOM_KEY).catch(() => null)) === "true")
+      void setPinchZoomEnabled(true)
+    const raw = await storage("novaclaw.global.dat").getItem("language").catch(() => null)
     if (!raw) return
     const locale = raw.match(/"locale"\s*:\s*"([^"]+)"/)?.[1]
     if (!locale) return
@@ -255,9 +240,6 @@ render(() => {
 
   const [windowCount] = createResource(() => window.api.getWindowCount())
 
-  const [sidecar] = createResource(() => window.api.awaitInitialization())
-
-  const [defaultServer] = createResource(() => platform.getDefaultServer?.())
   const [locale] = createResource(loadLocale)
 
   function handleClick(e: MouseEvent) {
@@ -289,7 +271,7 @@ render(() => {
   function App() {
     const startup = useStartupScreen()
     const ready = createMemo(
-      () => !defaultServer.loading && !sidecar.loading && !windowCount.loading && !locale.loading,
+      () => !sidecar.loading && !windowCount.loading && !locale.loading,
     )
     createEffect(() => {
       if (ready()) return
@@ -312,7 +294,7 @@ render(() => {
       }
       return list
     })
-    const effectiveDefaultServer = createMemo(() => ServerConnection.Key.make(startupServerKey(defaultServer.latest)))
+    const effectiveDefaultServer = createMemo(() => ServerConnection.Key.make(startupServerKey(null)))
 
     return (
       <Show when={ready()}>

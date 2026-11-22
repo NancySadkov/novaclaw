@@ -1,7 +1,6 @@
 
 import { describe, expect, test } from "bun:test"
 import { SessionCompaction } from "@novaclaw/core/session/compaction"
-import { CompactionBackoff } from "@novaclaw/core/session/runner/compaction-backoff"
 import { packRequest } from "@novaclaw/core/session/runner/context-pack"
 import type { PromptEstimate } from "@novaclaw/core/session/runner/prompt-estimate"
 import { SessionScheduler } from "@novaclaw/core/session/scheduler"
@@ -35,19 +34,20 @@ const drive = async (input: {
   readonly model: Model
   readonly entries: SessionCompaction.Entry[]
   readonly answers?: readonly Answer[]
-  readonly summarize?: boolean
   readonly auto?: boolean
   readonly keepTokens?: number
   readonly through?: "overflow" | "ifNeeded"
   readonly promptEstimate?: PromptEstimate.Result
   readonly prefixCacheRetentionTokens?: number
+  readonly threshold?: number
   readonly request?: LLMRequest
-  readonly summaryAllowed?: boolean
 }) => {
   const requests: LLMRequest[] = []
   const published: string[] = []
   const ended: { readonly data: unknown; readonly metadata: Record<string, any> | undefined }[] = []
   const declines: SessionCompaction.DeclineReason[] = []
+  const retries: SessionCompaction.SummaryRetry[] = []
+  const answers = input.answers ?? [{ text: "## Goal\n- folded", reason: "stop" as const }]
   let index = 0
   const compactor = SessionCompaction.make({
     events: {
@@ -61,7 +61,7 @@ const drive = async (input: {
     llm: {
       stream: (request: LLMRequest) => {
         requests.push(request)
-        const answer = input.answers?.[index++]
+        const answer = answers[index++]
         if (answer === undefined || answer.fail)
           return Stream.fromIterable([LLMEvent.providerError({ message: "summarizer down" })])
         return Stream.fromIterable([
@@ -72,8 +72,8 @@ const drive = async (input: {
     } as never,
     override: {
       keep: { tokens: input.keepTokens ?? 8 },
-      ...(input.summarize === false ? { summarize: false } : {}),
       ...(input.auto === false ? { auto: false } : {}),
+      ...(input.threshold === undefined ? {} : { threshold: input.threshold }),
     } as never,
     prefixHash: () => Effect.succeed("0".repeat(64)),
   })
@@ -84,10 +84,14 @@ const drive = async (input: {
     request: input.request ?? LLM.request({ model: input.model, messages: [], tools: [] }),
     promptEstimate: input.promptEstimate,
     prefixCacheRetentionTokens: input.prefixCacheRetentionTokens,
-    ...(input.summaryAllowed === undefined ? {} : { summaryAllowed: input.summaryAllowed }),
     onDecline: (reason: SessionCompaction.DeclineReason) => {
       declines.push(reason)
     },
+    onSummaryFailure: (retry: SessionCompaction.SummaryRetry) =>
+      Effect.sync(() => {
+        retries.push(retry)
+        return "stop" as const
+      }),
   }
   const compacted = await Effect.runPromise(
     input.through === "ifNeeded" ? compactor.compactIfNeeded(call) : compactor.compactAfterOverflow(call, "manual"),
@@ -95,7 +99,7 @@ const drive = async (input: {
   const prompt = (requests[0]?.messages ?? [])
     .flatMap((message) => message.content.map((part) => ("text" in part ? part.text : "")))
     .join("\n")
-  return { compacted, declines, published, ended, prompt, requests }
+  return { compacted, declines, published, ended, prompt, requests, retries }
 }
 
 const EVERY_REASON = [
@@ -104,6 +108,7 @@ const EVERY_REASON = [
   "under-threshold",
   "unanchored-estimate",
   "nothing-to-fold",
+  "no-room",
 ] as const
 type Listed = (typeof EVERY_REASON)[number]
 const _everyReasonIsListed: [Exclude<SessionCompaction.DeclineReason, Listed>] extends [never]
@@ -131,17 +136,6 @@ describe("every decline names itself", () => {
     expect(run.declines).toEqual(["context-window-unknown"])
   })
 
-  test("prune-only mode", async () => {
-    const run = await drive({
-      model: routed({ context: 200_000, output: 4_096 }),
-      entries: entries(user("hello ".repeat(300)), assistant("hi")),
-      summarize: false,
-    })
-    expect(run.compacted).toBe(true)
-    expect(run.requests).toHaveLength(0)
-    expect(run.ended[0]?.metadata?.["compaction.mode"]).toBe("deterministic")
-  })
-
   test("nothing to fold", async () => {
     const run = await drive({ model: routed({ context: 200_000, output: 4_096 }), entries: [] })
     expect(run.compacted).toBe(false)
@@ -157,7 +151,6 @@ describe("every decline names itself", () => {
         assistant("ok"),
       ),
       through: "ifNeeded",
-      summaryAllowed: false,
       promptEstimate: {
         heuristicTokens: 5_000,
         estimatedTokens: 5_000,
@@ -173,67 +166,83 @@ describe("every decline names itself", () => {
     })
     expect(run.compacted).toBe(true)
     expect(run.declines).toEqual([])
-    expect(run.requests).toHaveLength(0)
-    expect(run.ended[0]?.metadata?.["compaction.mode"]).toBe("deterministic")
+    expect(run.requests.length).toBeGreaterThan(0)
+    expect(run.ended[0]?.data).toMatchObject({ text: "## Goal\n- folded" })
   })
 
-  test("an impossible four-token window still folds, never claims a decline", async () => {
+  test("an impossible four-token window declines as no-room before it starts, folding nothing", async () => {
     const run = await drive({
       model: routed({ context: 4, output: 4_096 }),
       entries: entries(user(`old ${"detail ".repeat(200)}`), assistant("done"), user("new"), assistant("ok")),
     })
-    expect(run.compacted).toBe(true)
-    expect(run.declines).toEqual([])
-    expect(run.ended).toHaveLength(1)
+    expect(run.compacted).toBe(false)
+    expect(run.declines).toEqual(["no-room"])
+    expect(run.ended).toHaveLength(0)
+    expect(run.requests).toHaveLength(0)
   })
 
-  test("the summarizer never answered, so the fold is deterministic instead of a decline", async () => {
+  test("a summarizer that never answers commits nothing and is asked again", async () => {
     const run = await drive({
       model: routed({ context: 200_000, output: 4_096 }),
       entries: entries(user(`old ${"detail ".repeat(200)}`), assistant("done"), user("new"), assistant("ok")),
       answers: [{ text: "", reason: "error", fail: true }],
     })
-    expect(run.compacted).toBe(true)
+    expect(run.compacted).toBe(false)
     expect(run.declines).toEqual([])
-    expect(run.requests.length).toBeGreaterThan(0)
-    expect(run.ended[0]?.metadata).toMatchObject({
-      "compaction.mode": "deterministic",
-    })
+    expect(run.retries).toEqual([{ failure: "provider-error", attempt: 1, retryInMs: 5_000 }])
+    expect(run.ended).toHaveLength(1)
+    expect(run.ended[0]?.data).toMatchObject({ text: "", recent: "", failure: "provider-error" })
   })
 
-  test("a summarizer backoff spends no provider call and folds deterministically", async () => {
+  test("an empty answer is a failure, never a fold", async () => {
+    const run = await drive({
+      model: routed({ context: 200_000, output: 4_096 }),
+      entries: entries(user(`old ${"detail ".repeat(200)}`), assistant("done"), user("new"), assistant("ok")),
+      answers: [{ text: "   ", reason: "stop" }],
+    })
+    expect(run.compacted).toBe(false)
+    expect(run.retries.map((retry) => retry.failure)).toEqual(["empty-answer"])
+    expect(run.ended[0]?.data).toMatchObject({ text: "", failure: "empty-answer" })
+  })
+
+  test("🔴 the officer's threshold is the percentage the trigger actually uses", async () => {
+    const estimate: PromptEstimate.Result = {
+      heuristicTokens: 145_000,
+      estimatedTokens: 145_000,
+      correctionTokens: 0,
+      marginTokens: 0,
+      deltaTokens: 0,
+      growth: 0,
+      confidence: "anchored",
+      fallback: "none",
+      anchorReportedTokens: 0,
+      anchorHeuristicTokens: 0,
+    }
+    const folded = entries(user(`old ${"detail ".repeat(200)}`), assistant("done"), user("new"), assistant("ok"))
+
+    const byDefault = await drive({
+      model: routed({ context: 200_000, output: 4_096 }),
+      entries: folded,
+      through: "ifNeeded",
+      promptEstimate: estimate,
+    })
+    const byOfficer = await drive({
+      model: routed({ context: 200_000, output: 4_096 }),
+      entries: folded,
+      through: "ifNeeded",
+      promptEstimate: estimate,
+      threshold: 70,
+    })
+
+    expect(byDefault.declines, "145k of a 200k window is under the default 100%").toEqual(["under-threshold"])
+    expect(byOfficer.compacted, "the same conversation folds at the 70% its officer chose").toBe(true)
+  })
+
+  test("an over-threshold call compacts with a summary", async () => {
     const run = await drive({
       model: routed({ context: 200_000, output: 4_096 }),
       entries: entries(user(`old ${"detail ".repeat(200)}`), assistant("done"), user("new"), assistant("ok")),
       through: "ifNeeded",
-      summaryAllowed: false,
-      promptEstimate: {
-        heuristicTokens: 300_000,
-        estimatedTokens: 300_000,
-        correctionTokens: 0,
-        marginTokens: 0,
-        deltaTokens: 0,
-        growth: 0,
-        confidence: "anchored",
-        fallback: "none",
-        anchorReportedTokens: 0,
-        anchorHeuristicTokens: 0,
-      },
-    })
-    expect(run.compacted).toBe(true)
-    expect(run.declines).toEqual([])
-    expect(run.requests).toHaveLength(0)
-    expect(run.ended[0]?.metadata).toMatchObject({
-      "compaction.mode": "deterministic",
-    })
-  })
-
-  test("the same over-threshold call compacts when the backoff has elapsed", async () => {
-    const run = await drive({
-      model: routed({ context: 200_000, output: 4_096 }),
-      entries: entries(user(`old ${"detail ".repeat(200)}`), assistant("done"), user("new"), assistant("ok")),
-      through: "ifNeeded",
-      summaryAllowed: true,
       answers: [{ text: "## Goal\n- fold it", reason: "stop" }],
       promptEstimate: {
         heuristicTokens: 300_000,
@@ -260,9 +269,6 @@ describe("every decline names itself", () => {
     })
     expect(run.compacted).toBe(true)
     expect(run.declines).toEqual([])
-    expect(run.ended[0]?.metadata).toMatchObject({
-      "compaction.mode": "semantic",
-    })
     expect(run.ended[0]?.data).toMatchObject({ text: "## Goal\n- keep going" })
   })
 
@@ -300,10 +306,9 @@ describe("every decline names itself", () => {
         model: routed({ context: 200_000, output: 4_096 }),
         entries: entries(user(`old ${"detail ".repeat(200)}`), assistant("done"), user("new"), assistant("ok")),
         through: "ifNeeded",
-        summaryAllowed: false,
         promptEstimate,
       })
-    const sendable = 200_000 - 4_096
+    const sendable = 200_000 - 2_048
     for (const confidence of ["whole", "low"] as const) {
       const pastFoldPoint = await run(guess(sendable, confidence))
       expect(pastFoldPoint.compacted).toBe(false)
@@ -311,7 +316,7 @@ describe("every decline names itself", () => {
       const unsendable = await run(guess(sendable + 1, confidence))
       expect(unsendable.compacted).toBe(true)
       expect(unsendable.declines).toEqual([])
-      expect(unsendable.requests).toHaveLength(0)
+      expect(unsendable.requests.length).toBeGreaterThan(0)
     }
     const measured = await run(guess(sendable, "anchored"))
     expect(measured.compacted).toBe(true)
@@ -337,14 +342,13 @@ describe("every decline names itself", () => {
         model,
         entries: entries(user(`old ${"detail ".repeat(200)}`), assistant("done"), user("new"), assistant("ok")),
         through: "ifNeeded",
-        summaryAllowed: false,
         request: LLM.request({ model, system: [SystemPart.make(system)], messages: [], tools: [] }),
         promptEstimate: estimate(estimatedTokens),
       })
     for (const system of ["You are terse.", "Standing instructions. ".repeat(8_000)]) {
       const nearlyFull = await decide(system, 190_000)
       expect(nearlyFull.declines, `${system.length}-char system prompt`).toEqual(["under-threshold"])
-      const full = await decide(system, 200_000 - 4_096)
+      const full = await decide(system, 198_000)
       expect(full.compacted, `${system.length}-char system prompt`).toBe(true)
     }
   })
@@ -391,7 +395,7 @@ describe("every decline names itself", () => {
   })
 })
 
-describe("a transcript too large for one summarization pass folds deterministically, in the same session", () => {
+describe("a transcript too large for one summarization pass still folds with a summary, in the same session", () => {
   test("it compacts, and no oversized prompt is sent", async () => {
     const context = 12_000
     const model = routed({ context, output: 4_096 })
@@ -414,9 +418,7 @@ describe("a transcript too large for one summarization pass folds deterministica
     expect(run.compacted).toBe(true)
     expect(run.declines).toEqual([])
     expect(run.requests.length).toBeGreaterThan(0)
-    expect(run.ended[0]?.metadata).toMatchObject({
-      "compaction.mode": "semantic",
-    })
+    expect(run.ended[0]?.data).toMatchObject({ text: "## Goal\n- carry on" })
   })
 
   test("a carried summary too large for the new window is bounded", async () => {
@@ -428,18 +430,17 @@ describe("a transcript too large for one summarization pass folds deterministica
     expect(run.compacted).toBe(true)
     expect(run.declines).toEqual([])
     expect(run.requests.length).toBeGreaterThan(0)
-    expect(run.ended[0]?.metadata).toMatchObject({
-      "compaction.mode": "deterministic",
-    })
+    expect(run.ended[0]?.data).toMatchObject({ text: expect.stringContaining("## Goal") })
     expect(run.ended[0]?.metadata?.["compaction.after.tokens"]).toBeLessThan(12_000)
   })
 })
 
 describe("the Geryon sleep-recovery regression", () => {
-  test("a hung compactor yields to a new chat when its slice ends and folds deterministically", async () => {
+  test("a hung compactor yields to a new chat when its slice ends and folds nothing", async () => {
     const scheduler = SessionScheduler.make()
     const model = routed({ context: 12_000, output: 4_096 })
     const declines: SessionCompaction.DeclineReason[] = []
+    const failures: SessionCompaction.SummaryFailure[] = []
     let summaryCalls = 0
     const compactor = SessionCompaction.make({
       scheduler,
@@ -465,6 +466,11 @@ describe("the Geryon sleep-recovery regression", () => {
       request: LLM.request({ model, messages: [], tools: [] }),
       seat: { sessionID: "geryon", deviceKey: "spark", sessionClass: "goal-oriented", concurrency: 1, minRunMs: 50 } as const,
       onDecline: (reason: SessionCompaction.DeclineReason) => declines.push(reason),
+      onSummaryFailure: (retry: SessionCompaction.SummaryRetry) =>
+        Effect.sync(() => {
+          failures.push(retry.failure)
+          return "stop" as const
+        }),
     }
 
     const hung = Effect.runFork(compactor.compactAfterOverflow(compactionInput))
@@ -485,21 +491,14 @@ describe("the Geryon sleep-recovery regression", () => {
         throw new Error("foreground admission did not preempt the hung compactor")
       }),
     ])
-    expect(compacted).toBe(true)
+    expect(compacted).toBe(false)
+    expect(failures).toEqual(["slice-ended"])
     expect(Date.now() - admittedAt).toBeLessThan(1_000)
     expect(declines).toEqual([])
     expect((await Effect.runPromise(scheduler.snapshot()))[0]).toMatchObject({
       inFlightInteractive: ["daedalus"],
       inFlightBatch: [],
     })
-
-    const retryAt = CompactionBackoff.afterAttempt({
-      now: 10_000,
-      compacted,
-      decline: declines[0],
-    })
-    expect(retryAt).toBeUndefined()
-    expect(CompactionBackoff.due(retryAt, 10_001)).toBe(true)
     expect(summaryCalls).toBe(1)
 
     const packed = packRequest({
@@ -514,8 +513,8 @@ describe("the Geryon sleep-recovery regression", () => {
       }),
       contextSize: 12_000,
     })
-    expect(packed.dropped).toBeGreaterThan(0)
-    expect(packed.messages.at(-1)).toEqual(Message.user("continue safely"))
+    expect(packed.fits).toBe(false)
+    expect(packed.messages).toHaveLength(3)
 
     await Effect.runPromise(scheduler.release({ sessionID: "daedalus", deviceKey: "spark" }))
   }, 3_000)
@@ -549,32 +548,29 @@ describe("the 4K..1M window table", () => {
         model: routed({ context: window, output: 4_096 }),
         entries: conversation(),
         through: "ifNeeded",
-        summaryAllowed: true,
         answers: [{ text: "## Goal\n- keep going", reason: "stop" }],
         promptEstimate: overThreshold(window),
       })
       expect(run.compacted).toBe(true)
       expect(run.declines).toEqual([])
-      expect(run.ended.at(-1)?.metadata).toMatchObject({
-        "compaction.mode": expect.stringMatching(/^(semantic|deterministic)$/),
-      })
+      expect(run.ended.at(-1)?.data).toMatchObject({ text: "## Goal\n- keep going" })
       expect(
         (run.ended.at(-1)?.metadata as { readonly "compaction.max.response"?: number })["compaction.max.response"],
       ).toBeGreaterThan(0)
     })
 
-    test(`a ${window}-token window still folds when no model can answer`, async () => {
+    test(`a ${window}-token window folds nothing when no model can answer`, async () => {
       const run = await drive({
         model: routed({ context: window, output: 4_096 }),
         entries: conversation(),
         through: "ifNeeded",
-        summaryAllowed: false,
+        answers: [{ text: "", reason: "error", fail: true }],
         promptEstimate: overThreshold(window),
       })
-      expect(run.compacted).toBe(true)
+      expect(run.compacted).toBe(false)
       expect(run.declines).toEqual([])
-      expect(run.requests).toHaveLength(0)
-      expect(run.ended.at(-1)?.metadata).toMatchObject({ "compaction.mode": "deterministic" })
+      expect(run.retries.map((retry) => retry.failure)).toEqual(["provider-error"])
+      expect(run.ended.at(-1)?.data).toMatchObject({ text: "", failure: "provider-error" })
     })
   }
 })

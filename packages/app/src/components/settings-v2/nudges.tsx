@@ -134,6 +134,8 @@ const HOOK_KEY: Record<HookType, TranslationKey> = {
   "repeated-tool": "settings.nudges.hook.repeated-tool",
   stuck: "settings.nudges.hook.stuck",
   "session-restarted": "settings.nudges.hook.session-restarted",
+  "scratch-cleanup": "settings.nudges.hook.scratch-cleanup",
+  "working-folder": "settings.nudges.hook.working-folder",
   "empty-turn": "settings.nudges.hook.empty-turn",
   "announced-tool": "settings.nudges.hook.announced-tool",
   "finish-audit": "settings.nudges.hook.finish-audit",
@@ -187,6 +189,10 @@ const hookFor = (type: CreatableHook): ConfigNudge.Hook => {
     case "stuck":
       return { type }
     case "session-restarted":
+      return { type }
+    case "scratch-cleanup":
+      return { type }
+    case "working-folder":
       return { type }
     case "empty-turn":
       return { type, count: 1 }
@@ -262,6 +268,8 @@ export const SettingsNudgesV2: Component<{ fixedAgentID: string }> = (props) => 
         "script",
         "repeated-tool",
         "session-restarted",
+        "scratch-cleanup",
+        "working-folder",
         "empty-turn",
         "announced-tool",
         "step-tokens",

@@ -157,8 +157,6 @@ export const dict = {
   "dialog.server.add.password": "密码（可选）",
   "dialog.server.edit.title": "编辑服务器",
   "dialog.server.menu.edit": "编辑",
-  "dialog.server.menu.default": "设为默认",
-  "dialog.server.menu.defaultRemove": "取消默认",
   "dialog.server.menu.delete": "删除",
   "dialog.server.status.default": "默认",
 
@@ -183,7 +181,8 @@ export const dict = {
   "context.breakdown.other": "其他",
   "context.systemPrompt.title": "系统提示词",
   "context.stats.messages": "消息数",
-  "context.officerStats.title": "长官统计",
+  "context.officerStats.noChat": "尚无对话——该长官开始对话后将显示统计。",
+  "context.files.title": "更改与文件",
   "context.usage.tokens": "Token",
   "context.usage.usage": "使用率",
   "context.usage.cost": "成本",
@@ -355,8 +354,6 @@ export const dict = {
 
   "settings.general.sounds.agent.title": "智能体",
   "settings.general.sounds.agent.description": "当智能体完成或需要注意时播放声音",
-  "settings.general.sounds.permissions.title": "权限",
-  "settings.general.sounds.permissions.description": "当需要权限时播放声音",
   "settings.general.sounds.errors.title": "错误",
   "settings.general.sounds.errors.description": "发生错误时播放声音",
 
@@ -379,18 +376,6 @@ export const dict = {
 
   "settings.models.title": "模型",
 
-  "settings.permissions.tool.read.title": "读取",
-  "settings.permissions.tool.read.description": "读取文件（匹配文件路径）",
-  "settings.permissions.tool.edit.title": "编辑",
-  "settings.permissions.tool.edit.description": "修改文件，包括编辑、写入、补丁和多重编辑",
-  "settings.permissions.tool.bash.title": "Bash",
-  "settings.permissions.tool.bash.description": "运行 shell 命令",
-  "settings.permissions.tool.todowrite.title": "更新待办",
-  "settings.permissions.tool.todowrite.description": "更新待办列表",
-  "settings.permissions.tool.webfetch.title": "网页获取",
-  "settings.permissions.tool.webfetch.description": "从 URL 获取内容",
-  "settings.permissions.tool.websearch.title": "网页搜索",
-  "settings.permissions.tool.websearch.description": "搜索网页",
 
   "workspace.new": "新建工作区",
   "workspace.type.local": "本地",

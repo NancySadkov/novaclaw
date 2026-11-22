@@ -13,6 +13,7 @@ const ICONS: Readonly<Record<string, IconName>> = {
   docs: "open-file",
   edit: "edit",
   exit: "circle-check",
+  feel: "hand",
   glob: "magnifying-glass",
   grep: "magnifying-glass",
   hex: "code-lines",

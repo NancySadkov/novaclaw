@@ -122,8 +122,10 @@ export const node = makeGlobalNode({
       )
       yield* AgentRetire.registerCleaner("workspace", (agentID) =>
         Effect.gen(function* () {
-          const own = Scratch.forAgent(agentID)
-          if (yield* fs.exists(own)) yield* fs.remove(own, { recursive: true })
+          const [own, ...aliases] = Scratch.pathsFor(agentID)
+          for (const alias of aliases) if (yield* fs.exists(alias)) yield* fs.remove(alias)
+          if (own !== undefined && (yield* fs.exists(own))) yield* fs.remove(own, { recursive: true })
+          Scratch.forget(agentID)
         }).pipe(Effect.orDie),
       )
       yield* AgentRetire.registerCleaner("avatar", (agentID) =>

@@ -19,7 +19,7 @@ describe("Agent.fromV2", () => {
         providerID: ProviderV2.ID.make("dgx-spark"),
         variant: ModelV2.VariantID.make("high"),
       },
-      permissions: [{ action: "bash", resource: "*", effect: "ask" }],
+      fullAccess: true,
     }
 
     const v1 = Agent.fromV2(v2)
@@ -36,7 +36,7 @@ describe("Agent.fromV2", () => {
     expect(`${v1.model?.modelID}`).toBe("qwen3.6-35b")
     expect(`${v1.model?.providerID}`).toBe("dgx-spark")
     expect(v1.variant).toBe("high")
-    expect(v1.permission).toEqual([{ permission: "bash", pattern: "*", action: "ask" }])
+    expect(v1.fullAccess).toBe(true)
   })
 
   test("marks built-in ids native and tolerates a minimal agent", () => {
@@ -44,7 +44,7 @@ describe("Agent.fromV2", () => {
     expect(build.name).toBe("build")
     expect(build.native).toBeUndefined()
     expect(build.mode).toBe("all")
-    expect(build.permission).toEqual([])
+    expect(build.fullAccess).toBeUndefined()
     expect(build.model).toBeUndefined()
     expect(build.prompt).toBeUndefined()
     expect(build.options).toEqual({})

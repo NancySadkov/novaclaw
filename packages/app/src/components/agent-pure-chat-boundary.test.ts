@@ -21,7 +21,10 @@ describe("pure Chat officers have no project surface", () => {
     const controller = source("../pages/session/composer/session-composer-controls.ts")
     const controls = source("composer/controls-row.tsx")
 
-    expect(controller).toContain('const shortChat = row?.config?.["shortChat"] === true')
+    expect(controller).toContain('const shortChat = AgentV2.kindOf(row?.config) !== "agent"')
+    expect(controller, "the composer reads the retired chat flag instead of the officer's kind").not.toContain(
+      'config?.["shortChat"]',
+    )
     expect(controller).toContain("const configured = shortChat ? undefined")
     expect(controls).toContain("!canPickProject(props.state.agent)")
   })

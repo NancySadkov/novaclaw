@@ -1,7 +1,6 @@
 export * as ConfigAgent from "./agent"
 
 import { Schema } from "effect"
-import { Permission } from "@novaclaw/schema/permission"
 import { HorizonDays } from "@novaclaw/schema/scratch-horizon"
 
 import { NonNegativeInt, PositiveInt } from "../schema"
@@ -38,20 +37,35 @@ export const Color = Schema.Union([
 export class Info extends Schema.Class<Info>("ConfigV2.Agent")({
   model: Schema.String.pipe(Schema.optional),
   variant: Schema.String.pipe(Schema.optional),
+  personality: Schema.String.pipe(Schema.optional),
   system: Schema.String.pipe(Schema.optional),
   name: Schema.String.pipe(Schema.optional),
   title: Schema.String.pipe(Schema.optional),
   superior: Schema.String.pipe(Schema.optional),
   avatar: Schema.String.pipe(Schema.optional),
+  voice: Schema.Boolean.pipe(Schema.optional),
+  voiceName: Schema.String.pipe(Schema.optional),
+  voiceStyle: Schema.String.pipe(Schema.optional),
+  voiceEmotional: Schema.Boolean.pipe(Schema.optional),
+  voiceAlways: Schema.Boolean.pipe(Schema.optional),
+  visualDelivery: Schema.Boolean.pipe(Schema.optional),
+  emojiReactions: Schema.Boolean.pipe(Schema.optional),
+  touchDelivery: Schema.Boolean.pipe(Schema.optional),
+  touchArrival: Schema.Literals(["thought", "tool"]).pipe(Schema.optional),
+  visceralMode: Schema.Boolean.pipe(Schema.optional),
+  visceralSyntax: Schema.Literals(["acting", "bracket", "tilde"]).pipe(Schema.optional),
+  visceralMark: Schema.String.pipe(Schema.optional),
+  worldActions: Schema.Array(Schema.String).pipe(Schema.optional),
   horizonDays: HorizonDays.pipe(Schema.optional),
+  scratchCleanup: Schema.Boolean.pipe(Schema.optional),
   toolLabels: Schema.Boolean.pipe(Schema.optional),
   needsTaxonomy: ModelV2.Requirement.pipe(Schema.optional),
   directory: Schema.String.pipe(Schema.optional),
-  permissionMode: Schema.Literals(["plan", "ask", "bypass", "yolo"]).pipe(Schema.optional),
+  fullAccess: Schema.Boolean.pipe(Schema.optional),
   strict: StrictDetail.pipe(Schema.optional),
-  shortChat: Schema.Boolean.pipe(Schema.optional),
   kind: Schema.Literals(["agent", "chat", "human"]).pipe(Schema.optional),
   operationMode: Schema.Literals(["interactive", "unattended"]).pipe(Schema.optional),
+  exitReminders: Schema.Boolean.pipe(Schema.optional),
   goal: Schema.String.pipe(Schema.optional),
   teamCoordination: Schema.Boolean.pipe(Schema.optional),
   contextBudget: Schema.Boolean.pipe(Schema.optional),
@@ -64,7 +78,7 @@ export class Info extends Schema.Class<Info>("ConfigV2.Agent")({
   nudges: ConfigNudge.List.pipe(Schema.optional),
   tools: Schema.Record(Schema.String, Schema.Boolean).pipe(Schema.optional),
   adhocTools: ConfigAdhocTools.Info.pipe(Schema.optional),
-  reasoningBudget: NonNegativeInt.pipe(Schema.optional),
+  reasoningBudget: Schema.Union([NonNegativeInt, Schema.Literal("unlimited")]).pipe(Schema.optional),
   maxToolTimeoutMs: PositiveInt.pipe(Schema.optional),
   schedulerSliceMinutes: PositiveInt.pipe(Schema.optional),
   noSubstitute: Schema.Boolean.pipe(Schema.optional),
@@ -78,5 +92,4 @@ export class Info extends Schema.Class<Info>("ConfigV2.Agent")({
   color: Color.pipe(Schema.optional),
   steps: PositiveInt.pipe(Schema.optional),
   disabled: Schema.Boolean.pipe(Schema.optional),
-  permissions: Permission.Ruleset.pipe(Schema.optional),
 }) {}

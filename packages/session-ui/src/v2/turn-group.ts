@@ -54,6 +54,7 @@ export function nestToolWork<T extends ToolWorkPart>(parts: readonly T[]): Neste
   const reasoningByTool = new Map<string, readonly Reasoning[]>()
   const nestedReasoningIDs = new Set<string>()
   let pending: Reasoning[] = []
+  let lastTool: T | undefined
   let profilingToolID: string | undefined
 
   for (const part of parts) {
@@ -63,11 +64,18 @@ export function nestToolWork<T extends ToolWorkPart>(parts: readonly T[]): Neste
     }
     if (part.type !== "tool") continue
 
+    lastTool = part
     profilingToolID ??= part.id
     if (pending.length === 0) continue
     reasoningByTool.set(part.id, pending)
     for (const reasoning of pending) nestedReasoningIDs.add(reasoning.id)
     pending = []
+  }
+
+  if (lastTool !== undefined && pending.length > 0) {
+    const existing = reasoningByTool.get(lastTool.id) ?? []
+    reasoningByTool.set(lastTool.id, [...existing, ...pending])
+    for (const reasoning of pending) nestedReasoningIDs.add(reasoning.id)
   }
 
   return { reasoningByTool, nestedReasoningIDs, profilingToolID }

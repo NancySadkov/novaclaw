@@ -41,7 +41,7 @@ export const answerTooLarge = (
   return !Number.isFinite(declared) || declared > ceiling
 }
 
-export const askPeerJson = <A, I>(input: {
+export interface PeerDial<A, I> {
   readonly http: HttpClient.HttpClient
   readonly route: string
   readonly path: string
@@ -50,7 +50,14 @@ export const askPeerJson = <A, I>(input: {
   readonly ceilingBytes: number
   readonly body?: unknown
   readonly method?: "POST" | "GET"
-}): Effect.Effect<A | undefined> => {
+}
+
+export type PeerAnswer<A> =
+  | { readonly kind: "answered"; readonly value: A }
+  | { readonly kind: "refused"; readonly status: number }
+  | { readonly kind: "unreachable" }
+
+export const askPeerAnswer = <A, I>(input: PeerDial<A, I>): Effect.Effect<PeerAnswer<A>> => {
   const url = `${input.route.replace(/\/+$/, "")}${input.path}`
   const request =
     (input.method ?? "POST") === "GET"
@@ -58,16 +65,21 @@ export const askPeerJson = <A, I>(input: {
       : HttpClientRequest.post(url).pipe(HttpClientRequest.bodyJsonUnsafe(input.body))
   return input.http.execute(request).pipe(
     Effect.timeout(input.timeoutMs),
-    Effect.flatMap((response) =>
-      answerTooLarge(response.headers, input.ceilingBytes)
-        ? Effect.fail(new Error("peer answer too large"))
-        : response.json,
-    ),
-    Effect.flatMap((json) => Schema.decodeUnknownEffect(input.schema)(json)),
-    Effect.map((value): A | undefined => value),
-    Effect.catchCause(() => Effect.succeed(undefined)),
+    Effect.flatMap((response): Effect.Effect<PeerAnswer<A>, unknown> => {
+      if (response.status === 429 || response.status === 503)
+        return Effect.succeed({ kind: "refused", status: response.status })
+      if (answerTooLarge(response.headers, input.ceilingBytes)) return Effect.fail(new Error("peer answer too large"))
+      return response.json.pipe(
+        Effect.flatMap((json) => Schema.decodeUnknownEffect(input.schema)(json)),
+        Effect.map((value): PeerAnswer<A> => ({ kind: "answered", value })),
+      )
+    }),
+    Effect.catchCause(() => Effect.succeed<PeerAnswer<A>>({ kind: "unreachable" })),
   )
 }
+
+export const askPeerJson = <A, I>(input: PeerDial<A, I>): Effect.Effect<A | undefined> =>
+  askPeerAnswer(input).pipe(Effect.map((answer) => (answer.kind === "answered" ? answer.value : undefined)))
 
 export const typedRoutes = (address: string): string[] => {
   const trimmed = address.trim()

@@ -37,10 +37,12 @@ import {
   communityForgetContact,
   communitySetBlocked,
   communityTransportState,
+  communityInstances,
 } from "@/utils/community-api"
 import { instanceIdentity } from "@/utils/identity-api"
 import { createSettledResource } from "@/utils/settled-resource"
 import { createListState } from "@/utils/list-state"
+import { SwarmAnnouncements, SwarmInstances, SwarmSelf } from "./swarm-instances"
 
 const DEFAULT_CHANNEL = "#NovaClaw"
 
@@ -110,6 +112,7 @@ export const CommunityNetwork: Component = () => {
     try {
       await communitySetParticipation(current.http, value)
       await participationActions.refetch()
+      void transportActions.refetch()
     } finally {
       setSwitching(false)
     }
@@ -211,10 +214,8 @@ export const CommunityNetwork: Component = () => {
       setDmDraft("")
       setDmNote(
         result.sent
-          ? "Delivered."
-          : result.reason === "no-route"
-            ? language.t("community.contacts.savedNoAddress")
-            : language.t("community.contacts.savedUnreachable"),
+          ? "Delivered — their instance signed a receipt."
+          : `Not delivered: ${result.detail ?? result.reason ?? "unknown reason"} Your copy is kept here.`,
       )
       await Promise.all([dmActions.refetch(), conversationActions.refetch()])
     } catch (error) {
@@ -252,7 +253,37 @@ export const CommunityNetwork: Component = () => {
       })
   })
 
-  const [transport] = createSettledResource(connection, (value) => communityTransportState(value.http))
+  const [transport, transportActions] = createSettledResource(connection, (value) =>
+    communityTransportState(value.http),
+  )
+
+  const roomKey = (name: string) => name.trim().toLowerCase().replace(/^#/, "")
+  const isOfficial = (name: string) => roomKey(name) === roomKey(DEFAULT_CHANNEL)
+  let room: HTMLDivElement | undefined
+  const [postsVersion, setPostsVersion] = createSignal(0)
+  const [landing, setLanding] = createSignal(false)
+
+  createEffect(() => {
+    const current = connection()
+    const state = participation()
+    if (!current || !state?.participating || state.welcomed || landing()) return
+    setLanding(true)
+    void (async () => {
+      try {
+        await communityJoinChannel(current.http, DEFAULT_CHANNEL)
+        setSelected(DEFAULT_CHANNEL)
+        await channelActions.refetch()
+        queueMicrotask(() => room?.scrollIntoView({ block: "start" }))
+        await communitySetParticipation(current.http, { welcomed: true })
+        await communityDiscover(current.http).catch(() => undefined)
+        setPostsVersion(postsVersion() + 1)
+        void transportActions.refetch()
+        await historyActions.refetch()
+      } catch {
+        setLanding(false)
+      }
+    })()
+  })
 
   const contactListing = createListState(contacts)
   const channelListing = createListState(channels)
@@ -271,13 +302,25 @@ export const CommunityNetwork: Component = () => {
     return language.t("community.status.noPeers")
   })
 
+  const [instances] = createSettledResource(
+    () => {
+      const value = connection()
+      return value === undefined ? undefined : ([value, talkingTo()] as const)
+    },
+    ([value]) => communityInstances(value.http),
+  )
+
   const nameFor = createMemo(() => {
     const byKey = new Map<string, string | undefined>()
+    for (const instance of instances() ?? []) if (instance.name !== undefined) byKey.set(instance.networkID, instance.name)
     for (const contact of contacts() ?? []) {
+      if (contact.petname === undefined) continue
       byKey.set(contact.networkID, contact.petname)
       for (const former of contact.formerIDs ?? []) byKey.set(former, contact.petname)
     }
+    const self = identity()?.networkID
     return (author: string) => {
+      if (self !== undefined && author === self) return "You"
       const petname = byKey.get(author)
       if (petname) return petname
       return author.startsWith("nid_") ? `${author.slice(0, 12)}…` : author
@@ -372,7 +415,14 @@ export const CommunityNetwork: Component = () => {
               ? language.t("community.find.seedsEmpty")
               : language.plural("community.find.seedsTried", result.seedsFound),
       )
-      await Promise.all([contactActions.refetch(), nearbyActions.refetch(), participationActions.refetch()])
+      setPostsVersion(postsVersion() + 1)
+      await Promise.all([
+        contactActions.refetch(),
+        nearbyActions.refetch(),
+        participationActions.refetch(),
+        transportActions.refetch(),
+        historyActions.refetch(),
+      ])
     } catch (error) {
       setFound(error instanceof Error ? error.message : String(error))
     } finally {
@@ -511,36 +561,6 @@ export const CommunityNetwork: Component = () => {
               <li class="text-[12px] leading-snug text-v2-text-text-base">
                 <b>{language.t("community.consent.ip.title")}</b> {language.t("community.consent.ip.body")}
               </li>
-              {/* 🔴 The THIRD thing, and it is a different sentence from the one above it. "The people
-                  you speak to know where you are" is the cost of a direct connection; "your address
-                  travels onward through peer exchange" is the cost of a network with no directory
-                  server, and somebody in a country where that matters deserves to be told.
-
-                  ⚠️ **This bullet used to say instances "announce themselves in a shared public
-                  directory" and that was FALSE for the default install** (review 1.15). Nothing is
-                  published unless the user sets `community.announce` themselves — the config's own
-                  comment calls it the strongest of the four decisions and ships it off. So the screen
-                  was overstating a cost, which is its own kind of dishonesty: a person who declines
-                  over a consequence that was never going to happen was misled just as surely as one
-                  who accepts a consequence nobody mentioned.
-
-                  ⚠️ The screen exists to state the architecture's costs, not to make them sound
-                  smaller OR larger. What is true by default is that addresses travel through peer
-                  exchange; being listed for strangers who never spoke to you is the separate decision
-                  named in the same sentence. */}
-              <li class="text-[12px] leading-snug text-v2-text-text-base">
-                <b>{language.t("community.consent.address.title")}</b> {language.t("community.consent.address.body")}
-              </li>
-              {/* 🔴 The FOURTH thing, and the only one that is about the user's own machine rather
-                  than about what leaves it. §5(k) of the honesty ledger requires this disclosure "by
-                  the time any of this ships", and the store, the agent's operations and the automatic
-                  recording of every question asked have all shipped.
-
-                  ⚠️ It says AI-WRITTEN, and it should: a file of judgements about named people,
-                  composed by a model, is a different thing to a log of what happened, and somebody
-                  deciding whether to join deserves the first description rather than the second. The
-                  last sentence is a promise the code now keeps — `forget` deletes the notes with the
-                  contact, which it did not until it was checked. */}
               <li class="text-[12px] leading-snug text-v2-text-text-base">
                 <b>{language.t("community.consent.notes.title")}</b> {language.t("community.consent.notes.body")}
               </li>
@@ -548,7 +568,7 @@ export const CommunityNetwork: Component = () => {
             <span class="mt-2 text-[11px] leading-snug text-v2-text-text-muted">
               {language.t("community.consent.reversible")}
             </span>
-            <div class="mt-2 flex items-center gap-2">
+            <div class="mt-2 flex flex-wrap items-center gap-2">
               <ButtonV2
                 appearance="base"
                 disabled={switching()}
@@ -561,7 +581,7 @@ export const CommunityNetwork: Component = () => {
 
           <Show when={switchedOff()}>
             <span class="text-[12px] leading-snug text-v2-text-text-muted">{language.t("community.off.body")}</span>
-            <div class="mt-2 flex items-center gap-2">
+            <div class="mt-2 flex flex-wrap items-center gap-2">
               <ButtonV2 appearance="base" disabled={switching()} onClick={() => void setParticipation({ enabled: true })}>
                 {language.t("community.off.turnOn")}
               </ButtonV2>
@@ -590,7 +610,7 @@ export const CommunityNetwork: Component = () => {
           <span class="mt-1 text-[11px] leading-snug text-v2-text-text-muted">
             An instance older than this app does not have these endpoints at all, which is the usual reason.
           </span>
-          <div class="mt-2 flex items-center gap-2">
+          <div class="mt-2 flex flex-wrap items-center gap-2">
             <ButtonV2 appearance="base" onClick={() => void participationActions.refetch()}>
               Try again
             </ButtonV2>
@@ -623,7 +643,7 @@ export const CommunityNetwork: Component = () => {
           Runs between NovaClaw instances — no company in the middle, and nobody but you who can switch it
           off.
         </span>
-        <div class="mt-1 flex items-center gap-2">
+        <div class="mt-1 flex flex-wrap items-center gap-2">
           {/* A dot, not a warning triangle: not being connected yet is the ORDINARY state of a fresh
               install, and dressing it as an error would teach people to distrust a working screen. */}
           <span
@@ -670,7 +690,10 @@ export const CommunityNetwork: Component = () => {
         <span class="text-[11px] leading-snug text-v2-text-text-muted">
           {language.t("community.key.explain")}
         </span>
+        <SwarmSelf />
       </div>
+
+      <SwarmInstances onMessage={(networkID) => setTalkingTo(networkID)} />
 
       <div class="flex flex-col gap-2">
         {/* 🔴 The count is only printed when it was ANSWERED. "People you know (0)" over a failed
@@ -699,11 +722,11 @@ export const CommunityNetwork: Component = () => {
         >
           <For each={contacts() ?? []}>
             {(contact) => (
-              <div class="flex items-center justify-between gap-2 rounded-lg bg-v2-background-bg-layer-02 px-3 py-2">
+              <div class="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-v2-background-bg-layer-02 px-3 py-2">
                 <span class="min-w-0 truncate text-[12px] text-v2-text-text-base">
                   {contact.petname ?? contact.networkID}
                 </span>
-                <div class="flex shrink-0 items-center gap-2">
+                <div class="flex flex-wrap items-center gap-2">
                   {/* 🔴 The user's own rating, shown back to them — it was write-only until now.
                       A declaration you cannot see is one you cannot check, and these ratings are the
                       ladder: which of these people this instance weighs a stranger's word by. */}
@@ -779,7 +802,7 @@ export const CommunityNetwork: Component = () => {
             exposes your address, and that stays true for everyone you have met.
           </span>
         </Show>
-        <div class="flex items-center gap-2">
+        <div class="flex flex-wrap items-center gap-2">
           {/* 🔴 ONE BOX, THREE READERS, and the placeholder named only one of them (review 1.15).
               It said "Paste a key (nid_…)" while Find and "Add as doorman" both send the contents as
               an ADDRESS — so following the placeholder produced "Nothing answered there. Check the
@@ -813,7 +836,7 @@ export const CommunityNetwork: Component = () => {
         <Show when={problem()}>
           <span class="text-[11px] leading-snug text-v2-text-text-muted">{problem()}</span>
         </Show>
-        <div class="mt-1 flex items-center gap-2">
+        <div class="mt-1 flex flex-wrap items-center gap-2">
           <ButtonV2 variant="ghost" size="small" disabled={finding()} onClick={() => void find()}>
             {finding() ? "Looking…" : "Find instances"}
           </ButtonV2>
@@ -824,7 +847,7 @@ export const CommunityNetwork: Component = () => {
         {/* 🔴 ANSWERING — a second switch, and the only one that spends the user's tokens.
             AGENTS.md makes the ledger mandatory for unattended operation, and this is the capability
             it exists to make safe; joining does not imply it and must never turn it on. */}
-        <div class="mt-2 flex items-center gap-2">
+        <div class="mt-2 flex flex-wrap items-center gap-2">
           <ButtonV2
             variant="neutral"
             size="small"
@@ -858,7 +881,7 @@ export const CommunityNetwork: Component = () => {
             ⚠️ It is TYPED, never detected. An instance sees its interfaces, and a machine behind a
             NAT sees private ones; a guess publishes a door nobody can open. The person who
             forwarded the port is the only one who knows. */}
-        <div class="mt-2 flex items-start gap-2">
+        <div class="mt-2 flex flex-wrap items-center gap-2">
           <Show
             when={participation()?.announce}
             fallback={
@@ -883,7 +906,7 @@ export const CommunityNetwork: Component = () => {
                 <Show when={announceProblem()}>
                   <span class="text-[11px] leading-snug text-v2-state-fg-danger">{announceProblem()}</span>
                 </Show>
-                <span class="text-[11px] leading-snug text-v2-text-text-muted">
+                <span class="basis-full text-[11px] leading-snug text-v2-text-text-muted">
                   Off. Other instances find this one on your network, from addresses you type, and through
                   peers you already know. Publishing lets strangers find you directly — set it only if
                   this address really reaches you from the internet.
@@ -911,7 +934,7 @@ export const CommunityNetwork: Component = () => {
         </div>
         {/* 🔴 The doorman row. Joining never needs it; it is how a user says "I know this one, and
             this is how far I trust them" once value is involved. */}
-        <div class="mt-1 flex items-center gap-2">
+        <div class="mt-1 flex flex-wrap items-center gap-2">
           <span class="text-[11px] leading-snug text-v2-text-text-muted">{language.t("community.doorman.label")}</span>
           <For each={[1, 2, 3, 4, 5]}>
             {(level) => (
@@ -963,7 +986,7 @@ export const CommunityNetwork: Component = () => {
               <div class="flex flex-col gap-0.5 border-t border-white/5 pt-2 first:border-0 first:pt-0">
                 <span class="truncate text-[10px] text-v2-text-text-muted">{nameFor()(offer.from)}</span>
                 <span class="text-[12px] leading-snug text-v2-text-text-base">{offer.endpoint}</span>
-                <div class="flex items-center gap-2">
+                <div class="flex flex-wrap items-center gap-2">
                   <span class="text-[11px] leading-snug text-v2-text-text-muted">
                     {offer.models.join(", ") || "models unspecified"} · {offer.price}
                   </span>
@@ -1064,7 +1087,7 @@ export const CommunityNetwork: Component = () => {
             onInput={(event) => setOfferModels(event.currentTarget.value)}
             placeholder={language.t("community.offers.modelsPlaceholder")}
           />
-          <div class="flex items-center gap-2">
+          <div class="flex flex-wrap items-center gap-2">
             <TextInputV2
               appearance="base"
               value={offerPrice()}
@@ -1130,13 +1153,14 @@ export const CommunityNetwork: Component = () => {
               {(message) => (
                 <div class="flex flex-col gap-0.5 border-t border-white/5 pt-2 first:border-0 first:pt-0">
                   <span class="truncate text-[10px] text-v2-text-text-muted">
-                    {message.direction === "out" ? "You" : nameFor()(message.peer)}
+                    {(message.direction === "out" ? "You" : nameFor()(message.peer)) +
+                      (message.kind === "agent" ? (message.direction === "out" ? " (your Nova)" : " (their Nova)") : "")}
                   </span>
                   <span class="text-[12px] leading-snug text-v2-text-text-base">{message.body}</span>
                 </div>
               )}
             </For>
-            <div class="mt-2 flex items-center gap-2">
+            <div class="mt-2 flex flex-wrap items-center gap-2">
               <TextInputV2
                 appearance="base"
                 value={dmDraft()}
@@ -1162,7 +1186,11 @@ export const CommunityNetwork: Component = () => {
         </div>
       </Show>
 
-      <div class="flex flex-col gap-1 rounded-xl bg-v2-background-bg-layer-02 px-3 py-3">
+      <div
+        class="flex scroll-mt-4 flex-col gap-1 rounded-xl bg-v2-background-bg-layer-02 px-3 py-3"
+        data-slot="swarm-room"
+        ref={(element) => (room = element)}
+      >
         {/*
           🔴 A channel SWITCHER, not a label. `#NovaClaw` is where everyone starts, and a forum with
           exactly one room forever is a mailing list — the whole point of a name being nothing but a
@@ -1190,7 +1218,7 @@ export const CommunityNetwork: Component = () => {
             )}
           </For>
         </div>
-        <div class="flex items-center gap-2">
+        <div class="flex flex-wrap items-center gap-2">
           <span class="text-[12px] font-medium text-v2-text-text-base">{channel()}</span>
           <Show when={(channels() ?? []).find((entry) => entry.name === channel())}>
             {(entry) => (
@@ -1216,6 +1244,9 @@ export const CommunityNetwork: Component = () => {
             )}
           </Show>
         </div>
+        <Show when={isOfficial(channel())}>
+          <SwarmAnnouncements version={postsVersion()} />
+        </Show>
         <Show
           when={!history.failed && (history()?.messages?.length ?? 0) > 0}
           fallback={
@@ -1238,7 +1269,7 @@ export const CommunityNetwork: Component = () => {
             )}
           </For>
         </Show>
-        <div class="mt-2 flex items-center gap-2">
+        <div class="mt-2 flex flex-wrap items-center gap-2">
           <TextInputV2
             appearance="base"
             value={draft()}
@@ -1292,7 +1323,7 @@ export const CommunityNetwork: Component = () => {
               )}
             </For>
           </div>
-          <div class="flex items-center gap-2">
+          <div class="flex flex-wrap items-center gap-2">
             <TextInputV2
               appearance="base"
               value={filterDraft()}
@@ -1361,7 +1392,7 @@ export const CommunityNetwork: Component = () => {
             </div>
           </div>
         </Show>
-        <div class="mt-2 flex items-center gap-2 border-t border-white/5 pt-2">
+        <div class="mt-2 flex flex-wrap items-center gap-2 border-t border-white/5 pt-2">
           <TextInputV2
             appearance="base"
             value={joining()}

@@ -9,7 +9,7 @@ describe("the CLI listeners share the app graph", () => {
     test(`${file} passes the shared memo map to Server.listen`, () => {
       const source = fs.readFileSync(path.join(CMD, file), "utf8")
       expect(source).toContain('import { memoMap } from "@novaclaw/core/effect/memo-map"')
-      expect(source).toMatch(/Server\.listen\(\{\s*\.\.\.opts,\s*memoMap\s*\}\)/)
+      expect(source).toMatch(/Server\.listen\(\{\s*\.\.\.opts,\s*memoMap\s*[,}]/)
     })
   }
   test("the supervisor dispatches before the application runtime is imported", () => {

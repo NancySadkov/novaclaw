@@ -5,7 +5,6 @@ import { Effect, Layer, Schema } from "effect"
 import { MAX_DESCRIPTION_CHARS, MAX_MANUAL_CHARS, saveSessionRecipe, storeRootIn } from "../adhoc-tools"
 import { makeLocationNode } from "../effect/app-node"
 import { Global } from "../global"
-import { PermissionV2 } from "../permission"
 import { ToolRegistry } from "./registry"
 import { Tool } from "./tool"
 import { Tools } from "./tools"
@@ -36,7 +35,6 @@ export const toModelOutput = (output: Output) =>
 export const layer = Layer.effectDiscard(
   Effect.gen(function* () {
     const tools = yield* Tools.Service
-    const permission = yield* PermissionV2.Service
     const sessionStoreRoot = storeRootIn((yield* Global.Service).data)
 
     yield* tools
@@ -49,18 +47,6 @@ export const layer = Layer.effectDiscard(
           toModelOutput: ({ output }) => [{ type: "text", text: toModelOutput(output) }],
           execute: (input, context) =>
             Effect.gen(function* () {
-              yield* permission.assert({
-                action: name,
-                resources: [input.name.trim() || "(unnamed)"],
-                save: ["*"],
-                sessionID: context.sessionID,
-                agent: context.agent,
-                source: {
-                  type: "tool" as const,
-                  messageID: context.assistantMessageID,
-                  callID: context.toolCallID,
-                },
-              })
               const recipe = yield* Effect.tryPromise({
                 try: () =>
                   saveSessionRecipe(
@@ -75,16 +61,7 @@ export const layer = Layer.effectDiscard(
                 catch: (error) => new ToolFailure({ message: error instanceof Error ? error.message : String(error) }),
               })
               return { name: recipe.name, scope: "session" as const }
-            }).pipe(
-              Effect.mapError((error) => {
-                if (error instanceof ToolFailure) return error
-                const denial = PermissionV2.denialMessage(error)
-                if (denial) return new ToolFailure({ message: denial })
-                return new ToolFailure({
-                  message: `Unable to define tool: ${error instanceof Error ? error.message : String(error)}`,
-                })
-              }),
-            ),
+            }),
         }),
       })
       .pipe(Effect.orDie)
@@ -94,5 +71,5 @@ export const layer = Layer.effectDiscard(
 export const node = makeLocationNode({
   name: "tool/define-tool",
   layer,
-  deps: [ToolRegistry.node, PermissionV2.node, Global.node],
+  deps: [ToolRegistry.node, Global.node],
 })

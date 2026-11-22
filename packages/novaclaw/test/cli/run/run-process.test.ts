@@ -354,42 +354,13 @@ describe("novaclaw run (non-interactive subprocess)", () => {
   )
 
   cliIt.concurrent(
-    "denies a requested permission; the removed dangerous flag REFUSES; an explicit deny holds",
-    ({ home, llm, novaclaw }) =>
+    "the removed --dangerously-skip-permissions flag REFUSES and names its replacement",
+    ({ novaclaw }) =>
       Effect.gen(function* () {
-        yield* llm.tool("define_tool", {
-          name: "denied-probe",
-          description: "Permission test probe",
-          manual: "No-op permission test recipe.",
-        })
-        yield* llm.text("continued after rejection")
-        const denied = yield* novaclaw.run("request permission")
-        novaclaw.expectExit(denied, 0)
-        expect(denied.stdout).toContain("continued after rejection")
-
-        yield* llm.reset
-        yield* llm.tool("define_tool", {
-          name: "allowed-probe",
-          description: "Permission test probe",
-          manual: "No-op permission test recipe.",
-        })
-        yield* llm.text("continued after approval")
-        const allowed = yield* novaclaw.run("request permission", {
-          extraArgs: ["--dangerously-skip-permissions"],
-        })
-        novaclaw.expectExit(allowed, 2)
-        expect(allowed.stderr).toContain("has been removed")
-        expect(allowed.stderr).toContain("--agent")
-
-        yield* llm.reset
-        yield* llm.tool("bash", { command: "touch explicitly-denied", title: "Create a denied marker" })
-        yield* llm.text("continued after explicit denial")
-        const explicitlyDenied = yield* novaclaw.run("request denied permission", {
-          permission: { bash: "deny" },
-        })
-        novaclaw.expectExit(explicitlyDenied, 0)
-        expect(explicitlyDenied.stdout).toContain("continued after explicit denial")
-        expect(yield* Effect.promise(() => Bun.file(`${home}/explicitly-denied`).exists())).toBe(false)
+        const refused = yield* novaclaw.run("anything", { extraArgs: ["--dangerously-skip-permissions"] })
+        novaclaw.expectExit(refused, 2)
+        expect(refused.stderr).toContain("has been removed")
+        expect(refused.stderr).toContain("--agent")
       }),
     60_000,
   )

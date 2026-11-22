@@ -25,6 +25,7 @@ import { CommunityPost } from "@novaclaw/core/community/post"
 import { CommunityPeers } from "@novaclaw/core/community/peers"
 import { CommunityDirect } from "@novaclaw/core/community/dm"
 import { CommunityAnswer } from "@novaclaw/core/community/answer"
+import { CommunityAnnouncement } from "@novaclaw/core/community/announcement"
 import { CommunityObservation } from "@novaclaw/core/community/observation"
 import { CommunityOffer } from "@novaclaw/core/community/offer"
 import { CommunitySearch } from "@novaclaw/core/community/search"
@@ -34,6 +35,7 @@ import { CommunitySync } from "@novaclaw/core/community/sync"
 import { CommunityTransport } from "@novaclaw/core/community/transport"
 import { InstanceIdentityStore } from "@novaclaw/core/instance-identity-store"
 import { SettingsConfigStore } from "@novaclaw/core/settings-config-store"
+import { NovaGarb } from "@novaclaw/core/novagarb/service"
 import { Global } from "@novaclaw/core/global"
 import * as Observability from "@novaclaw/core/observability"
 import { Agent } from "@/agent/agent"
@@ -116,7 +118,11 @@ import { adhocHandlers } from "./handlers/adhoc"
 import { capabilityHandlers } from "./handlers/capability"
 import { pluginHandlers } from "./handlers/plugin"
 import { usageHandlers } from "./handlers/usage"
-import { communityHandlers, communityPeerHandlers } from "./handlers/community"
+import { backgroundDiscovery, communityHandlers, communityPeerHandlers } from "./handlers/community"
+import { clientStateHandlers } from "./handlers/client-state"
+import { deviceLinkHandlers, deviceSocketHandlers } from "./handlers/device-link"
+import { ClientState } from "@novaclaw/core/client-state/client-state"
+import { DeviceLinkRegistry } from "@novaclaw/core/device-link/device-link-registry"
 import { experimentalHandlers } from "./handlers/experimental"
 import { fileHandlers } from "./handlers/file"
 import { globalHandlers } from "./handlers/global"
@@ -179,6 +185,9 @@ const instanceApiRoutes = HttpApiBuilder.layer(InstanceHttpApi).pipe(
     usageHandlers,
     communityHandlers,
     communityPeerHandlers,
+    clientStateHandlers,
+    deviceLinkHandlers,
+    deviceSocketHandlers,
     configHandlers,
     experimentalHandlers,
     fileHandlers,
@@ -237,6 +246,7 @@ const app = LayerNode.group([
   CatalogStore.node,
   CommandConfigStore.node,
   SettingsConfigStore.node,
+  NovaGarb.node,
   InstanceIdentityStore.node,
   SessionStore.node,
   LocationServiceMap.node,
@@ -254,6 +264,10 @@ const app = LayerNode.group([
   CommunityTransport.node,
   CommunityDht.node,
   CommunityPost.node,
+  CommunityAnnouncement.node,
+  ClientState.node,
+  DeviceLinkRegistry.node,
+  DeviceLinkRegistry.bridgeNode,
   ReferenceConfigStore.node,
   Database.node,
   Database.maintenanceNode,
@@ -370,6 +384,8 @@ const recipeSeedStartup = Layer.effectDiscard(
   ),
 )
 
+const communityDiscoveryStartup = Layer.effectDiscard(Effect.forkScoped(AfterListening.after(backgroundDiscovery)))
+
 const catalogSeedStartup = Layer.effectDiscard(
   Effect.gen(function* () {
     const global = yield* Global.Service
@@ -439,6 +455,7 @@ export function createRoutes(
     Layer.provideMerge(catalogSeedStartup),
     Layer.provideMerge(ghostSweepStartup),
     Layer.provideMerge(recipeSeedStartup),
+    Layer.provideMerge(communityDiscoveryStartup),
     Layer.provide(AppNodeBuilder.build(app, [[SessionExecution.node, SessionExecutionWorker.node]])),
   )
 }

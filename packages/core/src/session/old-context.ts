@@ -162,3 +162,6 @@ export const sizeOf = async (scratchFolder: string): Promise<number> => {
     return 0
   }
 }
+
+export const existing = async (scratchFolder: string): Promise<string | undefined> =>
+  (await sizeOf(scratchFolder)) > 0 ? file({ scratchFolder }) : undefined

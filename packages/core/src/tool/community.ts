@@ -5,13 +5,15 @@ import { Effect, Layer, Schema } from "effect"
 import { CommunityChannels } from "../community/channels"
 import { CommunityPeers } from "../community/peers"
 import { CommunityContacts } from "../community/contacts"
+import { Access } from "../access"
+import { AgentV2 } from "../agent"
+import { CommunityAnnouncement } from "../community/announcement"
 import { CommunityConsent } from "../community/consent"
 import { CommunityAnswer } from "../community/answer"
 import { CommunityObservation } from "../community/observation"
 import { CommunityPost } from "../community/post"
 import { CommunitySync } from "../community/sync"
 import { CommunityTransport } from "../community/transport"
-import { PermissionV2 } from "../permission"
 import { makeLocationNode } from "../effect/app-node"
 import { SessionOrigin } from "../session/origin"
 import { ToolRegistry } from "./registry"
@@ -35,7 +37,7 @@ export const framedAnswer = (peer: string, answer: string): string =>
 export const askFailure = (peer: string, reason: string | undefined): string => {
   switch (reason) {
     case "no-route":
-      return `No way to reach ${peer} yet — no address is known for them. Discovery or an address from their owner would fix that.`
+      return `No way to reach ${peer} yet — no address is known for them. Discovery or an address from their operator would fix that.`
     case "unreachable":
       return `No verified answer arrived from ${peer}. Its route may be down, or the question may have reached it before the reply was lost. Asking again later may work.`
     case "offline":
@@ -65,6 +67,29 @@ export const postFailure = (reason: CommunityPost.Posted["reason"]): string => {
     case "unverified": return "the message signature could not be verified"
     case "unproven": return "the message has no valid work proof"
     default: return "the local channel rejected the message for an unknown reason"
+  }
+}
+
+export const framedAnnouncements = (
+  items: readonly { readonly at: number; readonly title: string; readonly body: string }[],
+): string =>
+  SessionOrigin.externalContentFrame(
+    "official NovaClaw announcements — each verified against the NovaClaw project key shipped in this build",
+  ) + items.map((item) => `${new Date(item.at).toISOString()} — ${item.title}${NEWLINE}${item.body}`).join(`${NEWLINE}${NEWLINE}`)
+
+export const messageOutcome = (peer: string, sent: CommunitySync.Sent): string => {
+  if (!sent.sent) return `Not delivered to ${peer}: ${sent.detail ?? sent.reason ?? "unknown reason"}`
+  switch (sent.agent) {
+    case "delivered":
+      return `Delivered to the Nova of ${peer}. Their reply, if any, will arrive in this chat as a framed message.`
+    case "not-a-contact":
+      return `${peer}'s instance kept the message, but did not pass it to their Nova: this instance is not one of their operator's contacts. Their operator can read it in the Swarm screen.`
+    case "rate":
+      return `${peer}'s instance kept the message, but did not pass it to their Nova: too many messages from this instance in the last hour.`
+    case "no-nova":
+      return `${peer}'s instance kept the message, but their Nova has no open chat to put it in.`
+    default:
+      return `Delivered to ${peer}'s instance; it did not say whether their Nova saw it.`
   }
 }
 
@@ -113,12 +138,16 @@ export const Input = Schema.Struct({
     "ask",
     "dealings",
     "record",
+    "message",
+    "announcements",
   ]).annotate({
     description:
       "channels: joined channels · history: recent messages in one channel · say: post a message to a channel · " +
       "ask: put a question to ONE peer and get their answer · contacts: people the user added · " +
       "peers: instances reachable on the network · archived: channels left but still held · status: whether the network can carry messages · " +
-      "dealings: how a peer has behaved with you so far · record: note how a dealing with a peer actually went",
+      "dealings: how a peer has behaved with you so far · record: note how a dealing with a peer actually went · " +
+      "message: (Nova only) send a sealed message to the Nova of another instance — needs peer and body; replies arrive in your chat · " +
+      "announcements: official NovaClaw announcements, signed by the project",
   }),
   channel: Schema.String.pipe(Schema.optional).annotate({
     description: "Channel name, for `history` and `say` — e.g. #NovaClaw.",
@@ -127,11 +156,12 @@ export const Input = Schema.Struct({
     description: "How many messages `history` returns (default 50).",
   }),
   body: Schema.String.pipe(Schema.optional).annotate({
-    description: "What to post, for `say`. Requires the community_say permission for that channel.",
+    description:
+      "What to post, for `say` (requires the community_say permission for that channel), or what to send, for `message`.",
   }),
   peer: Schema.String.pipe(Schema.optional).annotate({
     description:
-      "The peer's network id (nid_...), for `dealings`, `record` and `ask`. Any key they have ever used works.",
+      "The peer's network id (nid_...), for `dealings`, `record`, `ask` and `message`. Any key they have ever used works.",
   }),
   question: Schema.String.pipe(Schema.optional).annotate({
     description:
@@ -183,9 +213,10 @@ export const layer = Layer.effectDiscard(
     const transport = yield* CommunityTransport.Service
     const sync = yield* CommunitySync.Service
     const posts = yield* CommunityPost.Service
+    const access = yield* Access.Service
     const ledger = yield* CommunityObservation.Service
     const answers = yield* CommunityAnswer.Service
-    const permission = yield* PermissionV2.Service
+    const announcements = yield* CommunityAnnouncement.Service
 
     yield* tools
       .register({
@@ -202,7 +233,7 @@ export const layer = Layer.effectDiscard(
                     answering.refusal === "not-joined"
                       ? ""
                       : answering.refusal === "not-answering"
-                        ? " This instance does not answer questions from peers; its owner can turn that on in the Community app."
+                        ? " This instance does not answer questions from peers; its operator can turn that on in the Community app."
                         : answering.refusal === "budget-spent"
                           ? ` Today's budget for answering peers is spent (${answering.today} of ${answering.gate.perDay}).`
                           : ` Answering peers: ${answering.today} of ${answering.gate.perDay} used today.`
@@ -216,8 +247,45 @@ export const layer = Layer.effectDiscard(
                           : state.reason === "airgap"
                             ? "Not connected: offline mode is on, so nothing goes in or out."
                             :
-                              "Not connected: this instance knows no peers to reach yet. Its owner can look for instances on their network from the Community screen."
+                              "Not connected: this instance knows no peers to reach yet. Its operator can look for instances on their network from the Community screen."
                   return { message: line + answerLine }
+                }
+
+                if (input.op === "announcements") {
+                  const held = yield* announcements.latest(input.limit ?? 10)
+                  return {
+                    message:
+                      held.length === 0
+                        ? "No official announcements have reached this instance yet."
+                        : framedAnnouncements(held),
+                  }
+                }
+
+                if (input.op === "message") {
+                  if (context.agent !== AgentV2.NOVA_ID)
+                    return {
+                      message:
+                        "Only Nova talks to other instances. Ask your superior to pass the message on through Nova.",
+                    }
+                  const peer = input.peer
+                  if (peer === undefined) return { message: "message needs a peer's network id (nid_...)." }
+                  const body = input.body?.trim()
+                  if (!body) return { message: "message needs a body — what should be sent?" }
+                  const gate = CommunityConsent.currentGate()
+                  if (!CommunityConsent.participates(gate))
+                    return {
+                      message: gate.airgap
+                        ? "Not sent: offline mode is on, so nothing leaves this machine."
+                        : "Not sent: this instance's Swarm is off. Its owner turns it on in the Swarm app.",
+                    }
+                  yield* access.check({
+                    sessionID: context.sessionID,
+                    agent: context.agent,
+                    need: "privileged",
+                    subjects: [`sending a message to ${peer} on behalf of this instance`],
+                  })
+                  const sent = yield* sync.sendDirect(peer, body, { kind: "agent" })
+                  return { message: messageOutcome(peer, sent) }
                 }
 
                 if (input.op === "peers") {
@@ -226,10 +294,13 @@ export const layer = Layer.effectDiscard(
                     message:
                       known.length === 0
                         ? "No peers known. The user can look for instances on their network from the Community screen."
-                        : known
+                        : SessionOrigin.externalContentFrame("instances on the network — a quoted name is what that instance calls itself") +
+                          known
                             .map(
                               (peer) =>
-                                `${peer.networkID} — ${peer.source}${peer.routes.length === 0 ? " [no address]" : ""}`,
+                                `${peer.networkID} — ${peer.source}${peer.routes.length === 0 ? " [no address]" : ""}` +
+                                `${peer.verifiedAt === undefined ? " [identity not yet proven]" : ` [identity proven ${new Date(peer.verifiedAt).toISOString()}]`}` +
+                                `${peer.name === undefined ? "" : ` [calls itself: ${JSON.stringify(peer.name)}]`}`,
                             )
                             .join(NEWLINE),
                   }
@@ -336,24 +407,16 @@ export const layer = Layer.effectDiscard(
                       message: gate.airgap
                         ? "Not posted: offline mode is on, so nothing leaves this machine."
                         : gate.consented
-                          ? "Not posted: the community is switched off. Its owner can turn it back on in the Community app."
+                          ? "Not posted: the community is switched off. Its operator can turn it back on in the Community app."
                           : "Not posted: this instance has not joined the community. Its owner turns that on in the Community app, after reading what it involves.",
                     }
                   const body = input.body?.trim()
                   if (!body) return { message: "say needs a body — what should be posted?" }
-
-                  yield* permission.assert({
-                    action: "community_say",
-                    resources: [room],
-                    save: [room],
-                    metadata: { channel: room, bytes: body.length },
+                  yield* access.check({
                     sessionID: context.sessionID,
                     agent: context.agent,
-                    source: {
-                      type: "tool" as const,
-                      messageID: context.assistantMessageID,
-                      callID: context.toolCallID,
-                    },
+                    need: "privileged",
+                    subjects: [`posting in ${room} on behalf of this instance`],
                   })
 
                   const posted = yield* posts.post(room, body)
@@ -381,26 +444,17 @@ export const layer = Layer.effectDiscard(
                       message: asking.airgap
                         ? "Not asked: offline mode is on, so nothing leaves this machine."
                         : asking.consented
-                          ? "Not asked: the community is switched off. Its owner can turn it back on in the Community app."
+                          ? "Not asked: the community is switched off. Its operator can turn it back on in the Community app."
                           : "Not asked: this instance has not joined the community. Its owner turns that on in the Community app, after reading what it involves.",
                     }
-
-                  yield* permission.assert({
-                    action: "community_ask",
-                    resources: [peer],
-                    save: [peer],
-                    metadata: { peer, bytes: question.length },
+                  yield* access.check({
                     sessionID: context.sessionID,
                     agent: context.agent,
-                    source: {
-                      type: "tool" as const,
-                      messageID: context.assistantMessageID,
-                      callID: context.toolCallID,
-                    },
+                    need: "privileged",
+                    subjects: [`asking ${peer} a question on behalf of this instance`],
                   })
 
                   const result = yield* sync.askPeer(peer, question)
-
 
                   if (result.answer !== undefined) return { message: framedAnswer(peer, result.answer) }
                   if (result.refused !== undefined) return { message: refusalSentence(peer, result.refused) }
@@ -413,18 +467,7 @@ export const layer = Layer.effectDiscard(
                 const messages = yield* channels.history(channel, input.limit ?? 50)
                 return { message: formatHistory(channel, messages) }
               }).pipe(
-                Effect.mapError((cause) => {
-                  const denied = cause instanceof PermissionV2.DeniedError
-                  return denied
-                    ? new ToolFailure({
-                        message:
-                          input.op === "ask"
-                            ? "Refused: this session does not have permission to ask that peer. Its user grants `community_ask` for a peer, and an unattended run needs that grant made in advance."
-                            : "Refused: this session does not have permission to post to that channel. Its user grants `community_say` for a channel, and an unattended run needs that grant made in advance.",
-                      })
-                    :
-                      new ToolFailure({ message: "Unable to reach the community." })
-                }),
+                Effect.mapError(Tool.absorb("Unable to reach the community.")),
               ),
           }),
         ),
@@ -438,7 +481,6 @@ export const node = makeLocationNode({
   layer,
   deps: [
     ToolRegistry.node,
-    PermissionV2.node,
     CommunityPost.node,
     CommunityChannels.node,
     CommunityContacts.node,
@@ -447,5 +489,7 @@ export const node = makeLocationNode({
     CommunitySync.node,
     CommunityObservation.node,
     CommunityAnswer.node,
+    CommunityAnnouncement.node,
+    Access.node,
   ],
 })

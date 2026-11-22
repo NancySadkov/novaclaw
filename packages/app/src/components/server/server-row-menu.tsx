@@ -4,7 +4,7 @@ import { MenuV2 } from "@novaclaw/ui/v2/menu-v2"
 import { type Component, Show } from "solid-js"
 import { useServerManagementController } from "@/components/dialog-select-server"
 import { useLanguage } from "@/context/language"
-import { ServerConnection } from "@/context/server"
+import { ServerConnection, serverName, useServer } from "@/context/server"
 
 export const ServerRowMenu: Component<{
   server: ServerConnection.Any
@@ -14,6 +14,7 @@ export const ServerRowMenu: Component<{
   onOpenChange?: (open: boolean) => void
 }> = (props) => {
   const language = useLanguage()
+  const server = useServer()
   const key = ServerConnection.key(props.server)
   const builtin = ServerConnection.builtin(props.server)
   const isDefault = () => props.controller.defaultKey() === key
@@ -37,14 +38,16 @@ export const ServerRowMenu: Component<{
             >
               {language.t("dialog.server.menu.edit")}
             </MenuV2.Item>
-            <Show when={props.controller.canDefault() && !isDefault()}>
-              <MenuV2.Item onSelect={() => props.controller.setDefault(key)}>
-                {language.t("dialog.server.menu.default")}
+            <Show when={!isDefault()}>
+              <MenuV2.Item onSelect={() => (server.key === key ? server.disconnect() : props.controller.select(props.server))}>
+                {server.key === key ? "Disconnect" : "Connect"}
               </MenuV2.Item>
-            </Show>
-            <Show when={props.controller.canDefault() && isDefault()}>
-              <MenuV2.Item onSelect={() => props.controller.setDefault(null)}>
-                {language.t("dialog.server.menu.defaultRemove")}
+              <MenuV2.Item
+                onSelect={() =>
+                  server.shortcuts.some((entry) => entry.key === key) ? server.unpin(key) : server.pin(key, serverName(props.server))
+                }
+              >
+                {server.shortcuts.some((entry) => entry.key === key) ? "Remove from Home" : "Add to Home"}
               </MenuV2.Item>
             </Show>
             <MenuV2.Separator />

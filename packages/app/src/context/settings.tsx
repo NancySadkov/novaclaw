@@ -13,8 +13,6 @@ export interface NotificationSettings {
 export interface SoundSettings {
   agentEnabled: boolean
   agent: string
-  permissionsEnabled: boolean
-  permissions: string
   errorsEnabled: boolean
   errors: string
 }
@@ -37,9 +35,6 @@ export interface Settings {
     commandTiming: boolean
   }
   keybinds: Record<string, string>
-  permissions: {
-    autoApprove: boolean
-  }
   notifications: NotificationSettings
   sounds: SoundSettings
 }
@@ -115,17 +110,12 @@ const defaultSettings: Settings = {
     commandTiming: true,
   },
   keybinds: {},
-  permissions: {
-    autoApprove: false,
-  },
   notifications: {
     enabled: true,
   },
   sounds: {
     agentEnabled: true,
     agent: "staplebops-01",
-    permissionsEnabled: true,
-    permissions: "staplebops-02",
     errorsEnabled: true,
     errors: "nope-03",
   },
@@ -234,12 +224,6 @@ export const { use: useSettings, provider: SettingsProvider } = createSimpleCont
           setStore("keybinds", reconcile({}))
         },
       },
-      permissions: {
-        autoApprove: withFallback(() => store.permissions?.autoApprove, defaultSettings.permissions.autoApprove),
-        setAutoApprove(value: boolean) {
-          setStore("permissions", "autoApprove", value)
-        },
-      },
       notifications: {
         enabled: withFallback(() => store.notifications?.enabled, defaultSettings.notifications.enabled),
         setEnabled(value: boolean) {
@@ -254,17 +238,6 @@ export const { use: useSettings, provider: SettingsProvider } = createSimpleCont
         agent: withFallback(() => store.sounds?.agent, defaultSettings.sounds.agent),
         setAgent(value: string) {
           setStore("sounds", "agent", value)
-        },
-        permissionsEnabled: withFallback(
-          () => store.sounds?.permissionsEnabled,
-          defaultSettings.sounds.permissionsEnabled,
-        ),
-        setPermissionsEnabled(value: boolean) {
-          setStore("sounds", "permissionsEnabled", value)
-        },
-        permissions: withFallback(() => store.sounds?.permissions, defaultSettings.sounds.permissions),
-        setPermissions(value: string) {
-          setStore("sounds", "permissions", value)
         },
         errorsEnabled: withFallback(() => store.sounds?.errorsEnabled, defaultSettings.sounds.errorsEnabled),
         setErrorsEnabled(value: boolean) {

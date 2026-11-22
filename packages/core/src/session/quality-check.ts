@@ -7,7 +7,7 @@ import type { Database } from "../database/database"
 import { SessionQualityCheckTable } from "./quality-check.sql"
 
 
-export type Outcome = "passed" | "failed" | "refused" | "errored"
+export type Outcome = "passed" | "failed" | "errored"
 
 export interface Record {
   readonly sessionID: string

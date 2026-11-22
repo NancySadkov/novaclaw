@@ -20,6 +20,7 @@ import { useGlobal } from "@/context/global"
 import { useServer } from "@/context/server"
 import { useSessionLayout } from "@/pages/session/session-layout"
 import { AgentPortrait } from "@/components/agent-portrait"
+import { voiceStation } from "@/components/voice-station"
 import { displayName } from "@/apps/contacts"
 import { agentColor } from "@/utils/agent"
 import { getSessionContext, getSessionTokenTotal } from "./session-context-metrics"
@@ -277,6 +278,7 @@ export function SessionContextTab() {
       )
         return
       view().reviewPanel.close()
+      voiceStation.stopSession(sessionID)
       const cleared = await clearOfficerChat({
         client,
         agentID,

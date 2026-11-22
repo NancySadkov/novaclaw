@@ -36,7 +36,7 @@ test("a blocking interaction RPC does not stall a concurrent ordered publication
       permissionBlocked = false
       return {
         version: 1,
-        type: "permission-result",
+        type: "access-result",
         sessionID: message.sessionID,
         attemptID: message.attemptID,
         generation: message.generation,

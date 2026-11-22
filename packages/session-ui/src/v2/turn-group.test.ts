@@ -141,11 +141,21 @@ describe("nestToolWork", () => {
     expect(grouped.reasoningByTool.get("t2")).toEqual([secondReasoning])
   })
 
-  test("leaves trailing reasoning for the message-level receipt", () => {
+  test("reasoning after the last tool joins that tool, not a receipt that cannot exist", () => {
+    const first = part("r1", "reasoning", "call it")
     const trailing = part("r2", "reasoning", "still considering")
-    const grouped = nestToolWork([part("r1", "reasoning", "call it"), part("t1", "tool"), trailing])
+    const grouped = nestToolWork([first, part("t1", "tool"), trailing])
 
-    expect(grouped.nestedReasoningIDs.has("r2")).toBe(false)
+    expect(grouped.reasoningByTool.get("t1")).toEqual([first, trailing])
+    expect(grouped.nestedReasoningIDs.has("r2")).toBe(true)
+  })
+
+  test("reasoning without any tool stays for the message-level receipt", () => {
+    const only = part("r1", "reasoning", "no tool was called")
+    const grouped = nestToolWork([only, part("n1", "text", "answer")])
+
+    expect(grouped.nestedReasoningIDs.has("r1")).toBe(false)
+    expect(grouped.reasoningByTool.size).toBe(0)
   })
 })
 

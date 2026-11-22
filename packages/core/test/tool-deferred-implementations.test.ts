@@ -33,7 +33,7 @@ it.live("every deferred implementation loads against the real location graph bef
         const catalogue = yield* registry.materialize()
         const names = catalogue.deferred.map((source) => source.definition.name)
         expect(names.length).toBeGreaterThan(0)
-        const disclosed = yield* registry.materialize([], undefined, new Set(names))
+        const disclosed = yield* registry.materialize(undefined, new Set(names))
         for (const name of names) {
           const result = yield* disclosed.settle({
             ...toolIdentity,

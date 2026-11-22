@@ -48,6 +48,12 @@ const Base = {
   seq: NonNegativeInt.pipe(optional),
 }
 
+export const Reaction = Schema.Struct({
+  emoji: Schema.String,
+  by: Schema.Literals(["agent", "owner"]),
+}).annotate({ identifier: "Session.Message.Reaction" })
+export type Reaction = typeof Reaction.Type
+
 export interface AgentSwitched extends Schema.Schema.Type<typeof AgentSwitched> {}
 export const AgentSwitched = Schema.Struct({
   ...Base,
@@ -62,20 +68,6 @@ export const ModelSwitched = Schema.Struct({
   model: Schema.NullOr(Model.Ref),
 }).annotate({ identifier: "Session.Message.ModelSwitched" })
 
-export const PermissionMode = Schema.Literals(["plan", "ask", "surgical", "bypass", "yolo"])
-export type PermissionMode = typeof PermissionMode.Type
-
-export interface PermissionChanged extends Schema.Schema.Type<typeof PermissionChanged> {}
-export const PermissionChanged = Schema.Struct({
-  ...Base,
-  type: Schema.Literal("permission-changed"),
-  op: Schema.Literals(["raise", "lower"]),
-  previous: PermissionMode,
-  mode: PermissionMode,
-  ceiling: PermissionMode,
-  justification: Schema.NonEmptyString,
-}).annotate({ identifier: "Session.Message.PermissionChanged" })
-
 export interface User extends Schema.Schema.Type<typeof User> {}
 export const User = Schema.Struct({
   ...Base,
@@ -83,6 +75,7 @@ export const User = Schema.Struct({
   files: Prompt.fields.files,
   agents: Prompt.fields.agents,
   origin: Prompt.fields.origin,
+  reactions: Schema.Array(Reaction).pipe(optional),
   type: Schema.Literal("user"),
 }).annotate({ identifier: "Session.Message.User" })
 
@@ -98,6 +91,7 @@ export const Colleague = Schema.Struct({
   path: Schema.Array(Schema.String).pipe(optional),
   conversation: Schema.String.pipe(optional),
   participants: Schema.Array(Schema.String).pipe(optional),
+  names: Schema.Record(Schema.String, Schema.String).pipe(optional),
 }).annotate({ identifier: "Session.Message.Colleague" })
 
 export interface Synthetic extends Schema.Schema.Type<typeof Synthetic> {}
@@ -226,7 +220,6 @@ export const ContextFinding = Schema.Union([
     target: Schema.String.pipe(optional),
     occurrences: PositiveInt,
     repeatedTokens: NonNegativeInt,
-    elided: Schema.Boolean,
   }),
   Schema.Struct({
     kind: Schema.Literal("dominant-tool-output"),
@@ -249,7 +242,6 @@ export const ContextFinding = Schema.Union([
     limitTokens: NonNegativeInt,
     afterTokens: NonNegativeInt,
     keptMessages: NonNegativeInt,
-    droppedMessages: NonNegativeInt,
   }),
 ]).pipe(Schema.toTaggedUnion("kind"))
 export type ContextFinding = typeof ContextFinding.Type
@@ -275,8 +267,6 @@ export interface Context extends Schema.Schema.Type<typeof Context> {}
 export const Context = Schema.Struct({
   window: PositiveInt,
   estimatedTokens: NonNegativeInt,
-  droppedMessages: NonNegativeInt,
-  elidedOutputs: NonNegativeInt,
   findings: Schema.Array(ContextFinding),
   promptAnchor: PromptAnchor.pipe(optional),
 }).annotate({ identifier: "Session.Message.Context" })
@@ -291,6 +281,9 @@ export const TurnPhase = Schema.Literals([
   "memory-search",
   "memory-rerank",
   "compaction",
+  "exit-review",
+  "nudge-judge",
+  "tool-summary",
   "snapshot",
   "snapshot-before",
   "snapshot-after",
@@ -391,6 +384,9 @@ export const Assistant = Schema.Struct({
   timing: TurnTiming.pipe(optional),
   prefixCache: PrefixCacheObservation.pipe(optional),
   acceptedExit: AcceptedExit.pipe(optional),
+  emotion: Schema.String.pipe(optional),
+  emotions: Schema.Array(Schema.Struct({ text: Schema.String, emotion: Schema.String })).pipe(optional),
+  reactions: Schema.Array(Reaction).pipe(optional),
   error: UnknownError.pipe(optional),
   time: Schema.Struct({
     created: DateTimeUtcFromMillis,
@@ -429,7 +425,6 @@ export const CompactionStatus = Schema.Struct({
 export const Message = Schema.Union([
   AgentSwitched,
   ModelSwitched,
-  PermissionChanged,
   User,
   Colleague,
   Synthetic,
@@ -444,7 +439,6 @@ export const Message = Schema.Union([
 export type Message =
   | AgentSwitched
   | ModelSwitched
-  | PermissionChanged
   | User
   | Colleague
   | Synthetic

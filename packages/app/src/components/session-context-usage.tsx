@@ -11,6 +11,8 @@ import { useProviders } from "@/hooks/use-providers"
 import { useSDK } from "@/context/sdk"
 import { getSessionContext, getSessionTokenTotal } from "@/components/session/session-context-metrics"
 import { useSessionLayout } from "@/pages/session/session-layout"
+import { useLocation, useNavigate } from "@solidjs/router"
+import { officerSettingsHref } from "@/apps/officer-settings-href"
 
 interface SessionContextUsageProps {
   variant?: "button" | "indicator"
@@ -24,7 +26,9 @@ export function SessionContextUsage(props: SessionContextUsageProps) {
   const language = useLanguage()
   const sdk = useSDK()
   const providers = useProviders(() => sdk().directory)
-  const { params, view } = useSessionLayout()
+  const { params } = useSessionLayout()
+  const navigate = useNavigate()
+  const location = useLocation()
 
   const variant = createMemo(() => props.variant ?? "button")
   const buttonAppearance = createMemo(() => props.buttonAppearance ?? "default")
@@ -52,8 +56,10 @@ export function SessionContextUsage(props: SessionContextUsageProps) {
   })
 
   const openContext = () => {
-    if (!params.id) return
-    view().reviewPanel.open()
+    const sessionID = params.id
+    const agentID = info()?.agent
+    if (!sessionID || !agentID) return
+    navigate(officerSettingsHref({ agentID, tab: "stats", sessionID, returnTo: `${location.pathname}${location.search}` }))
   }
 
   const circle = () => (

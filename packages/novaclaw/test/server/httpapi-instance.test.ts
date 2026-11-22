@@ -87,7 +87,7 @@ describe("instance HttpApi", () => {
         "location",
         "referenceConfigStore",
       ])
-      expect(byId.get("agent")?.capabilities).toEqual(["location"])
+      expect(byId.get("agent")?.capabilities).toEqual([])
       expect(byId.get("variant")?.capabilities).toEqual([])
 
       expect(body.every((item) => item.source === "internal")).toBe(true)

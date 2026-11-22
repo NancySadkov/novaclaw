@@ -8,7 +8,7 @@ import { makeLocationNode } from "../effect/app-node"
 import { FileMutation } from "../file-mutation"
 import { FSUtil } from "../fs-util"
 import { LocationMutation } from "../location-mutation"
-import { PermissionV2 } from "../permission"
+import { Access } from "../access"
 import { displayPath } from "../util/path"
 import { AUTO_APPLY_COST_CEILING, find as findMatch, replace as replaceMatches } from "./edit-match"
 import { ToolRegistry } from "./registry"
@@ -82,7 +82,7 @@ export const layer = Layer.effectDiscard(
     const mutation = yield* LocationMutation.Service
     const files = yield* FileMutation.Service
     const fs = yield* FSUtil.Service
-    const permission = yield* PermissionV2.Service
+    const access = yield* Access.Service
 
     yield* tools
       .register({
@@ -99,22 +99,17 @@ export const layer = Layer.effectDiscard(
             const unableToEdit = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
               effect.pipe(
                 Effect.mapError((error) => {
-                  const denial = PermissionV2.denialMessage(error)
+                  const denial = Access.denialMessage(error)
                   if (denial) return new ToolFailure({ message: denial })
                   return error instanceof FileMutation.StaleContentError
                     ? new ToolFailure({
-                        message: "File changed after permission approval. Read it again before editing.",
+                        message: "File changed while the edit was being prepared. Read it again before editing.",
                       })
                     : new ToolFailure({ message: `Unable to edit ${displayPath(input.path)}` })
                 }),
               )
 
             return Effect.gen(function* () {
-              const permissionSource = {
-                type: "tool" as const,
-                messageID: context.assistantMessageID,
-                callID: context.toolCallID,
-              }
               if (input.oldString === input.newString) {
                 return yield* new ToolFailure({
                   message: "No changes to apply: oldString and newString are identical.",
@@ -127,28 +122,12 @@ export const layer = Layer.effectDiscard(
               }
 
               const target = yield* unableToEdit(mutation.resolve({ path: input.path, kind: "file" }))
-              const external = target.externalDirectory
-              if (external) {
-                yield* unableToEdit(
-                  permission.assert({
-                    ...LocationMutation.externalDirectoryPermission(external, "write"),
-                    sessionID: context.sessionID,
-                    agent: context.agent,
-                    source: permissionSource,
-                  }),
-                )
-              }
-
               yield* unableToEdit(
-                permission.assert({
-                  action: "edit",
-                  resources: [target.resource],
-                  targets: [{ resource: target.resource, canonical: target.canonical }],
-                  attachmentPaths: [...(context.attachmentPaths ?? [])],
-                  save: ["*"],
+                access.check({
                   sessionID: context.sessionID,
                   agent: context.agent,
-                  source: permissionSource,
+                  need: "write",
+                  subjects: [target.canonical],
                 }),
               )
               const source = decodeUtf8(yield* unableToEdit(fs.readFile(target.canonical)))
@@ -227,5 +206,5 @@ export const layer = Layer.effectDiscard(
 export const node = makeLocationNode({
   name: "tool/edit",
   layer,
-  deps: [ToolRegistry.node, LocationMutation.node, FileMutation.node, FSUtil.node, PermissionV2.node],
+  deps: [ToolRegistry.node, LocationMutation.node, FileMutation.node, FSUtil.node, Access.node],
 })

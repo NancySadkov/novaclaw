@@ -30,7 +30,8 @@ describe("the catalogue as a model reads it", () => {
       )
       console.log(`CATALOGUE:\n${listing}`)
 
-      expect(listing).toBe("owner - Instance owner\nnova - Chief Executive")
+      expect(listing).toMatch(/^.+ - Instance operator\nNova - Chief Executive$/)
+      expect(listing).not.toContain("owner -")
       expect(listing).not.toContain("The default agent")
       expect(listing).not.toContain("Plan mode")
       expect(listing).not.toContain("—")

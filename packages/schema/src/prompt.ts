@@ -50,6 +50,7 @@ export const Origin = Schema.Union([
     path: Schema.Array(Schema.String).pipe(optional),
     conversation: Schema.String.pipe(optional),
     participants: Schema.Array(Schema.String).pipe(optional),
+    names: Schema.Record(Schema.String, Schema.String).pipe(optional),
     announce: Schema.Boolean.pipe(optional),
   }),
   Schema.Struct({
@@ -65,6 +66,11 @@ export const Origin = Schema.Union([
     replyTo: Schema.String.pipe(optional),
     trust: Schema.Literals(["operator", "client", "audience"]),
     at: Schema.Finite.pipe(optional),
+  }),
+  Schema.Struct({
+    via: Schema.Literal("swarm"),
+    from: Schema.String,
+    name: Schema.String.pipe(optional),
   }),
 ]).annotate({ identifier: "Prompt.Origin" })
 export type Origin = typeof Origin.Type

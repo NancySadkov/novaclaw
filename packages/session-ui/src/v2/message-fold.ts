@@ -73,6 +73,9 @@ export function latestReasoning(
   )
 }
 
+const mergeIncrement = (current: string, offset: number | undefined, delta: string): string =>
+  offset === undefined ? current + delta : mergeCheckpoint(current, offset, delta)
+
 function mergeCheckpoint(current: string, offset: number, delta: string): string {
   if (offset > current.length) return current
   const overlap = current.length - offset
@@ -154,18 +157,6 @@ export function applySessionNextEvent(messages: SessionMessage[], event: V2Event
         time: { created: event.data.timestamp },
       })
       break
-    case "session.next.permission.changed":
-      appendMessage(messages, {
-        id: event.data.messageID,
-        type: "permission-changed",
-        op: event.data.op,
-        previous: event.data.previous,
-        mode: event.data.mode,
-        ceiling: event.data.ceiling,
-        justification: event.data.justification,
-        time: { created: event.data.timestamp },
-      })
-      break
     case "session.next.shell.started":
       appendMessage(messages, {
         id: event.data.messageID,
@@ -230,7 +221,7 @@ export function applySessionNextEvent(messages: SessionMessage[], event: V2Event
       break
     case "session.next.text.delta": {
       const match = latestText(findAssistant(messages, event.data.assistantMessageID), event.data.textID)
-      if (match) match.text += event.data.delta
+      if (match) match.text = mergeIncrement(match.text, event.data.offset, event.data.delta)
       break
     }
     case "session.next.text.progress": {
@@ -254,7 +245,8 @@ export function applySessionNextEvent(messages: SessionMessage[], event: V2Event
       break
     case "session.next.tool.input.delta": {
       const match = latestTool(findAssistant(messages, event.data.assistantMessageID), event.data.callID)
-      if (match?.state.status === "pending") match.state.input += event.data.delta
+      if (match?.state.status === "pending")
+        match.state.input = mergeIncrement(match.state.input, event.data.offset, event.data.delta)
       break
     }
     case "session.next.tool.input.progress": {
@@ -332,7 +324,7 @@ export function applySessionNextEvent(messages: SessionMessage[], event: V2Event
       break
     case "session.next.reasoning.delta": {
       const match = latestReasoning(findAssistant(messages, event.data.assistantMessageID), event.data.reasoningID)
-      if (match) match.text += event.data.delta
+      if (match) match.text = mergeIncrement(match.text, event.data.offset, event.data.delta)
       break
     }
     case "session.next.reasoning.progress": {
@@ -418,6 +410,20 @@ export function applySessionNextEvent(messages: SessionMessage[], event: V2Event
       }
       break
     }
+    case "session.next.emotion.read": {
+      const assistant = findAssistant(messages, event.data.messageID)
+      if (assistant) {
+        assistant.emotion = event.data.emotion
+        if (event.data.sentences !== undefined) assistant.emotions = [...event.data.sentences]
+      }
+      break
+    }
+    case "session.next.reacted": {
+      const message = messages.findLast((item) => item.id === event.data.messageID)
+      if (message?.type === "user" || message?.type === "assistant")
+        message.reactions = event.data.reactions.length === 0 ? undefined : [...event.data.reactions]
+      break
+    }
     case "session.next.exit.accepted": {
       const assistant = findAssistant(messages, event.data.messageID)
       if (assistant)
@@ -453,14 +459,23 @@ export function isInFlightAssistant(message: SessionMessage): boolean {
   )
 }
 
-const sequenceOf = (message: SessionMessage): number => message.seq ?? Number.MAX_SAFE_INTEGER
+const sequenceOf = (message: SessionMessage): number | undefined => message.seq
+
+function compareByCreatedThenID(a: SessionMessage, b: SessionMessage): number {
+  return (
+    (messageCreatedAt(a) ?? 0) - (messageCreatedAt(b) ?? 0) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
+  )
+}
 
 function compareOldestFirst(a: SessionMessage, b: SessionMessage): number {
-  return (
-    sequenceOf(a) - sequenceOf(b) ||
-    (a.time?.created ?? 0) - (b.time?.created ?? 0) ||
-    (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
-  )
+  const sequenceA = sequenceOf(a)
+  const sequenceB = sequenceOf(b)
+  if (sequenceA !== undefined && sequenceB !== undefined && sequenceA !== sequenceB) return sequenceA - sequenceB
+  return compareByCreatedThenID(a, b)
+}
+
+function adoptSequence(current: SessionMessage, fetched: SessionMessage): void {
+  if (current.seq === undefined && fetched.seq !== undefined) current.seq = fetched.seq
 }
 
 function sameWireValue(a: unknown, b: unknown): boolean {
@@ -496,14 +511,22 @@ export function mergeNativeMessages(
   for (const message of current) {
     const fetchedCopy = byId.get(message.id)
     if (fetchedCopy) {
-      if (sameWireValue(message, fetchedCopy)) {
+      const fetchesOnlyTheSequence =
+        fetchedCopy.seq !== undefined &&
+        message.seq === undefined &&
+        sameWireValue({ ...message, seq: fetchedCopy.seq }, fetchedCopy)
+      if (sameWireValue(message, fetchedCopy) || fetchesOnlyTheSequence) {
+        adoptSequence(message, fetchedCopy)
         byId.set(message.id, message)
         continue
       }
       const fetchedCompleted = fetchedCopy.type === "assistant" && !!fetchedCopy.time?.completed
       const currentCompleted =
         message.type === "assistant" && !!message.time?.completed && !isInFlightAssistant(message)
-      if ((isInFlightAssistant(message) || currentCompleted) && !fetchedCompleted) byId.set(message.id, message)
+      if ((isInFlightAssistant(message) || currentCompleted) && !fetchedCompleted) {
+        adoptSequence(message, fetchedCopy)
+        byId.set(message.id, message)
+      }
       continue
     }
     if (isInFlightAssistant(message) || options === undefined || options.authoritative !== true) {

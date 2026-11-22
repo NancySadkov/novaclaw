@@ -319,7 +319,8 @@ function agentInfo(value: AgentV2.Info) {
   return {
     ...value,
     model: value.model && { ...value.model },
-    permissions: value.permissions.map((permission) => ({ ...permission })),
+    adhocTools: value.adhocTools && value.adhocTools.map((recipe) => ({ ...recipe })),
+    worldActions: value.worldActions && [...value.worldActions],
   }
 }
 

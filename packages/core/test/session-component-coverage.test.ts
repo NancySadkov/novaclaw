@@ -7,12 +7,10 @@ const EXPOSED: Readonly<Record<string, SessionComponentRegistry.KernelKind>> = {
   device: "device",
   controlBinding: "control_binding",
   priority: "priority",
-  permissionMode: "permission_mode",
   quality: "tuning",
   affective: "tuning",
   thinkingBudget: "tuning",
   surgicalEdits: "tuning",
-  askBeforeChanges: "tuning",
   safeMode: "tuning",
   contextBudget: "tuning",
   shortChat: "tuning",
@@ -63,7 +61,7 @@ describe("every per-session fact is a component", () => {
       .filter(([, kind]) => kind === "tuning")
       .map(([field]) => field)
       .sort()
-    expect(claiming.length).toBe(8)
+    expect(claiming.length).toBe(7)
     expect(Object.keys(SessionComponentRegistry.Tuning.fields).sort()).toEqual(claiming)
   })
 

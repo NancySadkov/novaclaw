@@ -2,7 +2,7 @@ import { expect, test } from "bun:test"
 import { Cause, DateTime, Effect, Exit } from "effect"
 import { EventV2 } from "@novaclaw/core/event"
 import { Catalog } from "@novaclaw/core/catalog"
-import { PermissionV2 } from "@novaclaw/core/permission"
+import { Access } from "@novaclaw/core/access"
 import { SessionEvent } from "@novaclaw/core/session/event"
 import { SessionMessage } from "@novaclaw/core/session/message"
 import { SessionSchema } from "@novaclaw/core/session/schema"
@@ -103,23 +103,27 @@ test("coalesces live text deltas and flushes them before the next host event", a
   expect((publications[0].data as { delta: string }).delta).toBe("abc")
 })
 
-test("restores permission denial identity from the host reply", async () => {
+test("restores the denial from the host reply", async () => {
   const services = SessionWorkerServices.make({
-    assertPermission: async () => ({
+    checkAccess: async () => ({
       version: 1,
-      type: "permission-result",
+      type: "access-result",
       sessionID,
       attemptID: "exe_services",
       generation: 1,
       requestID: "rpc_services",
       outcome: "denied",
-      rules: [{ action: "write", resource: "*", effect: "deny" }],
+      denial: { need: "write", subjects: ["C:/outside.txt"], reason: "outside-folders", folders: ["C:/project"] },
     }),
   } as unknown as SessionWorkerCapabilities.Capabilities)
   const result = await Effect.runPromiseExit(
-    services.permission.assert({ sessionID, action: "write", resources: ["outside.txt"] }),
+    services.access.check({ sessionID, need: "write", subjects: ["C:/outside.txt"] }),
   )
   expect(Exit.isFailure(result)).toBe(true)
-  if (Exit.isFailure(result)) expect(Cause.squash(result.cause)).toBeInstanceOf(PermissionV2.DeniedError)
+  if (Exit.isFailure(result)) {
+    const error = Cause.squash(result.cause)
+    expect(error).toBeInstanceOf(Access.DeniedError)
+    expect(Access.denialMessage(error)).toContain("C:/project")
+  }
 })
 

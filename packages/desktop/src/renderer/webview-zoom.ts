@@ -50,7 +50,7 @@ window.api.onZoomFactorChanged((factor) => {
   setWebviewZoom(requestedZoom)
 })
 
-void window.api.getPinchZoomEnabled().then((enabled) => {
+void Promise.resolve(false).then((enabled) => {
   pinchZoomEnabled = enabled
 })
 

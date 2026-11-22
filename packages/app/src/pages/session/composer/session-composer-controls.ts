@@ -1,3 +1,4 @@
+import { AgentV2 } from "@novaclaw/core/agent"
 import { createQuery } from "@/utils/query"
 import { applyOptimistic } from "./optimistic-write"
 import { useSearchParams } from "@solidjs/router"
@@ -60,7 +61,7 @@ export function createPromptInputController(input: {
     const id = (sessionView.record() as { agent?: string } | undefined)?.agent
     if (!id) return undefined
     const row = (rosterAgents() ?? []).find((agent) => agent.id === id)
-    const shortChat = row?.config?.["shortChat"] === true
+    const shortChat = AgentV2.kindOf(row?.config) !== "agent"
     const configured = shortChat ? undefined : row?.config?.["directory"]
     const folder = typeof configured === "string" && configured.trim() !== "" ? configured : undefined
     return {
@@ -103,7 +104,6 @@ export function createPromptInputController(input: {
           affective?: boolean
           thinkingBudget?: boolean
           surgicalEdits?: boolean
-          askBeforeChanges?: boolean
           safeMode?: boolean
           contextBudget?: boolean
           shortChat?: boolean
@@ -141,7 +141,7 @@ export function createPromptInputController(input: {
         case "surgicalEdits":
           return officerConfig?.surgicalEdits === true
         case "shortChat":
-          return officerConfig?.kind === "chat" || officerConfig?.shortChat === true
+          return AgentV2.kindOf(officerConfig) !== "agent"
         default:
           return false
       }
@@ -157,7 +157,6 @@ export function createPromptInputController(input: {
       affective: override("affective"),
       thinkingBudget: override("thinkingBudget"),
       surgicalEdits: override("surgicalEdits"),
-      askBeforeChanges: override("askBeforeChanges"),
       safeMode: override("safeMode"),
       contextBudget: override("contextBudget"),
       shortChat: override("shortChat"),
@@ -167,7 +166,6 @@ export function createPromptInputController(input: {
       affective: stance("affective"),
       thinkingBudget: stance("thinkingBudget"),
       surgicalEdits: stance("surgicalEdits"),
-      askBeforeChanges: stance("askBeforeChanges"),
       safeMode: stance("safeMode"),
       contextBudget: stance("contextBudget"),
       shortChat: stance("shortChat"),

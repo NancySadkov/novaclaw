@@ -7,6 +7,7 @@ export interface AgentLike {
   readonly title?: string | undefined
   readonly description?: string | undefined
   readonly superior?: string | undefined
+  readonly personality?: string | undefined
   readonly system?: string | undefined
   readonly model?: { readonly providerID: string; readonly id: string } | undefined
   readonly paused?: boolean | undefined

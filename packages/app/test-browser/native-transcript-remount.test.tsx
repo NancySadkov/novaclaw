@@ -129,14 +129,61 @@ describe("native transcript remount", () => {
     const fold = host.querySelector<HTMLDetailsElement>('[data-slot="native-tool-run"]')!
     expect(host.querySelectorAll('[data-slot="native-tool-run"]')).toHaveLength(1)
     expect(fold.open).toBe(false)
-    expect(fold.querySelector("summary")?.textContent).toBe("Used tools Read 5x, Write 3x, Bash")
+    expect(fold.querySelector("summary")?.textContent).toBe("Used Read 5x, Write 3x, Bash")
     fold.querySelector("summary")!.click()
     await new Promise((resolve) => setTimeout(resolve, 0))
     expect(fold.open).toBe(true)
     expect(fold.querySelectorAll('[data-component="basic-tool-v2"]')).toHaveLength(9)
   })
 
-  test("keeps intervening prose outside the tool folds and leaves a single command ungrouped", () => {
+  test("🔴 a failed probe is marked on that call, never on the run summary", () => {
+    const step = toolStep("failed-probe", ["read", "read", "bash"]) as Extract<SessionMessage, { type: "assistant" }>
+    const probe = step.content[1] as Extract<(typeof step.content)[number], { type: "tool" }>
+    probe.state = {
+      status: "error",
+      input: { path: "missing.txt" },
+      structured: {},
+      content: [{ type: "text", text: "ENOENT" }],
+      outputPaths: [],
+      error: { type: "unknown", message: "missing.txt does not exist", _tag: "ToolFailure" },
+    } as unknown as typeof probe.state
+    const host = mount(undefined, { messages: [step], status: { type: "idle" } })
+    const fold = host.querySelector<HTMLDetailsElement>('[data-slot="native-tool-run"]')!
+    expect(fold.querySelector("summary")?.textContent).toBe("Used Read 2x, Bash")
+    const marks = fold.querySelectorAll('[data-slot="native-tool-failed"]')
+    expect(marks).toHaveLength(1)
+    expect(marks[0]!.textContent).toBe("Failed")
+    expect(marks[0]!.closest('[data-slot="native-tool-run-summary"]')).toBeNull()
+  })
+
+  test("a settled run with no failed call carries no failure marker anywhere", () => {
+    const host = mount(undefined, {
+      messages: [toolStep("all-good", ["read", "write", "bash"])],
+      status: { type: "idle" },
+    })
+    expect(host.querySelector("summary")?.textContent).toBe("Used Read, Write, Bash")
+    expect(host.querySelector('[data-slot="native-tool-failed"]')).toBeNull()
+  })
+
+  test("🔴 a failed shell command is marked on its own card, because a lone command has no run verdict", () => {
+    const step = toolStep("failed-bash", ["bash"]) as Extract<SessionMessage, { type: "assistant" }>
+    const command = step.content[0] as Extract<(typeof step.content)[number], { type: "tool" }>
+    command.state = {
+      status: "error",
+      input: { command: "bun run missing", title: "Run a missing script" },
+      structured: {},
+      content: [{ type: "text", text: "bash interrupted, result unknown." }],
+      outputPaths: [],
+      error: { type: "unknown", message: "bash interrupted, result unknown.", _tag: "Interrupted" },
+    } as unknown as typeof command.state
+    const host = mount(undefined, { messages: [step], status: { type: "idle" } })
+    const fold = host.querySelector<HTMLDetailsElement>('[data-slot="native-tool-run"]')!
+    expect(fold.querySelector("summary")?.textContent).toBe("Used Bash")
+    expect(fold.querySelector('[data-slot="native-tool-failed"]')?.textContent).toBe("Failed")
+    expect(fold.textContent).toContain("Run a missing script")
+  })
+
+  test("a statement heads the tool calls it introduces, and a lone command is folded too", () => {
     const host = mount(undefined, {
       messages: [
         toolStep("before-prose", ["read", "read"]),
@@ -145,9 +192,14 @@ describe("native transcript remount", () => {
       ],
       status: { type: "idle" },
     })
-    expect(host.querySelectorAll('[data-slot="native-tool-run"]')).toHaveLength(2)
+    const folds = [...host.querySelectorAll<HTMLDetailsElement>('[data-slot="native-tool-run"]')]
+    expect(folds.map((fold) => fold.querySelector("summary")?.textContent)).toEqual([
+      "Used Read 2x",
+      "The files are ready. Used Write 2x",
+      "Now run the check. Used Bash",
+    ])
     for (const prose of host.querySelectorAll('[data-slot="native-assistant-text"]'))
-      expect(prose.closest('[data-slot="native-tool-run"]')).toBeNull()
+      expect(prose.closest('[data-slot="native-tool-run"]')).not.toBeNull()
     expect(host.querySelectorAll('[data-component="basic-tool-v2"]')).toHaveLength(5)
   })
 
@@ -167,10 +219,10 @@ describe("native transcript remount", () => {
     })
     const fold = next.querySelector<HTMLDetailsElement>('[data-slot="native-tool-run"]')!
     expect(fold.open).toBe(true)
-    expect(fold.querySelector("summary")?.textContent).toBe("Used tools Read 2x, Write")
+    expect(fold.querySelector("summary")?.textContent).toBe("Used Read 2x, Write")
   })
 
-  test("updates the summary and tool details when a streamed tool settles", async () => {
+  test("a running tool run stays open, and folds once it settles", async () => {
     const initial = toolStep("live-run", ["read", "write"]) as Extract<SessionMessage, { type: "assistant" }>
     const live = structuredClone(initial)
     const active = live.content[1] as Extract<(typeof live.content)[number], { type: "tool" }>
@@ -188,12 +240,17 @@ describe("native transcript remount", () => {
       ),
       host,
     )
-    expect(host.querySelector('[data-slot="native-tool-run"] summary [role="status"]')).not.toBeNull()
-    host.querySelector<HTMLElement>('[data-slot="native-tool-run"] > summary')!.click()
+    const liveFold = () => host.querySelector<HTMLDetailsElement>('[data-slot="native-tool-run"]')!
+    const workingDot = () => host.querySelector('[data-slot="native-tool-run"] summary [role="status"]')
+    expect(liveFold().open).toBe(true)
+    expect(workingDot()).not.toBeNull()
     setItems([initial])
     await new Promise((resolve) => setTimeout(resolve, 0))
-    expect(host.querySelector('[data-slot="native-tool-run"] summary [role="status"]')).toBeNull()
-    expect(host.querySelector<HTMLDetailsElement>('[data-slot="native-tool-run"]')!.open).toBe(true)
+    expect(liveFold().open).toBe(false)
+    expect(workingDot()).toBeNull()
+    liveFold().querySelector<HTMLElement>("summary")!.click()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(liveFold().open).toBe(true)
     expect(host.textContent).toContain("write-1.txt")
   })
 

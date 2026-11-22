@@ -12,17 +12,19 @@ import { makeGlobalNode } from "@novaclaw/core/effect/app-node"
 import { EventV2 } from "@novaclaw/core/event"
 import { StallTaxonomy } from "@novaclaw/core/observability/stall-taxonomy"
 import { Log } from "@novaclaw/schema/log"
+import { errorChain } from "@novaclaw/core/util/error"
 import { SessionPatch } from "@novaclaw/core/session/patch"
 import { Location } from "@novaclaw/core/location"
 import { AgentRetire } from "@novaclaw/core/agent/retire"
 import { LocationServiceMap } from "@novaclaw/core/location-service-map"
-import { PermissionV2 } from "@novaclaw/core/permission"
+import { Access } from "@novaclaw/core/access"
 import { ContextManager } from "@novaclaw/core/session/context-manager"
 import { SessionExecution } from "@novaclaw/core/session/execution"
 import { SessionBootRecovery } from "@novaclaw/core/session/boot-recovery"
 import { SessionWorkerProtocol } from "@novaclaw/core/session/execution/worker-protocol"
 import { SessionEvent } from "@novaclaw/core/session/event"
 import { SessionExecutionAttempt } from "@novaclaw/core/session/execution-attempt"
+import { SessionCompletion } from "@novaclaw/core/session/completion"
 import { SessionMessage } from "@novaclaw/core/session/message"
 import { SessionInput } from "@novaclaw/core/session/input"
 import { SessionRunCoordinator } from "@novaclaw/core/session/run-coordinator"
@@ -38,6 +40,7 @@ import os from "node:os"
 import path from "node:path"
 import { Global } from "@novaclaw/core/global"
 import { SessionWorkerCommand } from "./command"
+import { StallWatch } from "./stall-watch"
 import { SessionWorkerAdmission } from "./admission"
 import { SessionWorkerDeviceBridge } from "./device-bridge"
 import { SessionWorkerEventBridge } from "./event-bridge"
@@ -46,6 +49,9 @@ import { SessionWorkerInteractionBridge } from "./interaction-bridge"
 import { SessionWorkerLocalModelBridge } from "./local-model-bridge"
 import { SessionWorkerDriveStateBridge } from "./drive-state-bridge"
 import { SessionDriveState } from "@novaclaw/core/session/runner/drive-state"
+import { DeviceLink } from "@novaclaw/core/device-link/device-link"
+import { DeviceLinkRegistry } from "@novaclaw/core/device-link/device-link-registry"
+import { SessionWorkerLinkBridge } from "./link-bridge"
 import { LocalModelManager } from "@novaclaw/core/local-model-manager"
 import { LocalModelRuntime } from "@/local-model/runtime"
 import * as SessionWorkerSupervisor from "./supervisor"
@@ -58,7 +64,6 @@ import { WorkerRegistry } from "@/storage/worker-registry"
 import { configuredWorkerLimitBytes } from "@/storage/worker-budget"
 import { SessionEffectiveConfig } from "@novaclaw/core/session/effective-config"
 import { SettingsConfigStore } from "@novaclaw/core/settings-config-store"
-import { ShortChat } from "@novaclaw/core/session/runner/short-chat"
 import { WorkProjects } from "@novaclaw/core/work-project/store"
 
 export const failureDetail = (outcome: SessionWorkerSupervisor.Outcome): string => {
@@ -143,6 +148,7 @@ export const layer = Layer.effect(
     const projects = yield* ProjectV2.Service
     const localModels = yield* LocalModelManager.Service
     const driveState = yield* SessionDriveState.Service
+    const deviceLink = yield* DeviceLink.Service
     const workProjects = yield* WorkProjects.Service
     const held = (sessionID: SessionSchema.ID) =>
       Effect.gen(function* () {
@@ -280,6 +286,7 @@ export const layer = Layer.effect(
                 force: resumeForced,
                 memoryLimitBytes,
                 reapRecordFile: path.join(Global.Path.log, "worker-reaps.jsonl"),
+                stallRecordFile: path.join(Global.Path.log, StallWatch.RECORD_FILE),
                 onHeartbeat: (message, signal) =>
                   Effect.runPromise(SessionWorkerExecutionBridge.heartbeat({ attempts, lease, message }), { signal }),
                 onPublishEvent: (message, signal) =>
@@ -320,7 +327,7 @@ export const layer = Layer.effect(
                             .pipe(
                               Effect.map((session) => (session?.parentID === undefined ? session?.agent : undefined)),
                             ),
-                        permission: yield* PermissionV2.Service,
+                        access: yield* Access.Service,
                         colleague: ColleagueHandoff.fromParts({
                           db: database.db,
                           events,
@@ -378,6 +385,8 @@ export const layer = Layer.effect(
                   Effect.runPromise(SessionWorkerDriveStateBridge.handle({ store: driveState, lease, message }), {
                     signal,
                   }),
+                onLinkRequest: (message, signal) =>
+                  Effect.runPromise(SessionWorkerLinkBridge.handle({ link: deviceLink, lease, message }), { signal }),
                 onExecutionRequest: (message, signal) =>
                   Effect.runPromise(
                     SessionWorkerExecutionBridge.handle({
@@ -421,7 +430,7 @@ export const layer = Layer.effect(
                 outcome = {
                   type: "failed",
                   classification: "worker-start",
-                  detail: error instanceof Error ? error.message : String(error),
+                  detail: errorChain(error),
                 }
               } else {
                 const releaseWorker = WorkerRegistry.register({
@@ -472,9 +481,10 @@ export const layer = Layer.effect(
               }
               if (outcome.type === "settled") {
                 if (yield* held(sessionID)) return
-                const completionMode = ShortChat.enabled((yield* effectiveConfig.resolve(sessionID)).shortChat)
-                  ? "chat-reply"
-                  : "accepted-exit"
+                const completionMode = yield* SessionCompletion.resolve(
+                  { effectiveConfig, store, agentConfigs: agentConfig },
+                  sessionID,
+                )
                 const settlement = yield* attempts.settle(lease, completionMode)
                 if (settlement === "recovery-pending") {
                   yield* Log.event("session.settlement.refused.recovery", { "session.id": sessionID })
@@ -644,6 +654,7 @@ export const node = makeGlobalNode({
     SettingsConfigStore.node,
     LocalModelRuntime.managerNode,
     SessionDriveState.node,
+    DeviceLinkRegistry.bridgeNode,
     WorkProjects.node,
   ],
 })

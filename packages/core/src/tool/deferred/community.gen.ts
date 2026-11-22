@@ -5,12 +5,13 @@ import { LazyBuiltin } from "../lazy-builtin"
 import { CommunityChannels } from "../../community/channels"
 import { CommunityPeers } from "../../community/peers"
 import { CommunityContacts } from "../../community/contacts"
+import { Access } from "../../access"
+import { CommunityAnnouncement } from "../../community/announcement"
 import { CommunityAnswer } from "../../community/answer"
 import { CommunityObservation } from "../../community/observation"
 import { CommunityPost } from "../../community/post"
 import { CommunitySync } from "../../community/sync"
 import { CommunityTransport } from "../../community/transport"
-import { PermissionV2 } from "../../permission"
 import { ToolRegistry } from ".././registry"
 
 export const node = makeLocationNode({
@@ -34,9 +35,11 @@ definition: new ToolDefinition({
           "say",
           "ask",
           "dealings",
-          "record"
+          "record",
+          "message",
+          "announcements"
         ],
-        "description": "channels: joined channels · history: recent messages in one channel · say: post a message to a channel · ask: put a question to ONE peer and get their answer · contacts: people the user added · peers: instances reachable on the network · archived: channels left but still held · status: whether the network can carry messages · dealings: how a peer has behaved with you so far · record: note how a dealing with a peer actually went"
+        "description": "channels: joined channels · history: recent messages in one channel · say: post a message to a channel · ask: put a question to ONE peer and get their answer · contacts: people the user added · peers: instances reachable on the network · archived: channels left but still held · status: whether the network can carry messages · dealings: how a peer has behaved with you so far · record: note how a dealing with a peer actually went · message: (Nova only) send a sealed message to the Nova of another instance — needs peer and body; replies arrive in your chat · announcements: official NovaClaw announcements, signed by the project"
       },
       "channel": {
         "anyOf": [
@@ -91,7 +94,7 @@ definition: new ToolDefinition({
             "type": "null"
           }
         ],
-        "description": "What to post, for `say`. Requires the community_say permission for that channel."
+        "description": "What to post, for `say` (requires the community_say permission for that channel), or what to send, for `message`."
       },
       "peer": {
         "anyOf": [
@@ -102,7 +105,7 @@ definition: new ToolDefinition({
             "type": "null"
           }
         ],
-        "description": "The peer's network id (nid_...), for `dealings`, `record` and `ask`. Any key they have ever used works."
+        "description": "The peer's network id (nid_...), for `dealings`, `record`, `ask` and `message`. Any key they have ever used works."
       },
       "question": {
         "anyOf": [
@@ -184,7 +187,6 @@ load: () => import("../community"),
 }),
 deps: [
     ToolRegistry.node,
-    PermissionV2.node,
     CommunityPost.node,
     CommunityChannels.node,
     CommunityContacts.node,
@@ -193,5 +195,7 @@ deps: [
     CommunitySync.node,
     CommunityObservation.node,
     CommunityAnswer.node,
+    CommunityAnnouncement.node,
+    Access.node,
   ],
 })

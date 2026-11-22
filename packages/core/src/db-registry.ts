@@ -53,10 +53,6 @@ const CONFIG_BACKED_TABLES: ReadonlySet<string> = new Set([
   "reference_config",
 ])
 
-const PERMISSION_KERNEL_TABLES: ReadonlySet<string> = new Set(["session_auto_grant"])
-
-export const permissionKernelTables = (): ReadonlySet<string> => PERMISSION_KERNEL_TABLES
-
 export type Writer = "developer" | "agent"
 
 const assertWritable = (table: string, writer: Writer = "developer") =>
@@ -69,22 +65,12 @@ const assertWritable = (table: string, writer: Writer = "developer") =>
           `skips a migration on the next boot, which can leave this instance unable to start. ` +
           `Browsing it is fine.`,
       })
-    if (writer === "agent" && PERMISSION_KERNEL_TABLES.has(name))
-      return yield* new RegistryError({
-        message:
-          `"${name}" is the permission kernel's own state — the saved grants the evaluator reads and ` +
-          `the Auto-mode ceiling — so no agent may write it. A row here decides the answer to every ` +
-          `later permission question, including the one that would have asked about this write, which ` +
-          `is why this is a refusal and not a consent card. If you need an action you do not have, ` +
-          `say so in your reply and let the user grant it. Browsing it is fine.`,
-      })
     if (writer === "agent" && CONFIG_BACKED_TABLES.has(name))
       return yield* new RegistryError({
         message:
           `"${name}" holds configuration, so change it with the \`configure\` tool instead. Writing ` +
-          `the row directly would skip the per-setting permission classification that \`configure\` ` +
-          `enforces, which is the only thing standing between a model and a privileged setting. ` +
-          `Browsing it is fine.`,
+          `the row directly would skip the check \`configure\` makes, which keeps the settings that ` +
+          `govern this instance for officers with full access. Browsing it is fine.`,
       })
     return name
   })

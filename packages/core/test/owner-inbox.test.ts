@@ -29,7 +29,6 @@ const officer = (id: string, superior?: string) =>
     id: AgentV2.ID.make(id),
     mode: "primary",
     hidden: false,
-    permissions: [],
     ...(superior ? { superior: AgentV2.ID.make(superior) } : {}),
     ...(id === "owner" ? { kind: "human" as const } : {}),
   })

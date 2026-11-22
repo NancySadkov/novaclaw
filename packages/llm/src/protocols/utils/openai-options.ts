@@ -1,7 +1,7 @@
 import { Schema } from "effect"
 import type { LLMRequest, ReasoningEffort, TextVerbosity as TextVerbosityValue } from "../../schema"
 import { ReasoningEfforts, TextVerbosity } from "../../schema"
-import { EffortFloor } from "../../effort-floor"
+import { EffortAcceptance } from "../../effort-acceptance"
 
 export const OpenAIResponseIncludables = [
   "file_search_call.results",
@@ -42,7 +42,7 @@ export const store = (request: LLMRequest): boolean | undefined => {
 
 export const reasoningEffort = (request: LLMRequest): ReasoningEffort | undefined => {
   const value = options(request)?.reasoningEffort
-  return isAnyReasoningEffort(value) ? EffortFloor.raise(request.model, value) : undefined
+  return isAnyReasoningEffort(value) ? EffortAcceptance.fit(request.model, value) : undefined
 }
 
 export const reasoningSummary = (request: LLMRequest): "auto" | undefined =>

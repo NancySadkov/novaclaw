@@ -13,6 +13,8 @@ export interface Adapter {
   readonly getCurrentAssistant: () => Effect.Effect<SessionMessage.Assistant | undefined>
   readonly getLatestAssistant: () => Effect.Effect<SessionMessage.Assistant | undefined>
   readonly getAssistant: (messageID: SessionMessage.ID) => Effect.Effect<SessionMessage.Assistant | undefined>
+  readonly getMessage: (messageID: SessionMessage.ID) => Effect.Effect<SessionMessage.Message | undefined>
+  readonly updateMessage: (message: SessionMessage.Message) => Effect.Effect<void>
   readonly getCurrentShell: (callID: string) => Effect.Effect<SessionMessage.Shell | undefined>
   readonly getCompactionStatus: (
     messageID: SessionMessage.ID,
@@ -94,6 +96,15 @@ export function memory(state: MemoryState): Adapter {
         if (index >= 0) state.messages[index] = compaction
       })
     },
+    getMessage(messageID) {
+      return Effect.sync(() => state.messages.findLast((message) => message.id === messageID))
+    },
+    updateMessage(message) {
+      return Effect.sync(() => {
+        const index = state.messages.findLastIndex((item) => item.id === message.id)
+        if (index >= 0) state.messages[index] = message
+      })
+    },
     appendMessage(message) {
       return Effect.sync(() => {
         state.messages.push(message)
@@ -173,21 +184,6 @@ export function update(adapter: Adapter, event: SessionEvent.Event) {
       "session.next.moved": () => Effect.void,
       "session.next.message.recorded": () => Effect.void,
       "session.next.responder.switched": () => Effect.void,
-      "session.next.mode.switched": () => Effect.void,
-      "session.next.permission.changed": (event) =>
-        adapter.appendMessage(
-          SessionMessage.PermissionChanged.make({
-            id: event.data.messageID,
-            type: "permission-changed",
-            metadata: event.metadata,
-            op: event.data.op,
-            previous: event.data.previous,
-            mode: event.data.mode,
-            ceiling: event.data.ceiling,
-            justification: event.data.justification,
-            time: { created: event.data.timestamp },
-          }),
-        ),
       "session.next.strict.switched": () => Effect.void,
       "session.next.feature.switched": () => Effect.void,
       "session.next.type.switched": () => Effect.void,
@@ -220,6 +216,7 @@ export function update(adapter: Adapter, event: SessionEvent.Event) {
               path: origin.path,
               conversation: origin.conversation,
               participants: origin.participants,
+              names: origin.names,
               time: { created: event.data.timestamp },
             }),
           )
@@ -523,10 +520,10 @@ export function update(adapter: Adapter, event: SessionEvent.Event) {
         Effect.gen(function* () {
           const audit = yield* adapter.getCompactionStatus(event.data.messageID)
           if (!audit) return
-          if (event.data.failure !== undefined) {
+          if (event.data.failure !== undefined || event.data.text.trim() === "") {
             yield* updateCompaction(event.data.messageID, (draft) => {
               draft.status = "failed"
-              draft.failure = event.data.failure
+              draft.failure = event.data.failure ?? "empty-summary"
               draft.generatedChars = event.data.generatedChars ?? 0
               draft.time.completed = event.data.timestamp
             })
@@ -548,6 +545,21 @@ export function update(adapter: Adapter, event: SessionEvent.Event) {
       "session.next.revert.staged": () => Effect.void,
       "session.next.revert.cleared": () => Effect.void,
       "session.next.revert.committed": () => Effect.void,
+      "session.next.emotion.read": (event) =>
+        updateOwnedAssistant(event.data.messageID, (draft) => {
+          draft.emotion = event.data.emotion
+          if (event.data.sentences !== undefined) draft.emotions = [...event.data.sentences]
+        }),
+      "session.next.reacted": (event) =>
+        Effect.gen(function* () {
+          const message = yield* adapter.getMessage(event.data.messageID)
+          if (message?.type !== "user" && message?.type !== "assistant") return
+          yield* adapter.updateMessage(
+            produce(message, (draft) => {
+              draft.reactions = event.data.reactions.length === 0 ? undefined : [...event.data.reactions]
+            }),
+          )
+        }),
       "session.next.exit.accepted": (event) =>
         Effect.gen(function* () {
           const assistant = yield* adapter.getAssistant(event.data.messageID)

@@ -97,12 +97,12 @@ export function t(key: keyof Dictionary, params?: Record<string, string | number
   return value ?? ""
 }
 
-export function initI18n(): Promise<Locale> {
+export function initI18n(readStored: () => Promise<string | null> = async () => null): Promise<Locale> {
   const cached = state.init
   if (cached) return cached
 
   const promise = (async () => {
-    const raw = await window.api.storeGet("novaclaw.global.dat", "language").catch(() => null)
+    const raw = await readStored().catch(() => null)
     const value = parseStored(raw)
     const next = pickLocale(value) ?? state.locale
 

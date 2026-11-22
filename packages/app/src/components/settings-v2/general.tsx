@@ -48,18 +48,12 @@ export const SettingsGeneralV2: Component<{
     serversCtl.sortedItems().map((item) => ({ value: ServerConnection.key(item), label: serverName(item), item })),
   )
   const currentInstanceKey = createMemo(() => serverCtx.key ?? instanceOptions()[0]?.value)
-  const defaultInstanceKey = createMemo(() => {
-    if (!serversCtl.canDefault()) return serverCtx.defaultServer
-    return serversCtl.defaultKey() ?? serverCtx.defaultServer
-  })
+  const defaultInstanceKey = createMemo(() => serverCtx.home)
   const defaultInstance = createMemo(() => instanceOptions().find((option) => option.value === defaultInstanceKey()))
   const tempSwitched = createMemo(
     () => !!defaultInstanceKey() && !!currentInstanceKey() && currentInstanceKey() !== defaultInstanceKey(),
   )
-  const returnToDefault = () => {
-    const target = defaultInstance()
-    if (target) void serversCtl.select(target.item)
-  }
+  const returnToDefault = () => serverCtx.disconnect()
   const instanceConn = createMemo(() => serverCtx.current ?? globalCtx.servers.list()[0])
   const instanceRouteDir = createMemo(() => {
     const conn = instanceConn()

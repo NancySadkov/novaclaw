@@ -8,6 +8,7 @@ export interface AssistantFragment {
   readonly content: SessionMessageAssistant["content"]
   chrome: boolean
   receipt: boolean
+  lead: boolean
 }
 
 export type ToolRun = {
@@ -25,8 +26,15 @@ export type TranscriptRow =
 export function groupToolRuns(messages: readonly SessionMessage[], workOnlyID?: string): TranscriptRow[] {
   const rows: TranscriptRow[] = []
   let run: ToolRun | undefined
+  let lead: AssistantFragment | undefined
+  const flushLead = () => {
+    if (lead === undefined) return
+    rows.push({ kind: "assistant", key: lead.key, fragment: lead })
+    lead = undefined
+  }
   for (const message of messages) {
     if (message.type !== "assistant") {
+      flushLead()
       run = undefined
       rows.push({ kind: "message", key: message.id, message })
       continue
@@ -55,7 +63,14 @@ export function groupToolRuns(messages: readonly SessionMessage[], workOnlyID?: 
       }
       fragments.push({
         tools,
-        fragment: { key: `${message.id}:${part.id}`, message, content: [part], chrome: false, receipt: false },
+        fragment: {
+          key: `${message.id}:${part.id}`,
+          message,
+          content: [part],
+          chrome: false,
+          receipt: false,
+          lead: false,
+        },
       })
     }
     const hasFault = !workOnly && (message.error !== undefined || message.finish === "broken")
@@ -63,7 +78,14 @@ export function groupToolRuns(messages: readonly SessionMessage[], workOnlyID?: 
     if ((hasFault && chrome?.tools) || (!fragments.length && (message.timing || !message.time.completed || hasFault))) {
       chrome = {
         tools: false,
-        fragment: { key: `${message.id}:receipt`, message, content: [], chrome: false, receipt: false },
+        fragment: {
+          key: `${message.id}:receipt`,
+          message,
+          content: [],
+          chrome: false,
+          receipt: false,
+          lead: false,
+        },
       }
       fragments.push(chrome)
     }
@@ -73,18 +95,25 @@ export function groupToolRuns(messages: readonly SessionMessage[], workOnlyID?: 
     }
     for (const { fragment, tools } of fragments) {
       if (!tools) {
+        flushLead()
         run = undefined
-        rows.push({ kind: "assistant", key: fragment.key, fragment })
+        lead = fragment
         continue
       }
       if (!run) {
         run = { kind: "tools", key: `g:${fragment.content[0]!.id}`, fragments: [], tools: [] }
         rows.push(run)
       }
+      if (lead) {
+        lead.lead = true
+        run.fragments.push(lead)
+        lead = undefined
+      }
       run.fragments.push(fragment)
       run.tools.push(...fragment.content.filter((part): part is SessionMessageAssistantTool => part.type === "tool"))
     }
     if (message.acceptedExit) run = undefined
+    flushLead()
   }
   return rows
 }
@@ -98,4 +127,34 @@ export function toolRunSummary(tools: readonly Pick<SessionMessageAssistantTool,
       return count > 1 ? `${label} ${count}x` : label
     })
     .join(", ")
+}
+
+export type RevealText = (messageID: string, part: number, text: string) => string
+
+export function toolRunLead(run: ToolRun, reveal?: RevealText): string | undefined {
+  const lead = run.fragments.find((fragment) => fragment.lead)
+  if (lead === undefined) return undefined
+  return singleLine(
+    lead.content
+      .map((part) => {
+        if (part.type !== "text") return ""
+        const written = stripAutomatedEcho(part.text)
+        return reveal === undefined ? written : reveal(lead.message.id, lead.message.content.indexOf(part), written)
+      })
+      .filter((text) => text.trim().length > 0)
+      .join(" "),
+  )
+}
+
+function singleLine(text: string): string | undefined {
+  const line = text
+    .split("\n")
+    .map((row) => row.replace(/^\s{0,3}(?:#{1,6}\s+|[-*+]\s+|\d+[.)]\s+|>\s*)/, ""))
+    .join(" ")
+    .replace(/`([^`]+)`/g, "$1")
+    .replace(/\*\*([^*]+)\*\*/g, "$1")
+    .replace(/~~([^~]+)~~/g, "$1")
+    .replace(/\s+/g, " ")
+    .trim()
+  return line.length > 0 ? line : undefined
 }

@@ -6,9 +6,8 @@ import { AgentConfigStore } from "../agent-config-store"
 import { AgentV2 } from "../agent"
 import { ConfigNudge } from "../config/nudge"
 import { ConfigAgent } from "../config/agent"
-import { TIER_ACTION } from "../config-tier"
 import { makeLocationNode } from "../effect/app-node"
-import { PermissionV2 } from "../permission"
+import { Access } from "../access"
 import { ToolRegistry } from "./registry"
 import { Tool } from "./tool"
 import { Tools } from "./tools"
@@ -40,7 +39,7 @@ export const layer = Layer.effectDiscard(
     const tools = yield* Tools.Service
     const agents = yield* AgentConfigStore.Service
     const roster = yield* AgentV2.Service
-    const permission = yield* PermissionV2.Service
+    const access = yield* Access.Service
     const nudges = yield* NudgeService.Service
 
     yield* tools
@@ -60,9 +59,9 @@ export const layer = Layer.effectDiscard(
                   if (!accepted) return yield* failure("That blocked call is unavailable or expired. Retry the intended call to receive a fresh nudge.")
                   return "Confirmed. Retry the same tool call with the same arguments to proceed."
                 }
-                const requestedTarget = "target" in input ? input.target : undefined
-                const target = requestedTarget ?? self
                 const colleagues = yield* roster.all()
+                const requestedTarget = "target" in input ? input.target : undefined
+                const target = requestedTarget === undefined ? self : AgentV2.idOf(colleagues, requestedTarget)
                 const byID = new Map(colleagues.map((agent) => [String(agent.id), agent]))
                 let cursor = byID.get(target)
                 let authorized = target === self
@@ -90,17 +89,14 @@ export const layer = Layer.effectDiscard(
                   return JSON.stringify(found)
                 }
 
-                const resource = `personal:${target}`
-                yield* permission
-                  .assert({
-                    action: TIER_ACTION.privileged,
-                    resources: [resource],
-                    save: [resource],
+                yield* access
+                  .check({
                     sessionID: context.sessionID,
                     agent: context.agent,
-                    source: { type: "tool", messageID: context.assistantMessageID, callID: context.toolCallID },
+                    need: "privileged",
+                    subjects: [`the personal nudges of ${AgentV2.nameOf(target, colleagues)}`],
                   })
-                  .pipe(Effect.mapError((error) => failure(PermissionV2.denialMessage(error) ?? String(error))))
+                  .pipe(Effect.mapError((error) => failure(Access.denialMessage(error) ?? String(error))))
 
                 const writePersonal = (id: string, patch: { nudges?: readonly ConfigNudge.Info[] }) =>
                   Effect.gen(function* () {
@@ -136,7 +132,7 @@ export const layer = Layer.effectDiscard(
                   return yield* failure("Unsupported nudge operation.")
                 }
                 yield* writePersonal(target, { nudges: next })
-                return `${target}'s personal nudges updated.`
+                return `${AgentV2.nameOf(target, colleagues)}'s personal nudges updated.`
               }),
           }),
         ),
@@ -148,5 +144,5 @@ export const layer = Layer.effectDiscard(
 export const node = makeLocationNode({
   name: "tool/nudge",
   layer,
-  deps: [ToolRegistry.node, PermissionV2.node, AgentConfigStore.node, AgentV2.node, NudgeService.node],
+  deps: [ToolRegistry.node, Access.node, AgentConfigStore.node, AgentV2.node, NudgeService.node],
 })

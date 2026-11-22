@@ -19,17 +19,15 @@ export const toolIdentity = {
   assistantMessageID: SessionMessage.ID.make("msg_tool_test"),
 }
 
-export const toolDefinitions = (
-  registry: ToolRegistry.Interface,
-  permissions?: Parameters<typeof registry.materialize>[0],
-) => registry.materialize(permissions).pipe(Effect.map((materialized) => materialized.definitions))
+export const toolDefinitions = (registry: ToolRegistry.Interface, offered?: (name: string) => boolean) =>
+  registry.materialize(offered).pipe(Effect.map((materialized) => materialized.definitions))
 
 export const settleTool = (registry: ToolRegistry.Interface, input: ToolRegistry.ExecuteInput) =>
   registry.materialize().pipe(Effect.flatMap((materialized) => materialized.settle(input)))
 
 export const executeTool = (registry: ToolRegistry.Interface, input: ToolRegistry.ExecuteInput) =>
   registry
-    .materialize([], () => true, new Set([input.call.name]))
+    .materialize(() => true, new Set([input.call.name]))
     .pipe(
       Effect.flatMap((materialized) => materialized.settle(input)),
       Effect.map((settlement) => settlement.result),

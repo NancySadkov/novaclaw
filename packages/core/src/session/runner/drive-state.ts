@@ -13,7 +13,6 @@ export interface Snapshot {
   readonly opened: ReadonlyArray<string>
   readonly attempted: ReadonlyArray<string>
   readonly barren?: { readonly barren: number; readonly lastOpened: number }
-  readonly compactionRetryAt?: number
 }
 
 export const empty: Snapshot = {
@@ -28,7 +27,6 @@ export const decode = (raw: unknown): Snapshot | undefined => {
   if (typeof raw !== "object" || raw === null) return undefined
   const value = raw as Record<string, unknown>
   if (!stringArray(value.opened) || !stringArray(value.attempted)) return undefined
-  if (value.compactionRetryAt !== undefined && typeof value.compactionRetryAt !== "number") return undefined
   let request: Snapshot["request"]
   if (value.request !== undefined) {
     const r = value.request as Record<string, unknown> | null
@@ -53,7 +51,6 @@ export const decode = (raw: unknown): Snapshot | undefined => {
     opened: value.opened,
     attempted: value.attempted,
     ...(barren === undefined ? {} : { barren }),
-    ...(value.compactionRetryAt === undefined ? {} : { compactionRetryAt: value.compactionRetryAt }),
   }
 }
 

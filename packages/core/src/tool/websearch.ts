@@ -3,7 +3,6 @@ export * as WebSearchTool from "./websearch"
 import { ToolFailure } from "@novaclaw/llm"
 import { Effect, Layer, Schema } from "effect"
 import { makeLocationNode } from "../effect/app-node"
-import { PermissionV2 } from "../permission"
 import { PositiveInt } from "../schema"
 import { SessionOrigin } from "../session/origin"
 import { WebSearch } from "../websearch/service"
@@ -59,7 +58,6 @@ export const layer = Layer.effectDiscard(
   Effect.gen(function* () {
     const tools = yield* Tools.Service
     const search = yield* WebSearch.Service
-    const permission = yield* PermissionV2.Service
 
     yield* tools
       .register({
@@ -71,15 +69,6 @@ export const layer = Layer.effectDiscard(
           toModelOutput: ({ output }) => [{ type: "text", text: output.message }],
           execute: (input, context) =>
             Effect.gen(function* () {
-              yield* permission.assert({
-                action: name,
-                resources: [input.query],
-                save: ["*"],
-                metadata: input,
-                sessionID: context.sessionID,
-                agent: context.agent,
-                source: { type: "tool", messageID: context.assistantMessageID, callID: context.toolCallID },
-              })
               const outcome = yield* search.search(input.query, {
                 limit: input.numResults ?? 8,
                 sessionID: context.sessionID,
@@ -94,8 +83,6 @@ export const layer = Layer.effectDiscard(
               return { ok: true, message: `${formatResults(outcome.results)}${degraded}` } satisfies Output
             }).pipe(
               Effect.mapError((error) => {
-                const denial = PermissionV2.denialMessage(error)
-                if (denial) return new ToolFailure({ message: denial })
                 return new ToolFailure({ message: `Unable to search the web for ${input.query}` })
               }),
             ),
@@ -108,5 +95,5 @@ export const layer = Layer.effectDiscard(
 export const node = makeLocationNode({
   name: "tool/websearch",
   layer,
-  deps: [ToolRegistry.node, WebSearch.node, PermissionV2.node],
+  deps: [ToolRegistry.node, WebSearch.node],
 })

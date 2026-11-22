@@ -54,7 +54,7 @@ export const layer = Layer.effect(
         const defaults = Nudge.defaults()
         for (const [name, layers] of Object.entries(stored)) {
           const folded = fold(layers)
-          if (!folded || folded.kind === "human" || folded.kind === "chat" || folded.shortChat)
+          if (!folded || AgentV2.kindOf(folded) !== "agent")
             configured[name] = layers
           else
             configured[name] = [

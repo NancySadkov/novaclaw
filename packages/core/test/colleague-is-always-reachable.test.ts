@@ -6,8 +6,6 @@ import { SqliteClient } from "@effect/sql-sqlite-bun"
 import { EffectDrizzleSqlite } from "@novaclaw/effect-drizzle-sqlite"
 import { DatabaseMigration } from "@novaclaw/core/database/migration"
 import retireColleague from "@novaclaw/core/database/migration/20260928093000_colleague_is_always_reachable"
-import { AgentPlugin } from "@novaclaw/core/plugin/agent"
-import { PermissionV2 } from "@novaclaw/core/permission"
 
 const run = <A, E>(effect: Effect.Effect<A, E, SqlClientService>) =>
   Effect.runPromise(
@@ -123,10 +121,5 @@ describe("a stored `colleague` rule is not a dial", () => {
         expect(yield* db.all<{ layers: string }>(sql`SELECT layers FROM agent_config`)).toEqual(first)
       }),
     )
-  })
-
-  test("🔴 and the floor really does grant it to a non-officer — the half the migration depends on", () => {
-    const floor = AgentPlugin.floor({ scratchDirs: [], officer: false })
-    expect(PermissionV2.evaluate("colleague", "*", floor).effect).toBe("allow")
   })
 })

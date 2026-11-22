@@ -8,7 +8,8 @@ import { Config } from "@novaclaw/core/config"
 import { AppNodeBuilder } from "@novaclaw/core/effect/app-node-builder"
 import { LayerNode } from "@novaclaw/core/effect/layer-node"
 import { Global } from "@novaclaw/core/global"
-import { PermissionV2 } from "@novaclaw/core/permission"
+import { Access } from "@novaclaw/core/access"
+import { allowAll } from "./lib/access"
 import { SessionV2 } from "@novaclaw/core/session"
 import { SystemContext } from "@novaclaw/core/system-context"
 import { ToolOutputStore } from "@novaclaw/core/tool-output-store"
@@ -34,7 +35,6 @@ const outputStore = Layer.mock(ToolOutputStore.Service, {
   bound: (input) => Effect.succeed({ output: input.output, outputPaths: [] }),
 })
 
-const permission = Layer.mock(PermissionV2.Service, { assert: () => Effect.void })
 
 const withBoth = <A, E, R>(
   body: (input: {
@@ -66,7 +66,7 @@ const withBoth = <A, E, R>(
               [Global.node, Global.layerWith({ data: tmp.path })],
               [ToolOutputStore.node, outputStore],
               [ToolPolicyGate.node, bypassedPolicyGate],
-              [PermissionV2.node, permission],
+              [Access.node, allowAll],
               [Config.node, Layer.succeed(Config.Service, Config.Service.of({ entries: () => Effect.succeed([]) }))],
             ],
           ),

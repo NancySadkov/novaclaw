@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import { Cause, Effect, Exit, Fiber, Option, Stream } from "effect"
 import { LLM, LLMEvent, LLMError, Message, Model, SystemPart } from "@novaclaw/llm"
+import type { LLMRequest } from "@novaclaw/llm"
 import * as OpenAIChat from "@novaclaw/llm/protocols/openai-compatible-chat"
 import { make } from "../scheduler"
 import { generate } from "./short-answer"
@@ -82,18 +83,18 @@ describe("ShortAnswer interactive-idle admission", () => {
     expect((await run(scheduler.snapshot()))[0]!.inFlightBatch).toEqual(["owner"])
   })
 
-  test("zero budget disables thinking on the first request", async () => {
+  test("🔴 zero budget closes thinking in the reply, never switches the server's thinking off", async () => {
     const scheduler = make()
-    let body: Record<string, unknown> | undefined
+    let sent: LLMRequest | undefined
     const answer = await run(
       generate({
         model,
         guard: (attempt) => attempt,
         llm: {
           stream: (request) => {
-            body = request.http?.body
+            sent = request
             return Stream.fromIterable([
-              LLMEvent.textDelta({ id: "answer", text: "Search the project" }),
+              LLMEvent.reasoningDelta({ id: "answer", text: "Search the project" }),
               LLMEvent.finish({ reason: "stop" }),
             ])
           },
@@ -107,8 +108,12 @@ describe("ShortAnswer interactive-idle admission", () => {
       }),
     )
 
-    expect(answer).toBe("Search the project")
-    expect(body?.["chat_template_kwargs"]).toEqual({ enable_thinking: false })
+    expect(answer, "with thinking closed in the prompt the server files the answer as reasoning").toBe(
+      "Search the project",
+    )
+    expect(sent?.http?.body?.["chat_template_kwargs"]).toBeUndefined()
+    expect(sent?.http?.body).toMatchObject({ continue_final_message: true, add_generation_prompt: false })
+    expect(sent?.messages.at(-1)).toMatchObject({ role: "assistant" })
   })
 
   test("🔴 a caller-owned request goes out BYTE-FOR-BYTE: the officer's prefix is the audit's prefix", async () => {

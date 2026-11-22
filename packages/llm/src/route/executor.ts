@@ -27,9 +27,19 @@ import {
 } from "../schema"
 import { classify, isQuotaBody } from "../provider-error"
 
+export interface ExecuteOptions {
+  readonly firstResponseMs?: number
+}
+
+export const firstResponseBound = (fixedMs: number, firstResponseMs: number | undefined): number =>
+  firstResponseMs !== undefined && Number.isFinite(firstResponseMs) && firstResponseMs > fixedMs
+    ? firstResponseMs
+    : fixedMs
+
 export interface Interface {
   readonly execute: (
     request: HttpClientRequest.HttpClientRequest,
+    options?: ExecuteOptions,
   ) => Effect.Effect<HttpClientResponse.HttpClientResponse, LLMError>
 }
 
@@ -427,8 +437,9 @@ const makeLayer = (headersTimeoutMs: number): Layer.Layer<Service, never, HttpCl
         `[stage] mark:request-body at=${Date.now()} pid=${process.pid} bodyTag=${body?._tag ?? "none"} bytes=${text.length} messages=${messages} tools=${toolsLength} tail=${text.slice(-220).replace(/\s+/g, " ")}\n`,
       )
     }
-    const executeOnce = (request: HttpClientRequest.HttpClientRequest) =>
+    const executeOnce = (request: HttpClientRequest.HttpClientRequest, options?: ExecuteOptions) =>
       Effect.gen(function* () {
+        const headersBoundMs = firstResponseBound(headersTimeoutMs, options?.firstResponseMs)
         const redactedNames = yield* Headers.CurrentRedactedNames
         yield* mark("provider-send")
         noteOrigin(request)
@@ -436,8 +447,8 @@ const makeLayer = (headersTimeoutMs: number): Layer.Layer<Service, never, HttpCl
           .execute(request)
           .pipe(
             Effect.timeoutOrElse({
-              duration: Duration.millis(headersTimeoutMs),
-              orElse: () => Effect.fail(headersTimeoutError(request, redactedNames, headersTimeoutMs)),
+              duration: Duration.millis(headersBoundMs),
+              orElse: () => Effect.fail(headersTimeoutError(request, redactedNames, headersBoundMs)),
             }),
             Effect.tapError(() =>
               mark("provider-headers-failed", request),

@@ -82,6 +82,17 @@ export const Hook = Schema.Union([
     description:
       "Ask a model to write this nudge's body for the conversation's current context, quoting it in a fenced block. The fenced body becomes the delivered text.",
   }),
+  Schema.Struct({ type: Schema.Literal("working-folder") }).annotate({
+    description:
+      "Fires at the start of a turn when the colleague's working folder is new to the session or has changed, " +
+      "and again after each compaction. `<WORKING_FOLDER>` in the text is replaced with the folder, its project " +
+      "root, whether it uses Git, and a short listing of its files.",
+  }),
+  Schema.Struct({ type: Schema.Literal("scratch-cleanup") }).annotate({
+    description:
+      "Fires once per scratch cleanup cycle, on the officer's next turn after its scratch folder's trash list " +
+      "was written (files that will be deleted at the next review unless changed).",
+  }),
   Schema.Struct({ type: Schema.Literal("introspection") }).annotate({
     description: "Retired. Accepted only so config rows stored before 2026-10-15 still load; never fires.",
   }),

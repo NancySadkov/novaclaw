@@ -58,28 +58,21 @@ const enterDeveloperMode = (directory: string) =>
 
 describe("the /registry routes act at the agent tier by default", () => {
   it.instance(
-    "an insert naming the permission kernel is REFUSED, and the table is unchanged",
+    "an insert into a configuration table is REFUSED at the agent tier",
     () =>
       Effect.gen(function* () {
         const test = yield* TestInstance
-        const before = yield* readRows(test.directory, "session_auto_grant")
-        expect(before.status).toBe(200)
-
-        const res = yield* insert(test.directory, "session_auto_grant", {
-          session_id: "ses_registry_tier_probe",
-          mode: "yolo",
-          justification: "agent-authored",
-          at: 1,
+        const res = yield* insert(test.directory, "catalog_setting", {
+          key: "registry_tier_probe",
+          value: '"agent-authored"',
+          time_created: 1,
+          time_updated: 1,
         })
 
         expect(res.status).toBe(400)
         const body: Record<string, unknown> = JSON.parse(res.body)
         expect(body._tag).toBe("InvalidRequestError")
-        expect(String(body.message)).toContain("permission kernel")
-
-        const after = yield* readRows(test.directory, "session_auto_grant")
-        expect(after.page.rowCount).toBe(before.page.rowCount)
-        expect(after.page.rows.map((row) => row.values.session_id)).not.toContain("ses_registry_tier_probe")
+        expect(String(body.message)).toContain("holds configuration")
       }),
     { git: true, config: { formatter: false } },
   )
@@ -138,34 +131,21 @@ describe("CONTROL: Developer mode keeps the Registry app's full reach", () => {
   )
 
   it.instance(
-    "a human may still write a protected (kernel) table by hand",
+    "a human may still write a configuration table by hand",
     () =>
       Effect.gen(function* () {
         const test = yield* TestInstance
         yield* enterDeveloperMode(test.directory)
-        const { db } = yield* Database.Service
-        yield* db
-          .insert(SessionTable)
-          .values({
-            id: SessionSchema.ID.make("ses_registry_tier_probe"),
-            slug: "registry-tier-probe",
-            directory: test.directory,
-            title: "registry-tier-probe",
-            version: "test",
-          })
-          .run()
-          .pipe(Effect.orDie)
-
-        const res = yield* insert(test.directory, "session_auto_grant", {
-          session_id: "ses_registry_tier_probe",
-          mode: "yolo",
-          justification: "developer-mode-probe",
-          at: 1,
+        const res = yield* insert(test.directory, "catalog_setting", {
+          key: "registry_tier_probe",
+          value: '"developer-mode-probe"',
+          time_created: 1,
+          time_updated: 1,
         })
         expect(res.status, res.body).toBe(200)
 
-        const page = (yield* readRows(test.directory, "session_auto_grant")).page
-        expect(page.rows.map((row) => row.values.session_id)).toContain("ses_registry_tier_probe")
+        const page = (yield* readRows(test.directory, "catalog_setting")).page
+        expect(page.rows.map((row) => row.values.key)).toContain("registry_tier_probe")
       }),
     { git: true, config: { formatter: false } },
   )

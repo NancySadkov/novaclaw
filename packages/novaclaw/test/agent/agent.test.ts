@@ -8,8 +8,6 @@ import { Auth } from "../../src/auth"
 import { Config } from "../../src/config/config"
 import { RuntimeFlags } from "../../src/effect/runtime-flags"
 import { Global } from "@novaclaw/core/global"
-import { Permission } from "../../src/permission"
-import { PermissionRuleset } from "@novaclaw/schema/permission-ruleset"
 import { Truncate } from "../../src/tool/truncate"
 import { LocationServiceMap, locationServiceMapLayer } from "@novaclaw/core/location-services"
 
@@ -22,11 +20,6 @@ const agentLayer = (flags: Partial<RuntimeFlags.Info> = {}) =>
   )
 
 const it = testEffect(agentLayer())
-
-function evalPerm(agent: Agent.Info | undefined, permission: string): PermissionRuleset.Action | undefined {
-  if (!agent) return undefined
-  return Permission.evaluate(permission, "*", agent.permission).action
-}
 
 function load<A>(fn: (svc: Agent.Interface) => Effect.Effect<A>) {
   return Agent.Service.use(fn)
@@ -60,20 +53,8 @@ it.instance("build agent has correct default properties", () =>
     expect(build).toBeDefined()
     expect(build?.mode).toBe("primary")
     expect(build?.native).toBe(true)
-    expect(evalPerm(build, "edit")).toBe("allow")
-    expect(evalPerm(build, "bash")).toBe("allow")
   }),
 )
-
-it.instance("plan agent denies edits except .novaclaw/plans/*", () =>
-  Effect.gen(function* () {
-    const plan = yield* load((svc) => svc.get("plan"))
-    expect(plan).toBeDefined()
-    expect(evalPerm(plan, "edit")).toBe("deny")
-    expect(Permission.evaluate("edit", ".novaclaw/plans/foo.md", plan!.permission).action).toBe("allow")
-  }),
-)
-
 
 it.instance(
   "reference config does not create subagents",
@@ -167,41 +148,6 @@ it.instance(
       agents: {
         "custom-worker": { disabled: true },
       },
-    },
-  },
-)
-
-it.instance(
-  "agent permission config merges with defaults",
-  () =>
-    Effect.gen(function* () {
-      const build = yield* load((svc) => svc.get("build"))
-      expect(build).toBeDefined()
-      expect(Permission.evaluate("bash", "rm -rf *", build!.permission).action).toBe("deny")
-      expect(evalPerm(build, "edit")).toBe("allow")
-    }),
-  {
-    config: {
-      agents: {
-        build: {
-          permissions: [{ action: "bash", resource: "rm -rf *", effect: "deny" }],
-        },
-      },
-    },
-  },
-)
-
-it.instance(
-  "global permission config applies to all agents",
-  () =>
-    Effect.gen(function* () {
-      const build = yield* load((svc) => svc.get("build"))
-      expect(build).toBeDefined()
-      expect(evalPerm(build, "bash")).toBe("deny")
-    }),
-  {
-    config: {
-      permissions: [{ action: "bash", resource: "*", effect: "deny" }],
     },
   },
 )
@@ -314,54 +260,6 @@ it.instance("Agent.get returns undefined for non-existent agent", () =>
     const nonExistent = yield* load((svc) => svc.get("does_not_exist"))
     expect(nonExistent).toBeUndefined()
   }),
-)
-
-
-it.instance("webfetch is allowed by default", () =>
-  Effect.gen(function* () {
-    const build = yield* load((svc) => svc.get("build"))
-    expect(evalPerm(build, "webfetch")).toBe("allow")
-  }),
-)
-
-it.instance(
-  "legacy tools config converts to permissions",
-  () =>
-    Effect.gen(function* () {
-      const build = yield* load((svc) => svc.get("build"))
-      expect(evalPerm(build, "bash")).toBe("deny")
-      expect(evalPerm(build, "read")).toBe("deny")
-    }),
-  {
-    config: {
-      agents: {
-        build: {
-          permissions: [
-            { action: "bash", resource: "*", effect: "deny" },
-            { action: "read", resource: "*", effect: "deny" },
-          ],
-        },
-      },
-    },
-  },
-)
-
-it.instance(
-  "legacy tools config maps write/edit/patch to edit permission",
-  () =>
-    Effect.gen(function* () {
-      const build = yield* load((svc) => svc.get("build"))
-      expect(evalPerm(build, "edit")).toBe("deny")
-    }),
-  {
-    config: {
-      agents: {
-        build: {
-          permissions: [{ action: "edit", resource: "*", effect: "deny" }],
-        },
-      },
-    },
-  },
 )
 
 

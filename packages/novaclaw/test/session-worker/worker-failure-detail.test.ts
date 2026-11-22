@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test"
 import { failureDetail } from "../../src/session-worker/execution"
+import { failureOf } from "../../src/session-worker/entrypoint"
 import type * as SessionWorkerSupervisor from "../../src/session-worker/supervisor"
 
 
@@ -48,4 +49,16 @@ test("no two worker outcomes share a description, and none renders an empty one"
   expect(rendered.filter((line) => line.length === 0)).toEqual([])
   expect(new Set(rendered).size).toBe(rendered.length)
   for (const outcome of outcomes) expect(failureDetail(outcome)).not.toBe(`session worker ${outcome.type}`)
+})
+
+test("a worker failure the model layer wrapped still names the layer that actually failed", () => {
+  const wrapped = new Error(
+    'Failed query: select count(*), sum("time_updated"), max("time_updated") from "session_message"\nparams: ses_geryon,384522',
+    { cause: new Error("Value is too large to be represented as a JavaScript number: 9165175376700875") },
+  )
+
+  expect(failureOf(wrapped).detail).toContain("Value is too large to be represented as a JavaScript number")
+  expect(failureDetail({ type: "failed", ...failureOf(wrapped) })).toContain("9165175376700875")
+  expect(failureOf(new Error("Failed query: select 1")).classification).toBe("worker-failure")
+  expect(failureOf(undefined).detail).toBe("unknown worker failure")
 })

@@ -16,6 +16,8 @@ export interface Peer {
   readonly lastSeenAt?: number
   readonly source: string
   readonly introducedBy?: string
+  readonly verifiedAt?: number
+  readonly name?: string
 }
 
 export const MAX_PEERS = 500
@@ -34,6 +36,7 @@ export interface Interface {
     introducedBy?: string,
   ) => Effect.Effect<boolean>
   readonly seen: (networkID: string) => Effect.Effect<boolean>
+  readonly verified: (networkID: string, name: string) => Effect.Effect<boolean>
   readonly sample: (limit?: number) => Effect.Effect<ReadonlyArray<Peer>>
 }
 
@@ -45,6 +48,8 @@ const rowPeer = (row: typeof CommunityPeerTable.$inferSelect): Peer => ({
   ...(row.last_seen_at === null ? {} : { lastSeenAt: row.last_seen_at }),
   source: row.source,
   ...(row.introduced_by === null ? {} : { introducedBy: row.introduced_by }),
+  ...(row.verified_at === null ? {} : { verifiedAt: row.verified_at }),
+  ...(row.name === null || row.name === "" ? {} : { name: row.name }),
 })
 
 export const layer = Layer.effect(
@@ -145,6 +150,18 @@ export const layer = Layer.effect(
         const updated = yield* db
           .update(CommunityPeerTable)
           .set({ last_seen_at: Date.now() })
+          .where(eq(CommunityPeerTable.network_id, networkID))
+          .returning({ id: CommunityPeerTable.network_id })
+          .all()
+          .pipe(Effect.orDie)
+        return updated.length > 0
+      }),
+
+      verified: Effect.fn("CommunityPeers.verified")(function* (networkID: string, name: string) {
+        const now = Date.now()
+        const updated = yield* db
+          .update(CommunityPeerTable)
+          .set({ verified_at: now, last_seen_at: now, name: name === "" ? null : name })
           .where(eq(CommunityPeerTable.network_id, networkID))
           .returning({ id: CommunityPeerTable.network_id })
           .all()

@@ -83,9 +83,12 @@ describe("a repeated provider outage folds to one row", () => {
     expect(host.querySelectorAll('[data-slot="native-error"]').length).toBe(1)
   })
 
-  test("faults against different endpoints are not merged into one outage", () => {
+  test("an outage folds its failover chain into one row, naming the model per attempt", () => {
     const host = mount([prompt, fault("a1", 1_000), fault("a2", 2_000, "http://127.0.0.1:1/v1/chat/completions")])
-    expect(host.querySelectorAll('[data-slot="native-fault-fold"]').length).toBe(0)
-    expect(host.querySelectorAll('[data-slot="native-error"]').length).toBe(2)
+    const fold = host.querySelector('[data-slot="native-fault-fold"]')!
+    expect(fold).not.toBeNull()
+    expect(fold.querySelector('[data-slot="native-fault-fold-count"]')?.textContent).toBe("2 failed attempts")
+    expect(fold.querySelectorAll('[data-slot="native-fault-attempts"] > li').length).toBe(2)
+    expect(host.querySelectorAll('[data-slot="native-error"]').length).toBe(1)
   })
 })

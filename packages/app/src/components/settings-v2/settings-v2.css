@@ -170,9 +170,14 @@
 }
 
 @media (min-width: 640px) {
+  [data-slot="settings-v2-row-copy"] {
+    min-width: min(12rem, 40%);
+  }
+
   [data-slot="settings-v2-row-control"] {
     width: auto;
-    flex-shrink: 0;
+    min-width: 0;
+    flex-shrink: 1;
   }
 }
 

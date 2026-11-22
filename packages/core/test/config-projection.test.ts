@@ -272,6 +272,7 @@ describe("the secret marker is the single source of truth", () => {
       "models.<key>.request.headers",
       "models.<key>.variants.[].body.apiKey",
       "models.<key>.variants.[].headers",
+      "novagarb.token",
       "server.password",
     ])
   })

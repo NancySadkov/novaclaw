@@ -76,4 +76,36 @@ export async function probePlaces(home: string): Promise<Place[]> {
   return deduped.filter((_, index) => checks[index]).slice(0, 16)
 }
 
+export function rootsFromDriveMask(mask: number): string[] {
+  const roots: string[] = []
+  for (let index = 0; index < 26; index++) {
+    if ((mask >>> index) & 1) roots.push(`${String.fromCharCode(65 + index)}:${path.win32.sep}`)
+  }
+  return roots
+}
+
+let readLogicalDrives: (() => number) | undefined
+
+function logicalDriveMask(): number {
+  if (!readLogicalDrives) {
+    if (typeof Bun === "undefined") return 0
+    try {
+      const { dlopen } = require("bun:ffi") as typeof import("bun:ffi")
+      const kernel32 = dlopen("kernel32.dll", { GetLogicalDrives: { args: [], returns: "u32" } })
+      readLogicalDrives = () => kernel32.symbols.GetLogicalDrives()
+    } catch {
+      return 0
+    }
+  }
+  return readLogicalDrives()
+}
+
+export function driveRoots(home: string, platform: string = process.platform): string[] {
+  if (platform !== "win32") return ["/"]
+  const roots = rootsFromDriveMask(logicalDriveMask())
+  if (roots.length > 0) return roots
+  const homeRoot = path.win32.parse(home).root
+  return homeRoot ? [homeRoot.toUpperCase()] : []
+}
+
 export * as OsPlaces from "./os-places"

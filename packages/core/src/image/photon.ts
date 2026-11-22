@@ -4,6 +4,7 @@ import { Effect } from "effect"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
 import { FileSystem } from "../filesystem"
+import { CommonJs } from "../util/common-js"
 import { DecodeError, ResizerUnavailableError, SizeError } from "../image"
 
 export const JPEG_QUALITIES = [85, 80, 70, 55, 40] as const
@@ -14,9 +15,14 @@ export const make = Effect.gen(function* () {
     path.isAbsolute(photonWasm) ? photonWasm : fileURLToPath(new URL(photonWasm, import.meta.url))
   const loadPhoton = yield* Effect.cached(
     Effect.tryPromise({
-      try: () => import("@silvia-odwyer/photon-node"),
+      try: () => CommonJs.load(() => import("@silvia-odwyer/photon-node")),
       catch: () => new ResizerUnavailableError(),
-    }),
+    }).pipe(
+      Effect.filterOrFail(
+        (photon) => typeof photon?.PhotonImage?.new_from_byteslice === "function",
+        () => new ResizerUnavailableError(),
+      ),
+    ),
   )
   const inspect = Effect.fn("Image.Photon.inspect")(function* (
     resource: string,

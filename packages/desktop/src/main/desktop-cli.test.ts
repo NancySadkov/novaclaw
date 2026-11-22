@@ -57,11 +57,18 @@ describe("desktop command line", () => {
     )
   })
 
+  test("--no-device-bridge stops this client lending its box, and needs a client", () => {
+    const launched = parseDesktopInvocation(["NovaClaw.exe", "--client-only", "--connect=http://far.example:4096", "--no-device-bridge"])
+    expect(launched.action === "launch" && launched.options.deviceBridge).toBe(false)
+    expect(parseDesktopInvocation(["NovaClaw.exe", "--server-only", "--no-device-bridge"]).action).toBe("error")
+  })
+
   test("defaults to launching client and server on loopback", () => {
     expect(parseDesktopInvocation(["NovaClaw.exe", "--home=D:\\one"])).toEqual({
       action: "launch",
       options: {
         mode: "both",
+        deviceBridge: true,
         server: {
           hostname: "127.0.0.1",
           username: "novaclaw",
@@ -87,6 +94,7 @@ describe("desktop command line", () => {
       action: "launch",
       options: {
         mode: "client",
+        deviceBridge: true,
         connect: { url: "https://nova.example", username: "alice", password: "secret" },
       },
     })
@@ -113,6 +121,7 @@ describe("desktop command line", () => {
       action: "launch",
       options: {
         mode: "server",
+        deviceBridge: true,
         server: {
           hostname: "0.0.0.0",
           port: 4096,

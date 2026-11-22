@@ -287,14 +287,10 @@ describe("runner/llm.ts derives the harness per TURN, never at layer scope", () 
     ).toBe(true)
   })
 
-  test("the turn applies live routing after agent permissions and reuses the exact horizon for recovery", () => {
+  test("the turn applies live routing and reuses the exact horizon for recovery", () => {
     expect(
       source.includes("ConfigToolRouting.offered(harness.toolRouting"),
       "runner/llm.ts no longer compiles the live tool-routing table for the turn",
-    ).toBe(true)
-    expect(
-      /PermissionV2\.horizonLayers\(\{\s*agent:\s*agent\.info\?\.permissions,/.test(source),
-      "runner/llm.ts no longer hands agent permissions (as the first horizon layer) to the same materialization as routing",
     ).toBe(true)
     expect(
       source.includes("providerID: modelRef?.providerID ?? model.provider") &&

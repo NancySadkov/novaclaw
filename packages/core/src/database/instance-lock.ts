@@ -4,6 +4,7 @@ import { closeSync, mkdirSync, openSync, readFileSync, rmSync, writeSync } from 
 import { dirname } from "node:path"
 import { displayPath } from "../util/path"
 import { DatabasePath } from "./db-path"
+import { ProcessClaim } from "../util/process-claim"
 
 export const lockFileFor = (databaseFile: string) => `${databaseFile}.lock`
 
@@ -32,23 +33,12 @@ export class AnotherInstanceRunningError extends Error {
   }
 }
 
-const isAlive = (pid: number): boolean => {
-  try {
-    process.kill(pid, 0)
-    return true
-  } catch (error) {
-    return (error as NodeJS.ErrnoException).code === "EPERM"
-  }
-}
-
-const readOwner = (path: string): { pid: number; startedAt?: number } | undefined => {
+const readOwner = (path: string): ProcessClaim.Claim | undefined => {
   try {
     const parsed = JSON.parse(readFileSync(path, "utf8")) as { pid?: unknown; startedAt?: unknown }
     if (typeof parsed.pid !== "number" || !Number.isInteger(parsed.pid) || parsed.pid <= 0) return undefined
-    return {
-      pid: parsed.pid,
-      ...(typeof parsed.startedAt === "number" ? { startedAt: parsed.startedAt } : {}),
-    }
+    if (typeof parsed.startedAt !== "number" || !Number.isFinite(parsed.startedAt)) return undefined
+    return { pid: parsed.pid, startedAt: parsed.startedAt }
   } catch {
     return undefined
   }
@@ -61,7 +51,7 @@ export function claim(databaseFile: string = DatabasePath.path()): () => void {
     try {
       const fd = openSync(path, "wx")
       try {
-        writeSync(fd, JSON.stringify({ pid: process.pid, startedAt: Date.now(), databaseFile }))
+        writeSync(fd, JSON.stringify({ ...ProcessClaim.mine(), databaseFile }))
       } finally {
         closeSync(fd)
       }
@@ -75,12 +65,8 @@ export function claim(databaseFile: string = DatabasePath.path()): () => void {
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error
       const owner = readOwner(path)
-      if (owner !== undefined && isAlive(owner.pid))
-        throw new AnotherInstanceRunningError({
-          databaseFile,
-          ownerPID: owner.pid,
-          ...(owner.startedAt === undefined ? {} : { ownerStartedAt: owner.startedAt }),
-        })
+      if (owner !== undefined && ProcessClaim.held(owner))
+        throw new AnotherInstanceRunningError({ databaseFile, ownerPID: owner.pid, ownerStartedAt: owner.startedAt })
       rmSync(path, { force: true })
     }
   }

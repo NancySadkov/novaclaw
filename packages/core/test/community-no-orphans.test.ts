@@ -128,6 +128,8 @@ const EXPECTED_ORPHANS: Record<string, string> = {
     "internal helper called by summarize/idsIn in the same file; exported to test the both-sides-agree rule",
   "seal.ts#parsePublic":
     "internal helper used by seal/unseal in the same file; exported to test that a peer's malformed key is refused rather than thrown on",
+  "agent-inbox.ts#framed":
+    "internal helper: `deliver` in this same file frames a peer Nova's message with it — exported so the frame around a stranger's words can be asserted without a session store",
   "work.ts#solve":
     "internal helper called by prove() in the same file; exported so the difficulty table in `work.test.ts` can be measured directly",
 }

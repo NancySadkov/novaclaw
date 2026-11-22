@@ -15,7 +15,7 @@ describe("SessionDriveState", () => {
     const state = SessionDriveState.make()
     const snapshot = {
       ...SessionDriveState.empty,
-      compactionRetryAt: 123_456,
+      request: { asked: true, limit: 3, named: ["read"] },
     }
     await Effect.runPromise(state.withSession("ses_recovery", state.save("ses_recovery", snapshot)))
     expect(await Effect.runPromise(state.withSession("ses_recovery", state.load("ses_recovery")))).toEqual(snapshot)

@@ -73,13 +73,13 @@ const residentTools = [
 ].sort()
 
 const deferredCoreTools = [
+  "browser",
   "community",
   "computer",
   "configure",
   "log",
   "messenger",
   "nudge",
-  "permission",
   "profile",
   "quality_provision",
   "read-hex",

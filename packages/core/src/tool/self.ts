@@ -3,7 +3,6 @@ export * as SelfTool from "./self"
 import { Effect, Layer, Schema } from "effect"
 import { AgentV2 } from "../agent"
 import { Avatar } from "../agent/avatar"
-import { PermissionV2 } from "../permission"
 import { AgentWorkspace } from "../agent/workspace"
 import { makeLocationNode } from "../effect/app-node"
 import { ToolRegistry } from "./registry"
@@ -88,22 +87,14 @@ export const addressableByMe = (input: {
   readonly own: { readonly paused?: boolean | undefined }
   readonly selfID: string
   readonly roster: ReadonlyArray<{ readonly id: string; readonly mode?: string | undefined; readonly hidden?: boolean }>
-  readonly verdict: (colleague: string) => Effect.Effect<boolean>
-}): Effect.Effect<boolean> =>
-  Effect.gen(function* () {
-    if (input.own.paused === true) return false
-    for (const peer of input.roster) {
-      if (String(peer.id) === input.selfID || !AgentV2.isColleague(peer)) continue
-      if (yield* input.verdict(String(peer.id))) return true
-    }
-    return false
-  })
+}): boolean =>
+  input.own.paused !== true &&
+  input.roster.some((peer) => String(peer.id) !== input.selfID && AgentV2.isColleague(peer))
 
 export const layer = Layer.effectDiscard(
   Effect.gen(function* () {
     const tools = yield* Tools.Service
     const agents = yield* AgentV2.Service
-    const permission = yield* PermissionV2.Service
 
     yield* tools
       .register({
@@ -157,30 +148,7 @@ export const layer = Layer.effectDiscard(
                           hash: portrait.hash,
                         },
                       }),
-                canAddressColleagues: yield* addressableByMe({
-                  own,
-                  selfID: id,
-                  roster,
-                  verdict: (colleague) =>
-                    permission
-                      .ask({
-                        action: "colleague",
-                        resources: [colleague],
-                        save: ["*"],
-                        sessionID: context.sessionID,
-                        agent: context.agent,
-                        source: {
-                          type: "tool" as const,
-                          messageID: context.assistantMessageID,
-                          callID: context.toolCallID,
-                        },
-                      })
-                      .pipe(
-                        Effect.map((result) => result.effect === "allow"),
-                        Effect.catchDefect(() => Effect.succeed(false)),
-                        Effect.orElseSucceed(() => false),
-                      ),
-                }),
+                canAddressColleagues: addressableByMe({ own, selfID: id, roster }),
                 workingInOwnScratch: AgentWorkspace.isOwnScratch({ agentID: id, directory: text("directory") }),
               } satisfies Output
             }),
@@ -193,5 +161,5 @@ export const layer = Layer.effectDiscard(
 export const node = makeLocationNode({
   name: "tool/self",
   layer,
-  deps: [ToolRegistry.node, AgentV2.node, PermissionV2.node],
+  deps: [ToolRegistry.node, AgentV2.node],
 })

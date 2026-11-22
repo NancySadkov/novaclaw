@@ -63,3 +63,48 @@ test("owner questions are expanded and a failed reply keeps its text and retry i
   expect(textarea.value).toBe("")
   expect(host.querySelector('[role="alert"]')).toBeNull()
 })
+
+test("a colleague is shown by its current name, never its id or session id", async () => {
+  const host = document.createElement("div")
+  document.body.append(host)
+  const messages = [
+    {
+      id: "msg_ask",
+      type: "colleague",
+      sender: "xenia",
+      senderSessionID: "ses_xenia",
+      turn: "ask",
+      text: "Can you look at the mail?",
+      time: { created: 1 },
+    },
+    {
+      id: "msg_user",
+      type: "user",
+      text: "Please check the ledger.",
+      origin: { via: "agent", sessionID: "ses_xenia", label: "xenia", relation: "peer", names: { xenia: "Xenia" } },
+      time: { created: 2 },
+    },
+  ] as unknown as SessionMessage[]
+  dispose = render(
+    () => (
+      <MarkedContext.Provider
+        value={{ parser: { parse: async (text: string) => text }, resolveFile: () => undefined } as never}
+      >
+        <NativeTranscript
+          messages={messages}
+          status={{ type: "idle" } as never}
+          agentName={(id) => (id === "xenia" ? "Elara" : undefined)}
+          onReplyColleague={async () => undefined}
+        />
+      </MarkedContext.Provider>
+    ),
+    host,
+  )
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  const text = host.textContent ?? ""
+  expect(text).toContain("Elara asked")
+  expect(text).not.toContain("xenia")
+  expect(text).not.toContain("Xenia")
+  expect(text).not.toContain("ses_")
+  expect(host.querySelector('textarea[aria-label="Reply to Elara"]')).not.toBeNull()
+})

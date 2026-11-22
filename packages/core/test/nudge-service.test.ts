@@ -155,7 +155,7 @@ describe("NudgeService", () => {
     }),
   )
 
-  it.effect("🔴 an INTERACTIVE officer claims no nudge; an unattended one still does", () =>
+  it.effect("🔴 an INTERACTIVE officer still gets the nudges its own work triggers", () =>
     Effect.gen(function* () {
       const service = yield* NudgeService.Service
       const agents = yield* AgentConfigStore.Service
@@ -186,22 +186,13 @@ describe("NudgeService", () => {
       }
       const event = { type: "tool" as const, phase: "before" as const, id: "probe", name: "bash", input: {} }
       expect(
-        yield* service.claim({
+        (yield* service.claim({
           sessionID: SessionSchema.ID.make("ses_interactive-officer"),
           agentID: "interactive-officer",
           directory: process.cwd(),
           event,
-        }),
-      ).toEqual([])
-      expect(
-        yield* service.beforeTool({
-          sessionID: "ses_interactive-officer",
-          agentID: "interactive-officer",
-          callID: "probe",
-          name: "bash",
-          arguments: {},
-        }),
-      ).toBeUndefined()
+        })).map((item) => item.id),
+      ).toEqual(["probe"])
       expect(
         (yield* service.claim({
           sessionID: SessionSchema.ID.make("ses_unattended-officer"),
@@ -210,6 +201,40 @@ describe("NudgeService", () => {
           event,
         })).map((item) => item.id),
       ).toEqual(["probe"])
+    }),
+  )
+
+  it.effect("an INTERACTIVE officer gets no ambient clock nudge; an unattended one does", () =>
+    Effect.gen(function* () {
+      const service = yield* NudgeService.Service
+      const agents = yield* AgentConfigStore.Service
+      const { db } = yield* Database.Service
+      const nudge = { id: "hourly", name: "Hourly", hook: { type: "interval" as const, minutes: 60 }, text: "Check in" }
+      for (const [agent, operationMode] of [
+        ["interactive-clock", "interactive"],
+        ["unattended-clock", "unattended"],
+      ] as const) {
+        yield* agents.setLayers(agent, [{ operationMode, nudges: [nudge] }])
+        yield* db
+          .insert(SessionTable)
+          .values({
+            id: SessionSchema.ID.make(`ses_${agent}`),
+            agent,
+            slug: agent,
+            directory: process.cwd(),
+            title: agent,
+            version: "test",
+          })
+          .run()
+          .pipe(Effect.orDie)
+      }
+      const event = { type: "clock" as const, at: new Date() }
+      const claimed = (agent: string) =>
+        service
+          .claim({ sessionID: SessionSchema.ID.make(`ses_${agent}`), agentID: agent, directory: process.cwd(), event })
+          .pipe(Effect.map((items) => items.map((item) => item.id)))
+      expect(yield* claimed("interactive-clock")).not.toContain("hourly")
+      expect(yield* claimed("unattended-clock")).toContain("hourly")
     }),
   )
 

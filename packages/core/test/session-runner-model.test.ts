@@ -216,6 +216,40 @@ describe("SessionRunnerModel", () => {
     }),
   )
 
+  it.effect("🔴 a configured thinking effort is fit to what the endpoint accepts, not passed through raw", () =>
+    Effect.gen(function* () {
+      const configured = ModelV2.Info.make({
+        ...model({ type: "aisdk", package: "@ai-sdk/openai-compatible", url: "http://spark.test:8010/v1" }),
+        request: { headers: {}, body: { reasoning_effort: "high", custom_extension: { enabled: true } } },
+      })
+      const resolved = yield* SessionRunnerModel.fromCatalogModel(
+        configured,
+        undefined,
+        undefined,
+        undefined,
+        true,
+        ["none", "low", "medium", "xhigh"],
+      )
+      expect(resolved.route.defaults.http?.body).toEqual({ custom_extension: { enabled: true } })
+      const wire = (request: ReturnType<typeof LLM.request>) =>
+        LLMClient.prepare(request).pipe(Effect.map((prepared) => JSON.parse(prepared.bodyText!) as Record<string, unknown>))
+      expect((yield* wire(LLM.request({ model: resolved, prompt: "hi" }))).reasoning_effort).toBe("xhigh")
+      const short = LLM.request({ model: resolved, prompt: "hi", providerOptions: { openai: { reasoningEffort: "none" } } })
+      expect((yield* wire(short)).reasoning_effort).toBe("none")
+    }),
+  )
+
+  it.effect("the Anthropic route keeps a configured reasoning_effort in its raw body, as before", () =>
+    Effect.gen(function* () {
+      const configured = ModelV2.Info.make({
+        ...model({ type: "aisdk", package: "@ai-sdk/anthropic", url: "https://anthropic.example/v1" }),
+        request: { headers: {}, body: { reasoning_effort: "high" } },
+      })
+      const resolved = yield* SessionRunnerModel.fromCatalogModel(configured)
+      expect(resolved.route.defaults.http?.body).toEqual({ reasoning_effort: "high" })
+    }),
+  )
+
   it.effect("marks the official DeepSeek endpoint as requiring reasoning-content replay", () =>
     Effect.gen(function* () {
       const resolved = yield* SessionRunnerModel.fromCatalogModel(
@@ -409,9 +443,9 @@ describe("SessionRunnerModel", () => {
       expect(resolved.route.defaults.http?.body).toEqual({
         custom_extension: { enabled: true },
         store: false,
-        reasoning_effort: "high",
         repetition_penalty: 1.05,
       })
+      expect(resolved.route.defaults.providerOptions?.openai).toEqual({ reasoningEffort: "high" })
     }),
   )
 

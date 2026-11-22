@@ -166,41 +166,17 @@ describe("ToolRegistry settlement of an unadvertised name", () => {
     }),
   )
 
-  it.effect("omits tools the turn's permissions removed", () =>
-    Effect.gen(function* () {
-      const service = yield* ToolRegistry.Service
-      yield* service.register({ read: echo(), write: Tool.withPermission(echo(), "edit") })
-      const materialized = yield* service.materialize([{ action: "edit", resource: "*", effect: "deny" }])
-
-      const text = message(yield* materialized.settle(call("write_file")))
-      expect(text).toBe(ToolRuntime.unknownToolMessage("write_file", ["read"]))
-      expect(text).toContain("Available tools: read.")
-      expect(text).not.toContain("Did you mean")
-    }),
-  )
-
   it.effect("uses the routed horizon for definitions, settlement, and unknown-tool recovery", () =>
     Effect.gen(function* () {
       const service = yield* ToolRegistry.Service
       yield* service.register({ read: echo(), write: echo(), apply_patch: echo() })
-      const materialized = yield* service.materialize([], (name) => name !== "write")
+      const materialized = yield* service.materialize((name) => name !== "write")
 
       expect(materialized.definitions.map((definition) => definition.name)).toEqual(["read", "apply_patch"])
       expect((yield* materialized.settle(call("read"))).result.type).toBe("json")
       expect(message(yield* materialized.settle(call("write")))).toBe(
         ToolRuntime.unknownToolMessage("write", ["read", "apply_patch"]),
       )
-    }),
-  )
-
-  it.effect("cannot route a permission-withdrawn tool back onto the horizon", () =>
-    Effect.gen(function* () {
-      const service = yield* ToolRegistry.Service
-      yield* service.register({ read: echo(), write: Tool.withPermission(echo(), "edit") })
-      const materialized = yield* service.materialize([{ action: "edit", resource: "*", effect: "deny" }], () => true)
-
-      expect(materialized.definitions.map((definition) => definition.name)).toEqual(["read"])
-      expect(message(yield* materialized.settle(call("write")))).toContain("Available tools: read.")
     }),
   )
 
@@ -241,7 +217,7 @@ describe("ToolRegistry settlement of an unadvertised name", () => {
       expect(before.deferred.map((source) => [source.definition.name, source.server])).toEqual([["rare", "core"]])
       expect((yield* before.settle(call("rare"))).result).toEqual({ type: "json", value: { ok: true } })
 
-      const after = yield* service.materialize([], () => true, new Set(["rare"]))
+      const after = yield* service.materialize(() => true, new Set(["rare"]))
       const settled = yield* after.settle({
         sessionID,
         ...identity,
@@ -271,19 +247,13 @@ describe("ToolRegistry settlement of an unadvertised name", () => {
           execute: () => Effect.succeed({ ok: true }),
         }),
       })
-      const before = yield* service.materialize([], undefined, undefined, undefined, 820)
+      const before = yield* service.materialize(undefined, undefined, undefined, 820)
       expect(before.definitions.map((tool) => tool.name)).toEqual(["tool_search", "tool_call"])
       expect(before.deferred.map((tool) => tool.definition.name)).toEqual(["bulky"])
       expect((yield* before.settle(call("bulky"))).result).toEqual({ type: "json", value: { ok: true } })
-      const after = yield* service.materialize([], undefined, new Set(["bulky"]), undefined, 820)
+      const after = yield* service.materialize(undefined, new Set(["bulky"]), undefined, 820)
       expect((yield* after.settle(call("bulky"))).result).toEqual({ type: "json", value: { ok: true } })
-      const denied = yield* service.materialize(
-        [{ action: "bulky", resource: "*", effect: "deny" }],
-        undefined,
-        new Set(["bulky"]),
-        undefined,
-        820,
-      )
+      const denied = yield* service.materialize((name) => name !== "bulky", new Set(["bulky"]), undefined, 820)
       expect(denied.deferred).toHaveLength(0)
       expect((yield* denied.settle(call("bulky"))).result.type).toBe("error")
     }),

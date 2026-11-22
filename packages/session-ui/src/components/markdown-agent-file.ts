@@ -1,4 +1,4 @@
-import { AGENT_FILE_PATH_ATTRIBUTE, type HostFileResolver } from "@novaclaw/ui/context/marked"
+import { AGENT_FILE_PATH_ATTRIBUTE, AGENT_MEDIA_ATTRIBUTE, type HostFileResolver } from "@novaclaw/ui/context/marked"
 
 export function handleAgentFileClick(event: MouseEvent, getResolver: () => HostFileResolver | undefined): boolean {
   const target = event.target
@@ -8,6 +8,9 @@ export function handleAgentFileClick(event: MouseEvent, getResolver: () => HostF
 
   event.preventDefault()
   const path = anchor.getAttribute(AGENT_FILE_PATH_ATTRIBUTE)
-  if (path) getResolver()?.download(path)
+  if (!path) return true
+  const resolver = getResolver()
+  if (anchor.hasAttribute(AGENT_MEDIA_ATTRIBUTE) && resolver?.play) resolver.play(path, anchor)
+  else resolver?.download(path)
   return true
 }

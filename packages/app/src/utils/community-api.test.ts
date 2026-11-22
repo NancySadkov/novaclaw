@@ -7,9 +7,11 @@ const PANEL_SOURCE = readFileSync(
   new URL("../pages/home-screen/community-network.tsx", import.meta.url),
   "utf8",
 )
+const SWARM_SOURCE = readFileSync(new URL("../pages/home-screen/swarm-instances.tsx", import.meta.url), "utf8")
 
 const api = stripComments(API_SOURCE)
 const panel = stripComments(PANEL_SOURCE)
+const swarm = stripComments(SWARM_SOURCE)
 
 const functions = [...api.matchAll(/export function (community\w+)\([\s\S]*?\n\}/g)].map((match) => ({
   name: match[1]!,
@@ -60,7 +62,12 @@ describe("the community client never invents a value for a failed read", () => {
     expect(panel.match(BARE_RESOURCE)).toBeNull()
     expect(panel).toContain("createSettledResource(")
 
-    expect(panel.match(/createSettledResource\(/g)?.length ?? 0).toBe(13)
+    expect(panel.match(/createSettledResource\(/g)?.length ?? 0).toBe(14)
+  })
+
+  test("🔴 and the Swarm sections beside it do the same", () => {
+    expect(swarm.match(BARE_RESOURCE)).toBeNull()
+    expect(swarm.match(/createSettledResource\(/g)?.length ?? 0).toBe(3)
   })
 
   test("🔴 the door does not read a missing answer as JOINED", () => {

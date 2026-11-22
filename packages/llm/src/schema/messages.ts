@@ -185,6 +185,7 @@ export type ContentPart = Schema.Schema.Type<typeof ContentPart>
 export class Message extends Schema.Class<Message>("LLM.Message")({
   id: Schema.optional(Schema.String),
   role: MessageRole,
+  name: Schema.optional(Schema.String),
   content: Schema.Array(ContentPart),
   metadata: Schema.optional(Schema.Record(Schema.String, Schema.Unknown)),
   native: Schema.optional(Schema.Record(Schema.String, Schema.Unknown)),
@@ -275,6 +276,7 @@ export class LLMRequest extends Schema.Class<LLMRequest>("LLM.Request")({
   responseFormat: Schema.optional(ResponseFormat),
   cache: Schema.optional(CachePolicy),
   metadata: Schema.optional(Schema.Record(Schema.String, Schema.Unknown)),
+  firstResponseMs: Schema.optional(Schema.Number),
 }) {}
 
 export namespace LLMRequest {
@@ -295,6 +297,7 @@ export namespace LLMRequest {
     responseFormat: request.responseFormat,
     cache: request.cache,
     metadata: request.metadata,
+    firstResponseMs: request.firstResponseMs,
   })
 
   export const update = (request: LLMRequest, patch: Partial<Input>) => {

@@ -3,10 +3,10 @@ export * as Agent from "./agent"
 import { Schema } from "effect"
 import { optional } from "./schema"
 import { Model } from "./model"
-import { Permission } from "./permission"
 import { Quality } from "./quality"
 import { NonNegativeInt, PositiveInt, statics } from "./schema"
 import { HorizonDays } from "./scratch-horizon"
+import { AdhocTools } from "./adhoc-tools"
 
 export const ID = Schema.String.pipe(Schema.brand("AgentV2.ID"))
 export type ID = typeof ID.Type
@@ -21,6 +21,7 @@ export interface Info extends Schema.Schema.Type<typeof Info> {}
 export const Info = Schema.Struct({
   id: ID,
   model: Model.Ref.pipe(optional),
+  personality: Schema.String.pipe(optional),
   system: Schema.String.pipe(optional),
   name: Schema.String.pipe(optional),
   title: Schema.String.pipe(optional),
@@ -28,6 +29,7 @@ export const Info = Schema.Struct({
   superior: ID.pipe(optional),
   avatar: Schema.String.pipe(optional),
   horizonDays: HorizonDays.pipe(optional),
+  scratchCleanup: Schema.Boolean.pipe(optional),
   toolLabels: Schema.Boolean.pipe(optional),
   needsTaxonomy: Model.Requirement.pipe(optional),
   description: Schema.String.pipe(optional),
@@ -37,7 +39,7 @@ export const Info = Schema.Struct({
     title: Schema.String,
     task: Schema.String,
   }).pipe(optional),
-  permissionMode: Schema.Literals(["plan", "ask", "bypass", "yolo"]).pipe(optional),
+  fullAccess: Schema.Boolean.pipe(optional),
   strict: Schema.Struct({
     enabled: Schema.Boolean.pipe(optional),
     verification: Schema.Boolean.pipe(optional),
@@ -49,16 +51,29 @@ export const Info = Schema.Struct({
     executionTokens: Schema.Finite.pipe(optional),
     reasoningTokens: Schema.Finite.pipe(optional),
   }).pipe(optional),
-  shortChat: Schema.Boolean.pipe(optional),
   kind: Schema.Literals(["agent", "chat", "human"]).pipe(optional),
   service: Schema.Boolean.pipe(optional),
   operationMode: Schema.Literals(["interactive", "unattended"]).pipe(optional),
+  exitReminders: Schema.Boolean.pipe(optional),
   goal: Schema.String.pipe(optional),
   teamCoordination: Schema.Boolean.pipe(optional),
   contextBudget: Schema.Boolean.pipe(optional),
   surgicalEdits: Schema.Boolean.pipe(optional),
   quality: Schema.Boolean.pipe(optional),
   qualityConfig: Quality.Config.pipe(optional),
+  voice: Schema.Boolean.pipe(optional),
+  voiceName: Schema.String.pipe(optional),
+  voiceStyle: Schema.String.pipe(optional),
+  voiceEmotional: Schema.Boolean.pipe(optional),
+  voiceAlways: Schema.Boolean.pipe(optional),
+  visualDelivery: Schema.Boolean.pipe(optional),
+  emojiReactions: Schema.Boolean.pipe(optional),
+  touchDelivery: Schema.Boolean.pipe(optional),
+  touchArrival: Schema.Literals(["thought", "tool"]).pipe(optional),
+  visceralMode: Schema.Boolean.pipe(optional),
+  visceralSyntax: Schema.Literals(["acting", "bracket", "tilde"]).pipe(optional),
+  visceralMark: Schema.String.pipe(optional),
+  worldActions: Schema.Array(Schema.String).pipe(optional),
   context: Schema.Struct({
     enabled: Schema.Boolean.pipe(optional),
     profiles: Schema.Record(Schema.String, Schema.Record(Schema.String, Schema.Int)).pipe(optional),
@@ -66,7 +81,6 @@ export const Info = Schema.Struct({
   compaction: Schema.Struct({
     auto: Schema.Boolean.pipe(optional),
     prune: Schema.Boolean.pipe(optional),
-    summarize: Schema.Boolean.pipe(optional),
     keep: Schema.Struct({ tokens: NonNegativeInt.pipe(optional) }).pipe(optional),
     buffer: NonNegativeInt.pipe(optional),
     threshold: Schema.Int.pipe(optional),
@@ -80,22 +94,25 @@ export const Info = Schema.Struct({
     }),
   ]).pipe(optional),
   tools: Schema.Record(Schema.String, Schema.Boolean).pipe(optional),
-  reasoningBudget: NonNegativeInt.pipe(optional),
+  reasoningBudget: Schema.Union([NonNegativeInt, Schema.Literal("unlimited")]).pipe(optional),
   maxToolTimeoutMs: PositiveInt.pipe(optional),
   schedulerSliceMinutes: PositiveInt.pipe(optional),
   noSubstitute: Schema.Boolean.pipe(optional),
   runtimeHeartbeatMinutes: PositiveInt.pipe(optional),
+  stuckCompactionThreshold: PositiveInt.pipe(optional),
+  unansweredMessageNudges: Schema.Boolean.pipe(optional),
+  colleagueMessageIntervalMinutes: PositiveInt.pipe(optional),
+  adhocTools: AdhocTools.Info.pipe(optional),
   mode: Schema.Literals(["subagent", "primary", "all"]),
   hidden: Schema.Boolean,
   paused: Schema.Boolean.pipe(optional),
   color: Color.pipe(optional),
   steps: PositiveInt.pipe(optional),
-  permissions: Permission.Ruleset,
 })
   .annotate({ identifier: "AgentV2.Info" })
   .pipe(
     statics((schema) => ({
-      empty: (id: ID) => schema.make({ id, mode: "all", hidden: false, permissions: [] }),
+      empty: (id: ID) => schema.make({ id, mode: "all", hidden: false }),
     })),
   )
 

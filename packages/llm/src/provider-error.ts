@@ -90,7 +90,8 @@ const QUOTA_BODY =
 export const isQuotaBody = (message: string): boolean => QUOTA_BODY.test(message)
 
 const REASONING_EFFORT_PARAM = /reasoning[_ .]?effort/i
-const REASONING_EFFORT_REFUSAL = /not supported|unsupported|does not support|not valid|unrecognized/i
+const REASONING_EFFORT_REFUSAL =
+  /not supported|unsupported|does not support|not valid|invalid|unrecognized|unexpected|not allowed/i
 
 const MANDATORY_REASONING_SUBJECT = /\b(?:reasoning|thinking)\b/i
 const MANDATORY_REASONING_FORCED =
@@ -100,24 +101,34 @@ export const isReasoningEffortUnsupported = (message: string): boolean =>
   (REASONING_EFFORT_PARAM.test(message) && REASONING_EFFORT_REFUSAL.test(message)) ||
   (MANDATORY_REASONING_SUBJECT.test(message) && MANDATORY_REASONING_FORCED.test(message))
 
+const LISTED_NOUN = String.raw`(?:supported|allowed|valid|accepted)\s+(?:values?|types?|options?|levels?|efforts?)`
+
 const ALLOWED_LISTS: readonly RegExp[] = [
-  /\bsupported values?\s*(?:are)?\s*:?\s*\[([^\]]+)\]/i,
-  /\b(?:only supports?|only accepts?|supported values?\s*(?:are)?\s*:?|allowed values?\s*(?:are)?\s*:?|valid values?\s*(?:are)?\s*:?|must be one of|expected one of)\s*(.+)$/i,
+  new RegExp(String.raw`\b${LISTED_NOUN}\s*(?:are)?\s*:?\s*\[([^\]]+)\]`, "i"),
+  new RegExp(
+    String.raw`\b(?:only supports?|only accepts?|${LISTED_NOUN}\s*(?:are|include)?\s*:?|must be one of|expected one of)\s*(.+)$`,
+    "i",
+  ),
 ]
 
 export const effortRank = (effort: ReasoningEffort): number => (ReasoningEfforts as readonly string[]).indexOf(effort)
 
-export const reasoningEffortFloorFrom = (message: string): ReasoningEffort | undefined => {
+const isEffort = (token: string): token is ReasoningEffort => (ReasoningEfforts as readonly string[]).includes(token)
+
+export const acceptedReasoningEffortsFrom = (
+  message: string,
+  refused?: ReasoningEffort,
+): readonly ReasoningEffort[] | undefined => {
   if (!isReasoningEffortUnsupported(message)) return undefined
   for (const pattern of ALLOWED_LISTS) {
     const listed = pattern.exec(message)?.[1]
     if (listed === undefined) continue
-    const allowed = (listed.match(/[a-z]+/gi) ?? [])
-      .map((token) => token.toLowerCase())
-      .filter((token): token is ReasoningEffort => (ReasoningEfforts as readonly string[]).includes(token))
-    if (allowed.length > 0) return allowed.reduce((low, next) => (effortRank(next) < effortRank(low) ? next : low))
+    const allowed = new Set((listed.match(/[a-z]+/gi) ?? []).map((token) => token.toLowerCase()).filter(isEffort))
+    if (allowed.size === 0) continue
+    if (refused !== "none") allowed.add("none")
+    return ReasoningEfforts.filter((effort) => allowed.has(effort))
   }
-  return "minimal"
+  return ReasoningEfforts.filter((effort) => effort !== "none")
 }
 
 export const mediaLimitFailure = (failure: unknown): number | undefined => {

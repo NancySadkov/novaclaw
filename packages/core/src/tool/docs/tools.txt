@@ -9,11 +9,12 @@ its arguments and its result. Nothing runs off-screen.
 
 - **Files** — read, write, edit, apply a patch, glob, grep, move to Trash, revert.
 - **Shell** — run a command, run JavaScript.
-- **Web** — search, fetch a page.
+- **Web** - search, fetch a page, and drive a browser of its own with no window on your
+  screen.
 - **Agents** — start a helper, wait for it, hand back a result, ask you a question, keep
   a to-do list.
 - **Knowledge** — the memory (`kb`), skills, recipes, and this manual.
-- **Configuration** — change instance settings, adjust permissions.
+- **Configuration** — change instance settings (needs full access).
 - **System** — check resource pressure, drive the desktop, message an account.
 
 ## Not everything is loaded at once

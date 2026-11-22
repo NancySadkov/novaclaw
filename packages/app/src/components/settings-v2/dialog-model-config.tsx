@@ -180,8 +180,10 @@ export const ModelConfigScreen: Component<{
       const value = bodyEffort(init)
       return typeof value === "string" && (THINKING_EFFORTS as readonly string[]).includes(value) ? value : ""
     })(),
+    namedSpeakers:
+      (init as { request?: { body?: Record<string, unknown> } } | undefined)?.request?.body?.["namedSpeakers"] === true,
     deviceConcurrency: initialOwn?.concurrency === undefined ? "" : String(initialOwn.concurrency),
-    minRunSeconds: initialOwn?.minRunMs === undefined ? String(Math.round(inheritedMinRunMs / 1000)) : String(Math.round(initialOwn.minRunMs / 1000)),
+    minRunSeconds: initialOwn?.minRunMs === undefined ? "" : String(Math.round(initialOwn.minRunMs / 1000)),
     prefillTimeoutSeconds:
       initialOwn?.prefillTimeoutMs === undefined ? "" : String(Math.round(initialOwn.prefillTimeoutMs / 1000)),
     taxonomy: (init.taxonomy ?? "usual") as Taxonomy,
@@ -305,6 +307,7 @@ export const ModelConfigScreen: Component<{
     else delete body.thinkingBudget
     if (form.thinkingEffort) body.reasoning_effort = form.thinkingEffort
     else delete body.reasoning_effort
+    if (form.namedSpeakers || body.namedSpeakers !== undefined) body.namedSpeakers = form.namedSpeakers
 
     const {
       retry: _retiredRetry,
@@ -829,6 +832,21 @@ export const ModelConfigScreen: Component<{
                         : language.t(`settings.models.config.thinkingEffort.value.${option}` as never)
                     }
                     onSelect={(option) => setForm("thinkingEffort", option ?? "")}
+                  />
+                </SettingsRowV2>
+                <SettingsRowV2
+                  title={language.t("settings.models.config.namedSpeakers.name")}
+                  info={
+                    <>
+                      {language.t("settings.models.config.namedSpeakers.desc")}{" "}
+                      {language.t("settings.models.config.namedSpeakers.desc.more")}
+                    </>
+                  }
+                >
+                  <Switch
+                    data-action="settings-model-named-speakers"
+                    checked={form.namedSpeakers}
+                    onChange={(checked) => setForm("namedSpeakers", checked)}
                   />
                 </SettingsRowV2>
               </SettingsListV2>

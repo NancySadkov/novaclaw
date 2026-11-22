@@ -18,7 +18,6 @@ const officer = (id: string, superior?: string, kind?: "agent" | "chat" | "human
     id: AgentV2.ID.make(id),
     mode: "primary",
     hidden: false,
-    permissions: [],
     ...(superior === undefined ? {} : { superior: AgentV2.ID.make(superior) }),
     ...(kind === undefined ? {} : { kind }),
   })
@@ -46,7 +45,6 @@ describe("officer team chat membership", () => {
         id: AgentV2.ID.make("worker"),
         mode: "subagent",
         hidden: false,
-        permissions: [],
         superior: AgentV2.ID.make("theron"),
       }),
     ]

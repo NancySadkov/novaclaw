@@ -1,4 +1,5 @@
 import { generateKeyPairSync } from "node:crypto"
+import { allowAll } from "./lib/access"
 import { describe, expect } from "bun:test"
 import { readFileSync } from "node:fs"
 import { Effect, Layer } from "effect"
@@ -7,6 +8,7 @@ import { CommunityConsent } from "@novaclaw/core/community/consent"
 import { CommunityContacts } from "@novaclaw/core/community/contacts"
 import { CommunityMessage } from "@novaclaw/core/community/message"
 import { CommunityAnswer } from "@novaclaw/core/community/answer"
+import { CommunityAnnouncement } from "@novaclaw/core/community/announcement"
 import { CommunityObservation } from "@novaclaw/core/community/observation"
 import { CommunityPeers } from "@novaclaw/core/community/peers"
 import { CommunityPost } from "@novaclaw/core/community/post"
@@ -17,7 +19,6 @@ import { CommunityTransport } from "@novaclaw/core/community/transport"
 import { Database } from "@novaclaw/core/database/database"
 import { LayerNode } from "@novaclaw/core/effect/layer-node"
 import { InstanceIdentityStore } from "@novaclaw/core/instance-identity-store"
-import { PermissionV2 } from "@novaclaw/core/permission"
 import { Tool } from "@novaclaw/core/tool/tool"
 import { CommunityTool } from "@novaclaw/core/tool/community"
 import { Tools } from "@novaclaw/core/tool/tools"
@@ -36,7 +37,6 @@ const captureTools = Layer.succeed(
   }),
 )
 
-const allowAll = Layer.succeed(PermissionV2.Service, PermissionV2.Service.of({ assert: () => Effect.void } as never))
 
 const it = testEffect(
   LayerNode.compile(
@@ -51,6 +51,7 @@ const it = testEffect(
       CommunitySync.node,
       CommunityObservation.node,
       CommunityAnswer.node,
+      CommunityAnnouncement.node,
     ]),
   ).pipe(Layer.provideMerge(captureTools), Layer.provideMerge(allowAll)),
 )
@@ -78,15 +79,17 @@ const CLASSIFICATION: Record<string, "foreign" | "own"> = {
   archived: "foreign",
   history: "foreign",
   dealings: "foreign",
-  peers: "own",
+  peers: "foreign",
   contacts: "own",
   status: "own",
   say: "own",
   record: "own",
   ask: "foreign",
+  message: "own",
+  announcements: "foreign",
 }
 
-const PROVEN_AT_SOURCE: Record<string, true> = { ask: true }
+const PROVEN_AT_SOURCE: Record<string, true> = { ask: true, announcements: true }
 
 describe("every community operation is classified for framing", () => {
   it.effect("🔴 the classification covers the op list EXACTLY", () =>
@@ -124,6 +127,7 @@ describe("every community operation is classified for framing", () => {
         archived: { op: "archived" },
         history: { op: "history", channel: "#NovaClaw" },
         dealings: { op: "dealings", peer },
+        peers: { op: "peers" },
       }
 
       for (const [op, kind] of Object.entries(CLASSIFICATION)) {
@@ -147,6 +151,10 @@ describe("every community operation is classified for framing", () => {
 
       expect(body, "a refusal must be rendered from our vocabulary").toContain("refusalSentence(peer, result.refused)")
       expect(body, "the peer's own bytes may never be interpolated").not.toContain("${result.refused}")
+
+      const notices = source.slice(source.indexOf('if (input.op === "announcements")'))
+      const noticeBody = notices.slice(0, notices.indexOf('if (input.op === "message")'))
+      expect(noticeBody, "announcements must reach the model framed").toContain("framedAnnouncements(held)")
     }),
   )
 

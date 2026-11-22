@@ -1,7 +1,7 @@
 export * as SessionHistory from "./history"
 
 import { and, asc, count, desc, eq, gt, lte, max, ne, notInArray, or, sql } from "drizzle-orm"
-import { DateTime, Effect, Schema } from "effect"
+import { Cause, DateTime, Effect, Schema } from "effect"
 import { Database } from "../database/database"
 import { Hash } from "../util/hash"
 import { MessageDecodeError } from "./error"
@@ -131,30 +131,46 @@ export const prefixHash = Effect.fn("SessionHistory.prefixHash")(function* (
   )
 })
 
-const prefixFingerprint = (db: DatabaseService, sessionID: SessionSchema.ID, prefixSeq: number) =>
-  db
-    .select({
-      rows: count(),
-      updatedSum: sql<number | null>`sum(${SessionMessageTable.time_updated})`,
-      updatedMax: max(SessionMessageTable.time_updated),
-    })
-    .from(SessionMessageTable)
-    .where(
-      and(
-        eq(SessionMessageTable.session_id, sessionID),
-        lte(SessionMessageTable.seq, prefixSeq),
-        notInArray(SessionMessageTable.type, PREFIX_EXCLUDED_TYPES),
-      ),
-    )
-    .get()
-    .pipe(
-      Effect.orDie,
-      Effect.map((found) => `${found?.rows ?? 0}:${found?.updatedSum ?? 0}:${found?.updatedMax ?? 0}`),
-    )
+const fingerprintFaults = new Set<string>()
 
 const PREFIX_VERDICT_LIMIT = 512
 
 const prefixVerdicts = new Map<string, { readonly fingerprint: string; readonly matches: boolean }>()
+
+export const prefixFingerprint = (db: DatabaseService, sessionID: SessionSchema.ID, prefixSeq: number) =>
+  Effect.suspend(() =>
+    db
+      .select({
+        rows: count(),
+        updatedSum: sql<string | null>`cast(sum(${SessionMessageTable.time_updated}) as text)`,
+        updatedMax: max(SessionMessageTable.time_updated),
+      })
+      .from(SessionMessageTable)
+      .where(
+        and(
+          eq(SessionMessageTable.session_id, sessionID),
+          lte(SessionMessageTable.seq, prefixSeq),
+          notInArray(SessionMessageTable.type, PREFIX_EXCLUDED_TYPES),
+        ),
+      )
+      .get(),
+  ).pipe(
+    Effect.map((found) => `${found?.rows ?? 0}:${found?.updatedSum ?? "0"}:${found?.updatedMax ?? 0}`),
+    Effect.catchCause((cause) =>
+      Effect.suspend(() => {
+        const detail = Cause.squash(cause)
+        const message = detail instanceof Error ? detail.message : String(detail)
+        const key = `${sessionID}|${message}`
+        if (fingerprintFaults.has(key)) return Effect.succeed(undefined)
+        fingerprintFaults.add(key)
+        if (fingerprintFaults.size > PREFIX_VERDICT_LIMIT) fingerprintFaults.delete(fingerprintFaults.keys().next().value!)
+        return Log.event("session.compaction.fingerprint.failed", {
+          "session.id": sessionID,
+          "session.cause": Log.fault(detail),
+        }).pipe(Effect.as(undefined))
+      }),
+    ),
+  )
 
 const rememberVerdict = (key: string, fingerprint: string, matches: boolean) => {
   prefixVerdicts.delete(key)
@@ -174,13 +190,13 @@ export const latestCompaction = Effect.fnUntraced(function* (db: DatabaseService
   if (!row) return
   const key = `${row.id}|${row.prefix_seq}|${row.prefix_hash}|${row.time_created}`
   const fingerprint = yield* prefixFingerprint(db, sessionID, row.prefix_seq)
-  const known = prefixVerdicts.get(key)
-  if (known?.fingerprint === fingerprint) return known.matches ? row : undefined
+  const known = fingerprint === undefined ? undefined : prefixVerdicts.get(key)
+  if (fingerprint !== undefined && known?.fingerprint === fingerprint) return known.matches ? row : undefined
   const actual = yield* prefixHash(db, sessionID, row.prefix_seq)
   const matches =
     actual === row.prefix_hash ||
     (yield* prefixHash(db, sessionID, row.prefix_seq, row.time_created)) === row.prefix_hash
-  rememberVerdict(key, fingerprint, matches)
+  if (fingerprint !== undefined) rememberVerdict(key, fingerprint, matches)
   if (matches) return row
   yield* Log.event("session.compaction.stale.rejected", {
     "session.id": sessionID,

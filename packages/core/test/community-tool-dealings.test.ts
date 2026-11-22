@@ -1,9 +1,11 @@
 import { generateKeyPairSync } from "node:crypto"
+import { allowAll } from "./lib/access"
 import { describe, expect } from "bun:test"
 import { Effect, Layer } from "effect"
 import { CommunityChannels } from "@novaclaw/core/community/channels"
 import { CommunityContacts } from "@novaclaw/core/community/contacts"
 import { CommunityAnswer } from "@novaclaw/core/community/answer"
+import { CommunityAnnouncement } from "@novaclaw/core/community/announcement"
 import { CommunityObservation } from "@novaclaw/core/community/observation"
 import { CommunityPeers } from "@novaclaw/core/community/peers"
 import { CommunityPost } from "@novaclaw/core/community/post"
@@ -12,7 +14,6 @@ import { CommunityTransport } from "@novaclaw/core/community/transport"
 import { Database } from "@novaclaw/core/database/database"
 import { LayerNode } from "@novaclaw/core/effect/layer-node"
 import { InstanceIdentityStore } from "@novaclaw/core/instance-identity-store"
-import { PermissionV2 } from "@novaclaw/core/permission"
 import { Tool } from "@novaclaw/core/tool/tool"
 import { CommunityTool } from "@novaclaw/core/tool/community"
 import { Tools } from "@novaclaw/core/tool/tools"
@@ -31,7 +32,6 @@ const captureTools = Layer.succeed(
   }),
 )
 
-const allowAll = Layer.succeed(PermissionV2.Service, PermissionV2.Service.of({ assert: () => Effect.void } as never))
 
 const it = testEffect(
   LayerNode.compile(
@@ -46,6 +46,7 @@ const it = testEffect(
       CommunitySync.node,
       CommunityObservation.node,
       CommunityAnswer.node,
+      CommunityAnnouncement.node,
     ]),
   ).pipe(Layer.provideMerge(captureTools), Layer.provideMerge(allowAll)),
 )

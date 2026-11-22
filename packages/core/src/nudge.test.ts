@@ -29,11 +29,43 @@ describe("Nudge", () => {
       [Nudge.DELEGATE_CHECK_ID, true, true],
       [Nudge.PROJECT_OPTIMIZATION_ID, true, true],
       [Nudge.PROJECT_CLEANUP_ID, true, true],
+      [Nudge.WORKING_FOLDER_ID, true, true],
+      [Nudge.SCRATCH_CLEANUP_ID, true, true],
       [Nudge.STEP_REASONING_ID, true, true],
       [Nudge.STEP_TOOL_ID, true, true],
       [Nudge.STEP_ANSWER_ID, true, true],
       [Nudge.MARKDOWN_BUDGET_ID, true, true],
     ])
+  })
+
+  test("the working folder reminder fires once per folder and compaction, with the listing in place of its placeholder", () => {
+    const reminder = Nudge.defaults().find((item) => item.id === Nudge.WORKING_FOLDER_ID)!
+    expect(reminder.hook).toEqual({ type: "working-folder" })
+    expect(reminder.text).toContain(Nudge.WORKING_FOLDER_PLACEHOLDER)
+    const event: Nudge.Event = { type: "working-folder", id: "/work|cmp_1", listing: "Current working folder: /work" }
+    expect(Nudge.select([reminder], event).map((match) => match.occurrence)).toEqual(["working-folder:/work|cmp_1"])
+    expect(Nudge.select([reminder], { type: "clock", at: new Date() })).toEqual([])
+    expect(Nudge.periodic("working-folder:/work|cmp_1")).toBe(false)
+    expect(Nudge.workingFolderText(reminder.text, event.listing)).toBe(
+      "Current working folder: /work\nKeep project writes inside the working folder unless the user explicitly approves a different location.",
+    )
+  })
+
+  test("the scratch cleanup warning fires once per cleanup cycle and names ./saved", () => {
+    const warning = Nudge.defaults().find((item) => item.id === Nudge.SCRATCH_CLEANUP_ID)!
+    expect(warning.hook).toEqual({ type: "scratch-cleanup" })
+    expect(warning.text).toContain("./saved")
+    expect(warning.text).toContain("trash-list.txt")
+    const cycle: Nudge.Event = { type: "scratch-cleanup", id: "elara:100" }
+    expect(Nudge.select([warning], cycle).map((match) => match.occurrence)).toEqual(["scratch-cleanup:elara:100"])
+    expect(Nudge.select([warning], { type: "clock", at: new Date() })).toEqual([])
+    expect(Nudge.ambient(cycle), "an interactive officer would never be warned").toBeFalse()
+    const prior = { occurrence: "scratch-cleanup:elara:100", firedAt: 0 }
+    expect(Nudge.deliverable({ prior, occurrence: "scratch-cleanup:elara:100", spammable: false, now: 1, compactedAfter: false })).toBeFalse()
+    expect(
+      Nudge.deliverable({ prior, occurrence: "scratch-cleanup:elara:900", spammable: false, now: 1, compactedAfter: false }),
+      "the next cycle's warning was held back until a compaction",
+    ).toBeTrue()
   })
 
   test("the former hardcoded system nudges are now explicit hooks, each selecting its own event", () => {
@@ -384,11 +416,11 @@ describe("Nudge", () => {
   })
 
   test("the judge wording is the owner's template, verbatim", () => {
-    expect(Nudge.askPrompt("Is it done?", "CTX")).toBe(
-      'CTX\n\n---\n\nGiven the above, answer exactly "yes" or "no", if the below holds: Is it done?',
+    expect(Nudge.askPrompt("Is it done?")).toBe(
+      'Given the above, answer exactly "yes" or "no", if the below holds: Is it done?',
     )
-    expect(Nudge.bodyPrompt("Write a nudge", "CTX")).toBe(
-      'CTX\n\n---\n\nGiven the above, generate a prompt fulfilling the below ```-quoted request\n```\nWrite a nudge\n```\n\nQuote result in "```"',
+    expect(Nudge.bodyPrompt("Write a nudge")).toBe(
+      'Given the above, generate a prompt fulfilling the below ```-quoted request\n```\nWrite a nudge\n```\n\nQuote result in "```"',
     )
     expect(Nudge.answeredYes("Yes.")).toBe(true)
     expect(Nudge.answeredYes("**yes** — it is done")).toBe(true)

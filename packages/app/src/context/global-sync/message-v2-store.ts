@@ -67,6 +67,7 @@ export function createNativeMessageStore(client: NovaclawClient) {
       setData("terminalReconcile", sessionID, generation)
       void load(sessionID).catch(() => {})
     }
+    if (event.type === "session.next.compaction.ended") void load(sessionID).catch(() => {})
   }
 
   const load = (
@@ -160,6 +161,7 @@ export function createNativeMessageStore(client: NovaclawClient) {
   return {
     data,
     messages: (sessionID: string): SessionMessage[] | undefined => data.messages[sessionID],
+    sessions: (): string[] => Object.keys(data.messages),
     apply,
     load,
     reconcileAll,

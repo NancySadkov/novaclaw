@@ -1,4 +1,7 @@
-import { Component, createMemo, createSignal, For, Index, onCleanup, onMount, Show } from "solid-js"
+import { Component, createEffect, createMemo, createSignal, For, Index, onCleanup, onMount, Show } from "solid-js"
+import { createStore } from "solid-js/store"
+import { Persist, persisted } from "@/utils/persist"
+import { TextInputV2 } from "@novaclaw/ui/v2/text-input-v2"
 import { useNavigate } from "@solidjs/router"
 import {
   DragDropProvider,
@@ -16,7 +19,7 @@ import { useConfirm } from "@/components/dialog-confirm"
 import { useExpertise } from "@/context/expertise"
 import { useGlobal } from "@/context/global"
 import { useLanguage } from "@/context/language"
-import { ServerConnection, useServer } from "@/context/server"
+import { ServerConnection, serverName, useServer } from "@/context/server"
 import { showToast } from "@/utils/toast"
 import { failureDescription } from "@/utils/failure-copy"
 import { createSettledResource } from "@/utils/settled-resource"
@@ -24,25 +27,13 @@ import { registeredApps, type HomeApp } from "@/apps/registry"
 import { listDeployedRecipes, undeployRecipe, type RecipeDeployment } from "@/utils/recipe-api"
 import { createRecipeLauncher } from "@/components/recipe-launcher"
 import { AppTile } from "./app-tile"
-import { HelpTour, HELP_SEEN_KEY } from "./help-tour"
+import { HelpTour } from "./help-tour"
 import { createHomeTileClickGuard } from "./home-tile-click-guard"
 import { NewAgentBar } from "./new-agent-bar"
 
 const PER_PAGE = 24
 
-const ORDER_KEY = "novaclaw.home.order"
-
 const RENAMED_IDS: Readonly<Record<string, string>> = { chats: "contacts", tasks: "contacts" }
-
-function loadOrder(): string[] {
-  try {
-    const parsed: unknown = JSON.parse(localStorage.getItem(ORDER_KEY) ?? "[]")
-    if (!Array.isArray(parsed)) return []
-    return parsed.filter((id): id is string => typeof id === "string").map((id) => RENAMED_IDS[id] ?? id)
-  } catch {
-    return []
-  }
-}
 
 function applyOrder(apps: HomeApp[], order: string[]): HomeApp[] {
   const byId = new Map(apps.map((app) => [app.id, app]))
@@ -99,7 +90,41 @@ export const HomeScreen: Component = () => {
     () => connection()?.http,
     (http) => listDeployedRecipes(http),
   )
-  const [contextTarget, setContextTarget] = createSignal<{ recipe: RecipeDeployment; x: number; y: number }>()
+  type ContextTarget =
+    | { readonly kind: "recipe"; readonly recipe: RecipeDeployment; readonly x: number; readonly y: number }
+    | { readonly kind: "instance"; readonly key: string; readonly label: string; readonly x: number; readonly y: number }
+  const [contextTarget, setContextTarget] = createSignal<ContextTarget>()
+  const [renaming, setRenaming] = createSignal<string | undefined>(undefined)
+  const [home, setHome, , homeReady] = persisted(
+    Persist.global("home"),
+    createStore({ order: [] as string[], helpSeen: false }),
+  )
+  const shortcutApps = createMemo<HomeApp[]>(() =>
+    server.shortcuts.map((shortcut) => {
+      const connected = () => server.key === shortcut.key
+      const target = () => server.list.find((conn) => ServerConnection.key(conn) === shortcut.key)
+      return {
+        id: `instance:${shortcut.key}`,
+        title: shortcut.label,
+        icon: "community",
+        tile: "/assets/skin/glyphs/swarm-generated.png",
+        tileNeedsFrame: true,
+        accent: connected() ? "#34d399" : "#7062ae",
+        source: "builtin",
+        get subtitle() {
+          return connected() ? "Connected · click to disconnect" : `Connect to ${target() ? serverName(target()) : shortcut.key}`
+        },
+        open: () => {
+          if (connected()) {
+            server.disconnect()
+            return
+          }
+          if (target()) server.setActive(ServerConnection.Key.make(shortcut.key))
+          else showToast({ variant: "error", title: `${shortcut.label} is no longer in your instances` })
+        },
+      } satisfies HomeApp
+    }),
+  )
   const launcher = createRecipeLauncher(connection)
   const deployedApps = createMemo<HomeApp[]>(() =>
     (deployed() ?? []).map((recipe) => ({
@@ -114,10 +139,12 @@ export const HomeScreen: Component = () => {
     })),
   )
   const { atLeast } = useExpertise()
-  const [order, setOrder] = createSignal<string[]>(loadOrder())
+  const order = () => home.order.map((id) => RENAMED_IDS[id] ?? id)
+  const setOrder = (next: string[] | ((ids: string[]) => string[])) =>
+    setHome("order", typeof next === "function" ? next(order()) : next)
   const apps = createMemo<HomeApp[]>(() =>
     applyOrder(
-      [...builtins(), ...manifestApps(), ...registeredApps(), ...deployedApps()].filter((app) =>
+      [...builtins(), ...shortcutApps(), ...manifestApps(), ...registeredApps(), ...deployedApps()].filter((app) =>
         atLeast(app.minLevel ?? "normal"),
       ),
       order(),
@@ -181,15 +208,7 @@ export const HomeScreen: Component = () => {
       showToast({ variant: "error", title: language.t("home.launcher.delete.failed", { app: app.title }) })
       return
     }
-    setOrder((ids) => {
-      const next = ids.filter((id) => id !== app.id)
-      try {
-        localStorage.setItem(ORDER_KEY, JSON.stringify(next))
-      } catch {
-        // localStorage unavailable — the order still applies for this session.
-      }
-      return next
-    })
+    setOrder((ids) => ids.filter((id) => id !== app.id))
     showToast({ variant: "success", title: language.t("home.launcher.delete.done", { app: app.title }) })
   }
 
@@ -240,23 +259,33 @@ export const HomeScreen: Component = () => {
     if (from < 0 || to < 0) return
     ids.splice(to, 0, ...ids.splice(from, 1))
     setOrder(ids)
-    try {
-      localStorage.setItem(ORDER_KEY, JSON.stringify(ids))
-    } catch {
-      // localStorage unavailable — the order still applies for this session.
-    }
   }
 
-  onMount(() => {
-    try {
-      if (!localStorage.getItem(HELP_SEEN_KEY)) {
-        localStorage.setItem(HELP_SEEN_KEY, "1")
-        void dialog.show(() => <HelpTour />)
-      }
-    } catch {
-      // localStorage unavailable (e.g. a non-browser test env) — just skip the tour.
-    }
+  createEffect(() => {
+    if (!homeReady() || home.helpSeen) return
+    setHome("helpSeen", true)
+    void dialog.show(() => <HelpTour />)
   })
+
+  const removeShortcut = async (key: string, label: string) => {
+    setContextTarget(undefined)
+    const proceed = await confirm({
+      title: `Remove ${label} from Home?`,
+      description: "The instance stays in Settings → Instances; only this icon goes.",
+      confirmLabel: "Remove",
+      destructive: true,
+    })
+    if (!proceed) return
+    server.unpin(ServerConnection.Key.make(key))
+    setOrder((ids) => ids.filter((id) => id !== `instance:${key}`))
+  }
+
+  const renameShortcut = (key: string, label: string) => {
+    const next = label.trim()
+    setContextTarget(undefined)
+    setRenaming(undefined)
+    if (next) server.pin(ServerConnection.Key.make(key), next)
+  }
 
   const onScroll = () => {
     if (scroller) setPage(Math.round(scroller.scrollLeft / Math.max(1, scroller.clientWidth)))
@@ -306,10 +335,23 @@ export const HomeScreen: Component = () => {
                             ? {
                                 onContextAction: (_target: HomeApp, event: MouseEvent) => {
                                   const recipe = (deployed() ?? []).find((item) => `deployed:${item.slug}` === app.id)
-                                  if (recipe) setContextTarget({ recipe, x: event.clientX, y: event.clientY })
+                                  if (recipe) setContextTarget({ kind: "recipe", recipe, x: event.clientX, y: event.clientY })
                                 },
                               }
-                            : {})}
+                            : app.id.startsWith("instance:")
+                              ? {
+                                  onContextAction: (target: HomeApp, event: MouseEvent) => {
+                                    setRenaming(undefined)
+                                    setContextTarget({
+                                      kind: "instance",
+                                      key: target.id.slice("instance:".length),
+                                      label: target.title,
+                                      x: event.clientX,
+                                      y: event.clientY,
+                                    })
+                                  },
+                                }
+                              : {})}
                         />
                       )}
                     </For>
@@ -339,14 +381,56 @@ export const HomeScreen: Component = () => {
                 top: `${Math.min(target().y, window.innerHeight - 55)}px`,
               }}
             >
-              <button
-                role="menuitem"
-                type="button"
-                class="rounded-lg px-4 py-2 text-sm text-v2-text-text-base hover:bg-v2-background-bg-layer-04"
-                onClick={() => void undeploy(target().recipe)}
-              >
-                Undeploy {target().recipe.name}
-              </button>
+              <Show when={target().kind === "recipe" ? (target() as Extract<ContextTarget, { kind: "recipe" }>) : undefined}>
+                {(recipeTarget) => (
+                  <button
+                    role="menuitem"
+                    type="button"
+                    class="rounded-lg px-4 py-2 text-sm text-v2-text-text-base hover:bg-v2-background-bg-layer-04"
+                    onClick={() => void undeploy(recipeTarget().recipe)}
+                  >
+                    Undeploy {recipeTarget().recipe.name}
+                  </button>
+                )}
+              </Show>
+              <Show when={target().kind === "instance" ? (target() as Extract<ContextTarget, { kind: "instance" }>) : undefined}>
+                {(shortcut) => (
+                  <div class="flex flex-col" data-slot="instance-shortcut-menu">
+                    <Show
+                      when={renaming() === shortcut().key}
+                      fallback={
+                        <button
+                          role="menuitem"
+                          type="button"
+                          class="rounded-lg px-4 py-2 text-left text-sm text-v2-text-text-base hover:bg-v2-background-bg-layer-04"
+                          onClick={() => setRenaming(shortcut().key)}
+                        >
+                          Rename
+                        </button>
+                      }
+                    >
+                      <form
+                        class="p-1"
+                        onSubmit={(event) => {
+                          event.preventDefault()
+                          const input = event.currentTarget.elements.namedItem("label") as HTMLInputElement | null
+                          renameShortcut(shortcut().key, input?.value ?? "")
+                        }}
+                      >
+                        <TextInputV2 appearance="base" name="label" value={shortcut().label} autofocus maxLength={40} />
+                      </form>
+                    </Show>
+                    <button
+                      role="menuitem"
+                      type="button"
+                      class="rounded-lg px-4 py-2 text-left text-sm text-v2-state-fg-danger hover:bg-v2-background-bg-layer-04"
+                      onClick={() => void removeShortcut(shortcut().key, shortcut().label)}
+                    >
+                      Remove from Home
+                    </button>
+                  </div>
+                )}
+              </Show>
             </div>
           </>
         )}

@@ -8,6 +8,7 @@ import * as ProviderShared from "../../protocols/shared"
 import { mergeJsonRecords, type LLMRequest } from "../../schema"
 import * as ProviderTimeouts from "@novaclaw/schema/provider-timeouts"
 import { RejectedParameters } from "../../rejected-parameters"
+import { firstResponseBound } from "../executor"
 
 export type JsonRequestInput<Body> = TransportPrepareInput<Body>
 
@@ -135,6 +136,32 @@ export interface HttpJsonTransport<Body, Frame> extends Transport<Body, HttpPrep
 
 export const STREAM_IDLE_TIMEOUT_MS = ProviderTimeouts.PREFILL_TIMEOUT_MS
 
+export const withFrameDeadlines = <A, E, R, E2>(
+  frames: Stream.Stream<A, E, R>,
+  firstFrameMs: number,
+  gapMs: number,
+  onTimeout: (waitedMs: number) => E2,
+): Stream.Stream<A, E | E2, R> =>
+  Stream.transformPull(frames, (pull) =>
+    Effect.sync(() => {
+      let waitMs = firstFrameMs
+      return Effect.suspend(() => {
+        const allowedMs = waitMs
+        return pull.pipe(
+          Effect.timeoutOrElse({
+            duration: Duration.millis(allowedMs),
+            orElse: () => Effect.fail(onTimeout(allowedMs)),
+          }),
+          Effect.tap(() =>
+            Effect.sync(() => {
+              waitMs = gapMs
+            }),
+          ),
+        )
+      })
+    }),
+  )
+
 export const httpJson = <Body, Frame>(input: HttpJsonInput<Body, Frame>): HttpJsonTransport<Body, Frame> => ({
   id: "http-json",
   with: (patch) => httpJson({ ...input, ...patch }),
@@ -150,23 +177,26 @@ export const httpJson = <Body, Frame>(input: HttpJsonInput<Body, Frame>): HttpJs
     ),
   frames: (prepared, request, runtime) => {
     const label = `${request.model.provider}/${request.model.route.id}`
+    const idleTimeoutMs = input.idleTimeoutMs ?? STREAM_IDLE_TIMEOUT_MS
+    const firstFrameBoundMs = firstResponseBound(
+      ProviderTimeouts.coldPrefillBoundForBody(idleTimeoutMs, prepared.bodyText.length),
+      request.firstResponseMs,
+    )
     return Stream.unwrap(
       runtime.http
-        .execute(prepared.request)
+        .execute(prepared.request, { firstResponseMs: firstFrameBoundMs })
         .pipe(
           Effect.timeoutOrElse({
-            duration: Duration.millis(input.idleTimeoutMs ?? STREAM_IDLE_TIMEOUT_MS),
+            duration: Duration.millis(firstFrameBoundMs),
             orElse: () =>
               ProviderShared.eventError(
                 label,
-                `Failed to read ${label} stream: no headers for ${
-                  input.idleTimeoutMs ?? STREAM_IDLE_TIMEOUT_MS
-                }ms (the request was issued and the endpoint never answered)`,
+                `Failed to read ${label} stream: no headers for ${firstFrameBoundMs}ms ` +
+                  "(the request was issued and the endpoint never answered)",
                 "timeout",
               ),
           }),
           Effect.map((response) => {
-            const idleTimeoutMs = input.idleTimeoutMs ?? STREAM_IDLE_TIMEOUT_MS
             const startedAt = Date.now()
             let frames = 0
             let firstFrameMs = -1
@@ -193,10 +223,10 @@ export const httpJson = <Body, Frame>(input: HttpJsonInput<Body, Frame>): HttpJs
                   }),
                 ),
                 Stream.mapError((error) => readFailure(ProviderShared.errorText(error))),
-                Stream.timeoutOrElse({
-                  duration: Duration.millis(idleTimeoutMs),
-                  orElse: () => Stream.fail(readFailure(`no frame for ${idleTimeoutMs}ms`)),
-                }),
+                (frames) =>
+                  withFrameDeadlines(frames, firstFrameBoundMs, idleTimeoutMs, (waitedMs) =>
+                    readFailure(`no frame for ${waitedMs}ms`),
+                  ),
               ),
             )
           }),

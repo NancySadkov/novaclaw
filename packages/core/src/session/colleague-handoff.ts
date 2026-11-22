@@ -224,10 +224,14 @@ const landColleagueMessage = (
     readonly recipient?: string | undefined
     readonly wake?: boolean | undefined
     readonly deferWake?: boolean | undefined
+    readonly roster: ReadonlyArray<AgentV2.Info>
   },
 ) =>
   Effect.gen(function* () {
     const human = (yield* resolveSessionMode(deps.db, args.chatID)) === "human"
+    const sender = args.label ?? String(args.from)
+    const nameOf = (id: string) => AgentV2.nameOf(id, args.roster)
+    const names = Object.fromEntries([sender, ...(args.participants ?? [])].map((id) => [id, nameOf(id)]))
     yield* SessionInput.admit(deps.db, deps.events, {
       id: SessionMessage.ID.create(),
       sessionID: args.chatID,
@@ -236,16 +240,14 @@ const landColleagueMessage = (
           ? `${args.message}${args.routedFrom === undefined ? "" : ColleagueNote.rerouteNote(args.routedFrom)}`
           : ColleagueNote.compose({
               message: args.message,
-              from: args.label ?? String(args.from),
+              from: nameOf(sender),
               turn: args.turn,
               fromWorker: args.fromWorker,
               ...(args.routedFrom === undefined ? {} : { routedFrom: args.routedFrom }),
               ...(args.participants === undefined
                 ? {}
                 : {
-                    group: args.participants.filter(
-                      (id) => id !== args.recipient && id !== (args.label ?? String(args.from)),
-                    ),
+                    group: args.participants.filter((id) => id !== args.recipient && id !== sender).map(nameOf),
                   }),
             }),
         files: [],
@@ -261,6 +263,7 @@ const landColleagueMessage = (
           ...(args.label === undefined ? {} : { label: args.label }),
           ...(args.conversation === undefined ? {} : { conversation: args.conversation }),
           ...(args.participants === undefined ? {} : { participants: [...args.participants] }),
+          names,
         },
       },
       delivery: "queue",
@@ -385,7 +388,8 @@ export const fromParts = (input: {
       return { refused: OfficerCap.refusal({ count: OfficerCap.count(roster), max }) }
     const drawn = OfficerName.pick({ taken: yield* input.takenNames, random: Math.random })
     const display = OfficerName.display(drawn)
-    yield* input.store.setLayers(drawn, [
+    const id = AgentV2.mintID()
+    yield* input.store.setLayers(id, [
       Schema.decodeUnknownSync(ConfigAgent.Info)({
         name: display,
         title: request.title,
@@ -394,7 +398,7 @@ export const fromParts = (input: {
       }),
     ])
     yield* input.refresh
-    return { id: drawn, name: display }
+    return { id, name: display }
   }),
   setSuperior: Effect.fn("ColleagueHandoff.setSuperior")(function* (request) {
     const staffing = request.bySession === undefined ? undefined : (yield* input.session(request.bySession))?.agent
@@ -446,7 +450,7 @@ export const fromParts = (input: {
             recipient,
             paused: [recipient],
             refused:
-              `NOT SENT. ${recipient} is paused (set aside), so it takes no messages until it is resumed. ` +
+              `NOT SENT. ${AgentV2.nameOf(recipient, roster)} is paused (set aside), so it takes no messages until it is resumed. ` +
               `Tell the user it is paused, or have that officer's superior or the user resume it.`,
           }
         const now = yield* Clock.currentTimeMillis
@@ -462,7 +466,11 @@ export const fromParts = (input: {
         }
         const chatID = route.kind === "officer" ? yield* openChat(input, route.recipient) : route.sessionID
         if (chatID === undefined)
-          return { delivered: false, started: false, refused: `NOT SENT. ${recipient} has no available chat.` }
+          return {
+            delivered: false,
+            started: false,
+            refused: `NOT SENT. ${AgentV2.nameOf(recipient, roster)} has no available chat.`,
+          }
         const label = sender?.parentID === undefined ? sender?.agent : String(request.from)
         const context = yield* lastPeerContext(input.db, request.from)
         const askedByRecipient = context.label === recipient
@@ -493,13 +501,15 @@ export const fromParts = (input: {
           message: request.message,
           label,
           fromWorker: route.kind === "worker-parent",
-          routedFrom: route.kind === "officer" && route.redirected ? request.colleague.trim() : undefined,
+          routedFrom:
+            route.kind === "officer" && route.redirected ? AgentV2.nameOf(request.colleague.trim(), roster) : undefined,
           turn,
           hop,
           path,
           conversation,
           wake: deferred === undefined,
           deferWake: deferred !== undefined,
+          roster,
         })
         return {
           delivered: true,
@@ -567,7 +577,7 @@ export const fromParts = (input: {
               started: false,
               paused: [...pausedRecipients],
               refused:
-                `NOT SENT. ${[...pausedRecipients].join(", ")} ${pausedRecipients.size === 1 ? "is" : "are"} paused ` +
+                `NOT SENT. ${[...pausedRecipients].map((id) => AgentV2.nameOf(id, roster)).join(", ")} ${pausedRecipients.size === 1 ? "is" : "are"} paused ` +
                 `(set aside), so ${pausedRecipients.size === 1 ? "it takes" : "they take"} no messages until resumed. ` +
                 `Tell the user, or have the user or a superior resume ${pausedRecipients.size === 1 ? "it" : "them"}.`,
             }
@@ -576,7 +586,7 @@ export const fromParts = (input: {
             missing,
             started: false,
             refused:
-              `NOT SENT. Nobody in that list works here (${missing.join(", ")}) — call \`list\` to see who ` +
+              `NOT SENT. Nobody in that list works here (${missing.map((id) => AgentV2.nameOf(id, roster)).join(", ")}) — call \`list\` to see who ` +
               `does. Do NOT tell anyone it was delivered.`,
           }
         }
@@ -632,7 +642,10 @@ export const fromParts = (input: {
             message: request.message,
             label,
             fromWorker: sender?.parentID !== undefined,
-            routedFrom: reroutedFrom.get(entry.colleague),
+            routedFrom: (() => {
+              const from = reroutedFrom.get(entry.colleague)
+              return from === undefined ? undefined : AgentV2.nameOf(from, roster)
+            })(),
             turn: announced ? "announce" : entry.turn,
             hop,
             path,
@@ -641,6 +654,7 @@ export const fromParts = (input: {
             recipient: entry.colleague,
             wake: !announced && deferred === undefined,
             deferWake: deferred !== undefined,
+            roster,
           })
           started = started || woke
         }

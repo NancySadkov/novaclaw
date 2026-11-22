@@ -79,8 +79,6 @@ const assistant = (anchor?: SessionMessage.PromptAnchor) =>
     context: {
       window: 32_000,
       estimatedTokens: 1,
-      droppedMessages: 0,
-      elidedOutputs: 0,
       findings: [],
       ...(anchor === undefined ? {} : { promptAnchor: anchor }),
     },
@@ -115,36 +113,41 @@ describe("PromptEstimate", () => {
       scope: scope(),
       anchoredResidualRatios: [0.8, 1.2, 0.8, 1.2, 0.8, 1.2, 0.8, 1.2],
     })
-    const available = PromptEstimate.capacity({ contextTokens: 256_000, outputTokens: 32_000 })
+    const available = PromptEstimate.capacity({ contextTokens: 256_000 })
 
     expect(result.marginTokens / result.estimatedTokens).toBeCloseTo(0.3, 4)
     expect(available).toEqual({
       contextTokens: 256_000,
-      responseReserveTokens: 32_000,
-      promptCeilingTokens: 224_000,
+      responseReserveTokens: 2_048,
+      promptCeilingTokens: 253_952,
     })
     expect(PromptEstimate.withMargin(result)).toBe(result.estimatedTokens + result.marginTokens)
   })
 
-  test("heuristic floors leave prompt space at every supported window while explicit output still wins", () => {
+  test("the answer floor leaves prompt space at every supported window and never exceeds a quarter", () => {
     for (let contextTokens = 4096; contextTokens <= 262144; contextTokens *= 2) {
       const capacity = PromptEstimate.capacity({
         contextTokens,
-        outputTokens: 512,
         minimumResponseReserveTokens: 20_000,
       })
       expect(capacity.promptCeilingTokens).toBeGreaterThanOrEqual(contextTokens * 0.75)
       expect(capacity.responseReserveTokens).toBeGreaterThanOrEqual(512)
       expect(capacity.promptCeilingTokens + capacity.responseReserveTokens).toBe(contextTokens)
     }
-    expect(PromptEstimate.capacity({ contextTokens: 4096, outputTokens: 3000 }).responseReserveTokens).toBe(3000)
+    expect(PromptEstimate.capacity({ contextTokens: 4096 }).responseReserveTokens).toBe(1024)
+    expect(PromptEstimate.capacity({ contextTokens: 32_000 }).responseReserveTokens).toBe(2_048)
   })
 
-  test("a declared response at least as large as the context leaves a zero prompt ceiling", () => {
-    expect(PromptEstimate.capacity({ contextTokens: 32_000, outputTokens: 32_000 }).promptCeilingTokens).toBe(0)
-    expect(PromptEstimate.capacity({ contextTokens: 32_000, outputTokens: 64_000 })).toMatchObject({
-      responseReserveTokens: 64_000,
-      promptCeilingTokens: 0,
+  test("a small window never reserves more than a quarter for the answer", () => {
+    expect(PromptEstimate.capacity({ contextTokens: 32_000 })).toEqual({
+      contextTokens: 32_000,
+      responseReserveTokens: 2_048,
+      promptCeilingTokens: 29_952,
+    })
+    expect(PromptEstimate.capacity({ contextTokens: 4096 })).toEqual({
+      contextTokens: 4096,
+      responseReserveTokens: 1024,
+      promptCeilingTokens: 3_072,
     })
   })
 
@@ -152,46 +155,96 @@ describe("PromptEstimate", () => {
     expect(
       PromptEstimate.capacity({
         contextTokens: 256_000,
-        outputTokens: 32_000,
         prefixCacheRetentionTokens: 130_000,
       }),
     ).toEqual({
       contextTokens: 256_000,
-      responseReserveTokens: 32_000,
+      responseReserveTokens: 2_048,
       prefixCacheRetentionTokens: 130_000,
-      promptCeilingTokens: 224_000,
+      promptCeilingTokens: 253_952,
     })
 
     expect(
       PromptEstimate.capacity({
         contextTokens: 64_000,
-        outputTokens: 16_000,
         prefixCacheRetentionTokens: 100_000,
       }).promptCeilingTokens,
-    ).toBe(48_000)
+    ).toBe(61_952)
 
-    const ordinary = PromptEstimate.capacity({ contextTokens: 64_000, outputTokens: 16_000 })
+    const ordinary = PromptEstimate.capacity({ contextTokens: 64_000 })
     for (const invalid of [0, -1, Number.NaN, Number.POSITIVE_INFINITY, 12.5])
       expect(
         PromptEstimate.capacity({
           contextTokens: 64_000,
-          outputTokens: 16_000,
           prefixCacheRetentionTokens: invalid,
         }),
       ).toEqual(ordinary)
   })
 
-  test("derives the automatic boundary from ninety percent of the resolved model window", () => {
+  test("the prompt ceiling is the window minus the answer floor", () => {
     expect(PromptEstimate.capacity({ contextTokens: 262_144 })).toEqual({
       contextTokens: 262_144,
-      responseReserveTokens: 26_215,
-      promptCeilingTokens: 235_929,
+      responseReserveTokens: 2_048,
+      promptCeilingTokens: 260_096,
     })
     expect(PromptEstimate.capacity({ contextTokens: 256_000 })).toEqual({
       contextTokens: 256_000,
-      responseReserveTokens: 25_600,
-      promptCeilingTokens: 230_400,
+      responseReserveTokens: 2_048,
+      promptCeilingTokens: 253_952,
     })
+  })
+
+  test("the reply keeps the estimate's margin out of the window it claims", () => {
+    const window = 262_144
+
+    expect(
+      PromptEstimate.replyReserve({
+        contextTokens: window,
+        promptTokens: 90_000,
+        marginTokens: 1_800,
+        declaredOutputTokens: 32_768,
+      }),
+      "a short conversation keeps the reply the model declared",
+    ).toBe(32_768)
+
+    expect(
+      PromptEstimate.replyReserve({
+        contextTokens: window,
+        promptTokens: 230_000,
+        marginTokens: 4_600,
+        declaredOutputTokens: 32_768,
+      }),
+      "a long conversation shrinks the reply instead of claiming the window's last token",
+    ).toBe(27_544)
+
+    expect(
+      PromptEstimate.replyReserve({
+        contextTokens: 4_096,
+        promptTokens: 3_500,
+        marginTokens: 200,
+        declaredOutputTokens: 1_024,
+      }),
+      "a small window keeps the answer floor its own quarter allows",
+    ).toBe(1_024)
+
+    expect(
+      PromptEstimate.replyReserve({
+        contextTokens: window,
+        promptTokens: 261_000,
+        marginTokens: 5_220,
+        declaredOutputTokens: 32_768,
+      }),
+      "past the ceiling the floor stands and the dispatch refuses instead of shrinking to nothing",
+    ).toBe(2_048)
+
+    expect(
+      PromptEstimate.replyReserve({
+        contextTokens: window,
+        promptTokens: 1_000,
+        declaredOutputTokens: 0,
+      }),
+      "an undeclared reply stays undeclared",
+    ).toBe(0)
   })
 
   test("does not mistake anchored residual spread for cold-start coverage", () => {

@@ -3,7 +3,6 @@ import { ToolDefinition } from "@novaclaw/llm"
 import { makeLocationNode } from "../../effect/app-node"
 import { LazyBuiltin } from "../lazy-builtin"
 import { Database } from "../../database/database"
-import { PermissionV2 } from "../../permission"
 import { Snapshot } from "../../snapshot"
 import { ToolRegistry } from ".././registry"
 
@@ -95,5 +94,5 @@ sideEffect: "external-unknown",
 load: () => import("../revert"),
 
 }),
-deps: [ToolRegistry.node, PermissionV2.node, Snapshot.node, Database.node],
+deps: [ToolRegistry.node, Snapshot.node, Database.node],
 })

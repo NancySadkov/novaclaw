@@ -208,7 +208,7 @@ describe("tool_call recovers a near miss on a deferred name", () => {
     Effect.gen(function* () {
       const service = yield* ToolRegistry.Service
       yield* registerHexTools(service)
-      const materialized = yield* service.materialize([], () => true, new Set(["read-hex"]))
+      const materialized = yield* service.materialize(() => true, new Set(["read-hex"]))
 
       expect((yield* dispatch(materialized, "read_hex")).result).toEqual({ type: "json", value: { ran: "read-hex" } })
     }),
@@ -218,9 +218,52 @@ describe("tool_call recovers a near miss on a deferred name", () => {
     Effect.gen(function* () {
       const service = yield* ToolRegistry.Service
       yield* registerHexTools(service)
-      const materialized = yield* service.materialize([], () => true, new Set(["read-hex"]))
+      const materialized = yield* service.materialize(() => true, new Set(["read-hex"]))
 
       expect((yield* dispatch(materialized, "read-hex")).result).toEqual({ type: "json", value: { ran: "read-hex" } })
+    }),
+  )
+
+  it.effect("a tool that is switched off for now says WHY, instead of claiming it was never installed", () =>
+    Effect.gen(function* () {
+      const service = yield* ToolRegistry.Service
+      const studio = { open: false }
+      yield* service.register({
+        tool_call: dispatcher(),
+        read: echo("read"),
+        "studio-draw": ToolRegistry.withAvailability(
+          Tool.withDeferred(echo("studio-draw")),
+          Effect.sync(() => (studio.open ? true : { unavailable: "The studio is closed. Start it." })),
+        ),
+        "plain-switch": ToolRegistry.withAvailability(Tool.withDeferred(echo("plain-switch")), Effect.succeed(false)),
+        "resident-switch": ToolRegistry.withAvailability(echo("resident-switch"), Effect.succeed(false)),
+      })
+      const closed = yield* service.materialize()
+      expect(closed.deferred.map((one) => one.definition.name)).toEqual([])
+      expect(closed.definitions.map((one) => one.name)).toEqual(["tool_call", "read"])
+
+      const refused = String((yield* dispatch(closed, "studio_draw")).result.value)
+      expect(refused).toContain(
+        "studio-draw is part of this instance but cannot be used right now: The studio is closed. Start it. Nothing ran.",
+      )
+      expect(refused).not.toContain("is installed on this instance")
+      expect(refused).toContain("do not search for a replacement")
+      expect(String((yield* dispatch(closed, "plain-switch")).result.value)).toContain(
+        "plain-switch is part of this instance but cannot be used right now: It is switched off on this instance.",
+      )
+      const direct = yield* closed.settle({
+        sessionID,
+        ...identity,
+        call: { type: "tool-call", id: "call-direct", name: "resident-switch", input: {} },
+      })
+      expect(String(direct.result.value)).toContain("resident-switch is part of this instance but cannot be used right now")
+      expect(String((yield* dispatch(closed, "frobnicate")).result.value)).toContain(
+        "No deferred tool called frobnicate is installed on this instance",
+      )
+
+      studio.open = true
+      const open = yield* service.materialize()
+      expect((yield* dispatch(open, "studio-draw")).result).toEqual({ type: "json", value: { ran: "studio-draw" } })
     }),
   )
 
@@ -228,7 +271,7 @@ describe("tool_call recovers a near miss on a deferred name", () => {
     Effect.gen(function* () {
       const service = yield* ToolRegistry.Service
       yield* registerHexTools(service)
-      const materialized = yield* service.materialize([], () => true, new Set(["read-hex"]))
+      const materialized = yield* service.materialize(() => true, new Set(["read-hex"]))
 
       const settled = yield* dispatch(materialized, "frobnicate")
       expect(settled.result.type).toBe("error")
@@ -244,7 +287,7 @@ describe("tool_call recovers a near miss on a deferred name", () => {
     Effect.gen(function* () {
       const service = yield* ToolRegistry.Service
       yield* registerHexTools(service)
-      const materialized = yield* service.materialize([], () => true, new Set())
+      const materialized = yield* service.materialize(() => true, new Set())
 
       const settled = yield* dispatch(materialized, "read-hex")
       expect(settled.result).toEqual({ type: "json", value: { ran: "read-hex" } })
@@ -254,7 +297,7 @@ describe("tool_call recovers a near miss on a deferred name", () => {
     Effect.gen(function* () {
       const service = yield* ToolRegistry.Service
       yield* registerHexTools(service)
-      const materialized = yield* service.materialize([], () => true, new Set(["read-hex"]))
+      const materialized = yield* service.materialize(() => true, new Set(["read-hex"]))
 
       const settled = yield* dispatch(materialized, "write_hex")
       expect(settled.result).toEqual({ type: "json", value: { ran: "write-hex" } })
@@ -265,7 +308,7 @@ describe("tool_call recovers a near miss on a deferred name", () => {
     Effect.gen(function* () {
       const service = yield* ToolRegistry.Service
       yield* registerHexTools(service)
-      const materialized = yield* service.materialize([], () => true, new Set(["read-hex"]))
+      const materialized = yield* service.materialize(() => true, new Set(["read-hex"]))
 
       expect(String((yield* dispatch(materialized, "read")).result.value)).toBe(
         "read is a resident provider-native tool already advertised in this turn. " +

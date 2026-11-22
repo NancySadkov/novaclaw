@@ -170,29 +170,19 @@ describe("MessengerPipeline dispatch helpers (SS0.1.5 rule 3 — spawn, don't in
   })
 })
 
-describe("MessengerPipeline.bypassBindRefusal (§3.4 bypass-bind warning)", () => {
-  test("refuses an untrusted client/audience bind to a bypass/yolo session", () => {
-    const client = MessengerPipeline.bypassBindRefusal({ trust: "client", permissionMode: "bypass", force: false })
-    expect(client).toContain("bypass")
-    expect(client).toContain("no consent gate")
+describe("MessengerPipeline.fullAccessBindRefusal", () => {
+  test("refuses an untrusted client or audience bind to an officer with full access", () => {
+    const client = MessengerPipeline.fullAccessBindRefusal({ trust: "client", fullAccess: true, force: false })
+    expect(client).toContain("full access")
     expect(client).toContain("force:true")
-    expect(MessengerPipeline.bypassBindRefusal({ trust: "audience", permissionMode: "yolo", force: false })).toContain(
-      "yolo",
+    expect(MessengerPipeline.fullAccessBindRefusal({ trust: "audience", fullAccess: true, force: false })).toContain(
+      "audience",
     )
   })
 
-  test("operator is exempt, force overrides, and safe modes pass", () => {
-    expect(
-      MessengerPipeline.bypassBindRefusal({ trust: "operator", permissionMode: "bypass", force: false }),
-    ).toBeUndefined()
-    expect(
-      MessengerPipeline.bypassBindRefusal({ trust: "client", permissionMode: "bypass", force: true }),
-    ).toBeUndefined()
-    expect(
-      MessengerPipeline.bypassBindRefusal({ trust: "client", permissionMode: "ask", force: false }),
-    ).toBeUndefined()
-    expect(
-      MessengerPipeline.bypassBindRefusal({ trust: "audience", permissionMode: "surgical", force: false }),
-    ).toBeUndefined()
+  test("operator is exempt, force overrides, and an officer without full access passes", () => {
+    expect(MessengerPipeline.fullAccessBindRefusal({ trust: "operator", fullAccess: true, force: false })).toBeUndefined()
+    expect(MessengerPipeline.fullAccessBindRefusal({ trust: "client", fullAccess: true, force: true })).toBeUndefined()
+    expect(MessengerPipeline.fullAccessBindRefusal({ trust: "client", fullAccess: false, force: false })).toBeUndefined()
   })
 })

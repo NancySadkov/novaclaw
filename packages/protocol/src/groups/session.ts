@@ -106,7 +106,6 @@ const SessionActive = Schema.Struct({
 
 const SessionConfigFieldResolution = Schema.Struct({
   value: Schema.optional(Schema.Unknown),
-  merge: Schema.Literals(["override", "narrow"]),
   origin: Session.ID.pipe(Schema.optional),
   declaredBy: Schema.Array(Session.ID),
   source: Schema.optional(
@@ -204,7 +203,6 @@ export const makeSessionGroups = <
               Schema.optional,
             ),
             priority: Schema.Finite.pipe(Schema.optional),
-            permissionMode: Schema.Literals(["plan", "ask", "surgical", "bypass", "yolo"]).pipe(Schema.optional),
             responder: Schema.Literals(["nova", "operator"]).pipe(Schema.optional),
             location: Location.Ref.pipe(Schema.optional),
             title: Schema.String.pipe(Schema.optional),
@@ -423,7 +421,7 @@ export const makeSessionGroups = <
               identifier: "v2.session.config",
               summary: "Resolve session config",
               description:
-                "Resolve a session's effective configuration by walking its parent chain root-ward (undefined = inherit), and report which ancestor supplied each field. Covers the SessionConfig fields only: the saved permission ruleset does not resolve through this walk, the reported permissionMode is the config-walk result before auto-mode grants and the unattended stance narrow it further.",
+                "Resolve a session's effective configuration by walking its parent chain root-ward (undefined = inherit), and report which ancestor supplied each field.",
             }),
           ),
       )
@@ -655,22 +653,6 @@ export const makeSessionGroups = <
           ),
       )
       .add(
-        HttpApiEndpoint.post("session.switchMode", "/api/session/:sessionID/mode", {
-          params: { sessionID: Session.ID },
-          payload: Schema.Struct({ permissionMode: Schema.Literals(["plan", "ask", "surgical", "bypass", "yolo"]) }),
-          success: HttpApiSchema.NoContent,
-          error: SessionNotFoundError,
-        })
-          .middleware(sessionLocationMiddleware)
-          .annotateMerge(
-            OpenApi.annotations({
-              identifier: "v2.session.switchMode",
-              summary: "Switch session permission mode (1K)",
-              description: "Change the permission mode mid-session; the MODE_RULES overlay applies from the next turn.",
-            }),
-          ),
-      )
-      .add(
         HttpApiEndpoint.post("session.switchStrict", "/api/session/:sessionID/strict", {
           params: { sessionID: Session.ID },
           payload: Schema.Struct({ strict: Schema.NullOr(SessionStrict.Override) }),
@@ -718,7 +700,7 @@ export const makeSessionGroups = <
               identifier: "v2.session.switchType",
               summary: "Set the session's kernel thread type (Mode)",
               description:
-                "Switch this chat between interactive and goal-oriented. Attendance derives from the chain root's type. Out-of-folder writes are refused when no person can answer a permission request. Applies immediately.",
+                "Switch this chat between interactive and goal-oriented. Attendance derives from the chain root's type. Applies immediately.",
             }),
           ),
       )
@@ -769,7 +751,7 @@ export const makeSessionGroups = <
         OpenApi.annotations({
           title: "session control",
           description:
-            "What a session runs WITH: switch its agent, model, responder, permission mode, folder, strictness, features and prompt override, and dispatch a shell or slash command.",
+            "What a session runs WITH: switch its agent, model, responder, folder, strictness, features and prompt override, and dispatch a shell or slash command.",
         }),
       )
       .middleware(workspaceRoutingMiddleware),
@@ -921,6 +903,73 @@ export const makeSessionGroups = <
               identifier: "v2.session.events",
               summary: "Subscribe to session events",
               description: "Replay durable events after an aggregate sequence, then continue with new durable events.",
+            }),
+          ),
+      )
+      .add(
+        HttpApiEndpoint.post("session.sense", "/api/session/:sessionID/sense", {
+          params: { sessionID: Session.ID },
+          payload: Schema.Struct({ text: Schema.String, source: Schema.String.pipe(Schema.optional) }),
+          success: Schema.Struct({ felt: Schema.Boolean }),
+          error: SessionNotFoundError,
+        })
+          .middleware(sessionLocationMiddleware)
+          .annotateMerge(
+            OpenApi.annotations({
+              identifier: "v2.session.sense",
+              summary: "Report what happens around a colleague",
+              description:
+                "A world adapter (a game, a robot, a sensor) tells the colleague of this session what just happened around it, in one plain sentence such as \"A suspect points a pistol at you.\". The colleague senses it at once, mid-thought or as a feel result, the same way it feels a touch, and an idle colleague wakes to it. It answers with ~act~ using the verbs set in its World actions. Answers felt false when the colleague has Visceral mode off, or neither touch nor world actions on, or the text is empty.",
+            }),
+          ),
+      )
+      .add(
+        HttpApiEndpoint.post("session.touch", "/api/session/:sessionID/touch", {
+          params: { sessionID: Session.ID },
+          payload: Schema.Struct({ touch: Schema.String, intensity: Schema.Finite.pipe(Schema.optional) }),
+          success: Schema.Struct({ felt: Schema.Boolean }),
+          error: SessionNotFoundError,
+        })
+          .middleware(sessionLocationMiddleware)
+          .annotateMerge(
+            OpenApi.annotations({
+              identifier: "v2.session.touch",
+              summary: "Touch a colleague",
+              description:
+                "The owner touches the colleague of this session with one touch from the touch palette, at an intensity from 0 to 1. The colleague feels it inside its thinking at once, mid-thought or mid-reply, and an idle colleague wakes to it. Answers felt false when the colleague has touch switched off or the touch is not on the palette.",
+            }),
+          ),
+      )
+      .add(
+        HttpApiEndpoint.post("session.voice.hold", "/api/session/:sessionID/voice-hold", {
+          params: { sessionID: Session.ID },
+          payload: Schema.Struct({ ms: Schema.Finite }),
+          success: HttpApiSchema.NoContent,
+          error: SessionNotFoundError,
+        })
+          .middleware(sessionLocationMiddleware)
+          .annotateMerge(
+            OpenApi.annotations({
+              identifier: "v2.session.voice.hold",
+              summary: "Hold a colleague while its reply is still being spoken",
+              description:
+                "A chat window speaking this session's reply asks the colleague to wait for it, for up to 5 seconds at a time, renewed while it speaks; ms 0 lets it go. The colleague waits at its next step, and a message from the user ends the wait.",
+            }),
+          ),
+      )
+      .add(
+        HttpApiEndpoint.post("session.like", "/api/session/:sessionID/message/:messageID/like", {
+          params: { sessionID: Session.ID, messageID: SessionMessage.ID },
+          success: Schema.Struct({ liked: Schema.Boolean }),
+          error: SessionNotFoundError,
+        })
+          .middleware(sessionLocationMiddleware)
+          .annotateMerge(
+            OpenApi.annotations({
+              identifier: "v2.session.like",
+              summary: "Like or unlike a colleague's message",
+              description:
+                "Toggles the owner's like on an assistant message. A new like is told to the colleague at once as a harness note that asks for no answer.",
             }),
           ),
       )

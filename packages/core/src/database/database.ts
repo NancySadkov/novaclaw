@@ -9,6 +9,8 @@ import { DatabasePath } from "./db-path"
 import { DatabaseMigration } from "./migration"
 import { migrations } from "./migration.gen"
 import { Global } from "../global"
+import { NamelessIds } from "../agent/nameless-ids"
+import { Scratch } from "../scratch"
 import { makeGlobalNode } from "../effect/app-node"
 import { displayPath } from "../util/path"
 
@@ -237,6 +239,7 @@ const build = Effect.gen(function* () {
       Effect.flatMap(describeMigrationFailure(db, cause), (diagnosis) => Effect.fail(new Diagnosed({ diagnosis }))),
     ),
   )
+  yield* NamelessIds.apply(db, { dataDirectory: () => Global.Path.data, scratchRoot: () => Scratch.root() })
 
   return { db }
 })

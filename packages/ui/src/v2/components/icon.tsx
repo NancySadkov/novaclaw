@@ -437,6 +437,30 @@ const icons = {
     viewBox: "0 0 20 20",
     body: `<path d="M18.3334 10.0003C18.3334 5.57324 15.0927 2.91699 10.0001 2.91699C4.90749 2.91699 1.66675 5.57324 1.66675 10.0003C1.66675 11.1497 2.45578 13.1016 2.5771 13.3949C2.5878 13.4207 2.59839 13.4444 2.60802 13.4706C2.69194 13.6996 3.04282 14.9364 1.66675 16.7684C3.5186 17.6538 5.48526 16.1982 5.48526 16.1982C6.84592 16.9202 8.46491 17.0837 10.0001 17.0837C15.0927 17.0837 18.3334 14.4274 18.3334 10.0003Z" stroke="currentColor" stroke-linecap="square"/>`,
   },
+  "face-smile": {
+    viewBox: "0 0 20 20",
+    body: `<circle cx="10" cy="10" r="7.5" stroke="currentColor"/>
+<path d="M6.75 11.5C7.4 13 8.6 13.75 10 13.75C11.4 13.75 12.6 13 13.25 11.5" stroke="currentColor" stroke-linecap="round"/>
+<path d="M7.5 7.75V8.5M12.5 7.75V8.5" stroke="currentColor" stroke-linecap="round"/>`,
+  },
+  hand: {
+    viewBox: "0 0 20 20",
+    body: `<path d="M6.5 10.5V4.75C6.5 4.06 7.06 3.5 7.75 3.5C8.44 3.5 9 4.06 9 4.75V9M9 9V3.5C9 2.81 9.56 2.25 10.25 2.25C10.94 2.25 11.5 2.81 11.5 3.5V9M11.5 9V4.5C11.5 3.81 12.06 3.25 12.75 3.25C13.44 3.25 14 3.81 14 4.5V10M14 10V6.75C14 6.06 14.56 5.5 15.25 5.5C15.94 5.5 16.5 6.06 16.5 6.75V12.25C16.5 15.29 14.04 17.75 11 17.75H10.4C8.72 17.75 7.15 16.93 6.2 15.55L3.75 12C3.37 11.45 3.5 10.7 4.05 10.3C4.6 9.9 5.36 10 5.8 10.52L6.5 11.35" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"/>`,
+  },
+  microphone: {
+    viewBox: "0 0 20 20",
+    body: `<path d="M10 2.5C8.61929 2.5 7.5 3.61929 7.5 5V9.5C7.5 10.8807 8.61929 12 10 12C11.3807 12 12.5 10.8807 12.5 9.5V5C12.5 3.61929 11.3807 2.5 10 2.5Z" stroke="currentColor"/>
+<path d="M5 9.5C5 12.2614 7.23858 14.5 10 14.5C12.7614 14.5 15 12.2614 15 9.5M10 14.5V17.5M7 17.5H13" stroke="currentColor" stroke-linecap="square"/>`,
+  },
+  speaker: {
+    viewBox: "0 0 20 20",
+    body: `<path d="M3 7.5H6L10 4V16L6 12.5H3V7.5Z" stroke="currentColor" stroke-linejoin="round"/>
+<path d="M13 7.5C14.3333 8.83333 14.3333 11.1667 13 12.5M15 5.5C17.6667 8 17.6667 12 15 14.5" stroke="currentColor" stroke-linecap="round"/>`,
+  },
+  waveform: {
+    viewBox: "0 0 20 20",
+    body: `<path d="M3 8V12M6.5 5V15M10 3V17M13.5 6V14M17 8.5V11.5" stroke="currentColor" stroke-linecap="round"/>`,
+  },
   "square-arrow-top-right": {
     viewBox: "0 0 20 20",
     body: `<path d="M7.91675 2.9165H2.91675V17.0832H17.0834V12.0832M12.0834 2.9165H17.0834V7.9165M9.58342 10.4165L16.6667 3.33317" stroke="currentColor" stroke-linecap="square"/>`,

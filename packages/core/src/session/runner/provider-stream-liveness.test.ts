@@ -7,12 +7,67 @@ import { isBrokenResponse } from "./provider-retry"
 import { LLM, LLMEvent, Message, Model, Usage, type LLMRequest } from "@novaclaw/llm"
 import * as OpenAIChat from "@novaclaw/llm/protocols/openai-chat"
 import { ProviderDispatch } from "./provider-dispatch"
-import { generatedChars, outputCapChars, pulse, runForEach, withStallTimeout, type Pulse } from "./provider-stream-liveness"
+import { generatedChars, outputCapChars, pulse, runForEach, type Pulse } from "./provider-stream-liveness"
 
 describe("provider stream liveness", () => {
+  it.effect("🔴 a cold prefill longer than the gap bound is not a stall: only the prefill bound governs it", () =>
+    Effect.gen(function* () {
+      const source = Stream.concat(
+        Stream.fromEffect(Effect.sleep(Duration.seconds(30)).pipe(Effect.as("first"))),
+        Stream.fromIterable(["second", "third"]),
+      )
+      const seen: string[] = []
+      const fiber = yield* runForEach(
+        source,
+        15_000,
+        () => seen.length > 0,
+        (value) => Effect.sync(() => void seen.push(value)),
+        600_000,
+        180_000,
+      ).pipe(Effect.forkScoped)
+      yield* TestClock.adjust(Duration.seconds(31))
+      const exit = yield* Fiber.await(fiber)
+      expect(Exit.isSuccess(exit)).toBe(true)
+      expect(seen).toEqual(["first", "second", "third"])
+    }),
+  )
+
+  it.effect("after the first event the gap bound still cuts a reply that stops", () =>
+    Effect.gen(function* () {
+      const source = Stream.concat(Stream.make("first"), Stream.never)
+      const fiber = yield* runForEach(source, 15_000, () => true, () => Effect.void, 600_000, 180_000).pipe(
+        Effect.forkScoped,
+      )
+      yield* TestClock.adjust(Duration.seconds(16))
+      const exit = yield* Fiber.await(fiber)
+      expect(Exit.isFailure(exit)).toBe(true)
+      if (Exit.isSuccess(exit)) return
+      const error = Option.getOrUndefined(Cause.findErrorOption(exit.cause)) as LLMError
+      expect(error.reason.message).toContain("stopped partway through for 15 seconds")
+    }),
+  )
+
+  it.effect("a request that never answers is cut by the prefill bound, not the gap bound", () =>
+    Effect.gen(function* () {
+      let settled = false
+      const fiber = yield* runForEach(Stream.never, 15_000, () => false, () => Effect.void, 600_000, 180_000).pipe(
+        Effect.ensuring(Effect.sync(() => void (settled = true))),
+        Effect.forkScoped,
+      )
+      yield* TestClock.adjust(Duration.seconds(179))
+      expect(settled).toBe(false)
+      yield* TestClock.adjust(Duration.seconds(2))
+      const exit = yield* Fiber.await(fiber)
+      expect(Exit.isFailure(exit)).toBe(true)
+      if (Exit.isSuccess(exit)) return
+      const error = Option.getOrUndefined(Cause.findErrorOption(exit.cause)) as LLMError
+      expect(error.reason.message).toContain("had not started replying 180 seconds")
+    }),
+  )
+
   it.effect("fails a connection that produces no events instead of waiting forever", () =>
     Effect.gen(function* () {
-      const fiber = yield* withStallTimeout(Stream.never, 5_000).pipe(Stream.runDrain, Effect.forkScoped)
+      const fiber = yield* runForEach(Stream.never, 5_000, () => false, () => Effect.void).pipe(Effect.forkScoped)
       yield* TestClock.adjust(Duration.seconds(5))
       const exit = yield* Fiber.await(fiber)
       expect(Exit.isFailure(exit)).toBe(true)
@@ -63,8 +118,11 @@ describe("provider stream liveness", () => {
 
   it.effect("passes through a healthy stream unchanged", () =>
     Effect.gen(function* () {
-      const values = yield* withStallTimeout(Stream.fromIterable([1, 2, 3]), 5_000).pipe(Stream.runCollect)
-      expect(Array.from(values)).toEqual([1, 2, 3])
+      const values: number[] = []
+      yield* runForEach(Stream.fromIterable([1, 2, 3]), 5_000, () => false, (value) =>
+        Effect.sync(() => void values.push(value)),
+      )
+      expect(values).toEqual([1, 2, 3])
     }),
   )
 
@@ -75,7 +133,7 @@ describe("provider stream liveness", () => {
         Stream.tap(() => Effect.sync(() => (hasOutput = true))),
         Stream.concat(Stream.never),
       )
-      const fiber = yield* withStallTimeout(source, 5_000, () => hasOutput).pipe(Stream.runDrain, Effect.forkScoped)
+      const fiber = yield* runForEach(source, 5_000, () => hasOutput, () => Effect.void).pipe(Effect.forkScoped)
       yield* Effect.yieldNow
       yield* TestClock.adjust(Duration.seconds(5))
       const exit = yield* Fiber.await(fiber)

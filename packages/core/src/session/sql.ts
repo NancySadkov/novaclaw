@@ -71,7 +71,6 @@ export const SessionTable = sqliteTable(
     type: text().$type<"interactive" | "sub-agent" | "goal-oriented">(),
     priority: integer(),
     responder: text().$type<"nova" | "operator">(),
-    permission_mode: text().$type<"plan" | "ask" | "surgical" | "bypass" | "yolo">(),
     strict: text({ mode: "json" }).$type<{
       enabled?: boolean
       verification?: boolean
@@ -88,7 +87,6 @@ export const SessionTable = sqliteTable(
     affective: integer({ mode: "boolean" }),
     thinking_budget: integer({ mode: "boolean" }),
     surgical_edits: integer({ mode: "boolean" }),
-    ask_before_changes: integer({ mode: "boolean" }),
     safe_mode: integer({ mode: "boolean" }),
     context_budget: integer({ mode: "boolean" }),
     short_chat: integer({ mode: "boolean" }),
@@ -149,16 +147,6 @@ export const SessionExecutionTable = sqliteTable(
   },
   (table) => [index("session_execution_state_heartbeat_idx").on(table.state, table.heartbeat_at)],
 )
-
-export const SessionAutoGrantTable = sqliteTable("session_auto_grant", {
-  session_id: text()
-    .$type<SessionSchema.ID>()
-    .primaryKey()
-    .references(() => SessionTable.id, { onDelete: "cascade" }),
-  mode: text().$type<"plan" | "ask" | "surgical" | "bypass" | "yolo">().notNull(),
-  justification: text().notNull(),
-  at: integer().notNull(),
-})
 
 export const SessionComponentTable = sqliteTable(
   "session_component",

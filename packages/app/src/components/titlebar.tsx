@@ -1,3 +1,4 @@
+import { officerSettingsHref } from "@/apps/officer-settings-href"
 import { createEffect, createMemo, createSignal, untrack } from "solid-js"
 import { createSettledResource } from "@/utils/settled-resource"
 import { createStore } from "solid-js/store"
@@ -337,7 +338,7 @@ export function Titlebar() {
               onReorder={(keys) => tabsStoreActions.reorder(keys)}
               onOpenSettings={(tab, agentID) => {
                 server.setActive(tab.server)
-                navigate(`/officers/${encodeURIComponent(agentID)}/settings`)
+                navigate(officerSettingsHref({ agentID }))
               }}
             />
           </div>

@@ -5,7 +5,6 @@ import { Effect, Layer, Schema } from "effect"
 import { HostExec } from "../host-exec"
 import { makeLocationNode } from "../effect/app-node"
 import { Offline } from "../offline"
-import { PermissionV2 } from "../permission"
 import { ToolRegistry } from "./registry"
 import { Tool } from "./tool"
 import { Tools } from "./tools"
@@ -43,7 +42,6 @@ const preview = (code: string) => {
 export const layer = Layer.effectDiscard(
   Effect.gen(function* () {
     const tools = yield* Tools.Service
-    const permission = yield* PermissionV2.Service
     const offline = yield* Offline.Service
 
     yield* tools
@@ -57,15 +55,6 @@ export const layer = Layer.effectDiscard(
           toModelOutput: ({ output }) => [{ type: "text", text: toModelOutput(output) }],
           execute: (input, context) =>
             Effect.gen(function* () {
-              yield* permission.assert({
-                action: name,
-                resources: [preview(input.code)],
-                save: ["*"],
-                metadata: { code: input.code },
-                sessionID: context.sessionID,
-                agent: context.agent,
-                source: { type: "tool", messageID: context.assistantMessageID, callID: context.toolCallID },
-              })
               const env = HostExec.childEnv({ consent: "none", egress: offline.egressEnv() }).vars
               return yield* Effect.promise((signal) => runJs(input.code, { timeoutMs: JS_TIMEOUT_MS, env, signal }))
             }).pipe(
@@ -80,5 +69,5 @@ export const layer = Layer.effectDiscard(
 export const node = makeLocationNode({
   name: "tool/js",
   layer,
-  deps: [ToolRegistry.node, PermissionV2.node, Offline.node],
+  deps: [ToolRegistry.node, Offline.node],
 })

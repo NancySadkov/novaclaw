@@ -47,36 +47,6 @@ function showRequestError(language: ReturnType<typeof useLanguage>, err: unknown
   })
 }
 
-function useDefaultServer() {
-  const language = useLanguage()
-  const platform = usePlatform()
-  const [defaultKey, defaultUrlActions] = createResource(
-    async () => {
-      try {
-        const key = await platform.getDefaultServer?.()
-        if (!key) return null
-        return key
-      } catch (err) {
-        showRequestError(language, err)
-        return null
-      }
-    },
-    { initialValue: null },
-  )
-
-  const canDefault = createMemo(() => !!platform.getDefaultServer && !!platform.setDefaultServer)
-  const setDefault = async (key: ServerConnection.Key | null) => {
-    try {
-      await platform.setDefaultServer?.(key)
-      defaultUrlActions.mutate(key)
-    } catch (err) {
-      showRequestError(language, err)
-    }
-  }
-
-  return { defaultKey: () => defaultKey.latest, canDefault, setDefault }
-}
-
 function useServerPreview() {
   const checkServerHealth = useCheckServerHealth()
 
@@ -201,7 +171,7 @@ export function useServerManagementController(options: { onSelect?: () => void; 
   const global = useGlobal()
   const platform = usePlatform()
   const language = useLanguage()
-  const { defaultKey, canDefault, setDefault } = useDefaultServer()
+  const defaultKey = () => server.home
   const { previewStatus } = useServerPreview()
   const checkServerHealth = useCheckServerHealth()
   const [store, setStore] = createStore({
@@ -516,9 +486,6 @@ export function useServerManagementController(options: { onSelect?: () => void; 
     try {
       tabs.removeServer(key)
       server.remove(key)
-      if ((await platform.getDefaultServer?.()) === key) {
-        await setDefault(null)
-      }
     } catch (err) {
       showRequestError(language, err)
     }
@@ -526,7 +493,6 @@ export function useServerManagementController(options: { onSelect?: () => void; 
 
   return {
     defaultKey,
-    canDefault,
     sortedItems,
     status: () => global.servers.health,
     isFormMode,
@@ -540,7 +506,6 @@ export function useServerManagementController(options: { onSelect?: () => void; 
     formError: () => (isAddMode() ? store.addServer.error : store.editServer.error),
     formStatus: () => (isAddMode() ? store.addServer.status : store.editServer.status),
     select,
-    setDefault,
     startAdd,
     startEdit,
     resetForm,
@@ -612,18 +577,6 @@ export function ServerConnectionList(props: { controller: ReturnType<typeof useS
                         >
                           <DropdownMenu.ItemLabel>{language.t("dialog.server.menu.edit")}</DropdownMenu.ItemLabel>
                         </DropdownMenu.Item>
-                        <Show when={props.controller.canDefault() && props.controller.defaultKey() !== key}>
-                          <DropdownMenu.Item onSelect={() => props.controller.setDefault(key)}>
-                            <DropdownMenu.ItemLabel>{language.t("dialog.server.menu.default")}</DropdownMenu.ItemLabel>
-                          </DropdownMenu.Item>
-                        </Show>
-                        <Show when={props.controller.canDefault() && props.controller.defaultKey() === key}>
-                          <DropdownMenu.Item onSelect={() => props.controller.setDefault(null)}>
-                            <DropdownMenu.ItemLabel>
-                              {language.t("dialog.server.menu.defaultRemove")}
-                            </DropdownMenu.ItemLabel>
-                          </DropdownMenu.Item>
-                        </Show>
                         <DropdownMenu.Separator />
                         <DropdownMenu.Item
                           onSelect={() => props.controller.handleRemove(ServerConnection.key(i))}

@@ -4,7 +4,6 @@ import { makeLocationNode } from "../../effect/app-node"
 import { LazyBuiltin } from "../lazy-builtin"
 import { Location } from "../../location"
 import { AgentConfigStore } from "../../agent-config-store"
-import { PermissionV2 } from "../../permission"
 import { AppProcess } from "../../process"
 import { ToolRegistry } from ".././registry"
 
@@ -204,5 +203,5 @@ sideEffect: "external-unknown",
 load: () => import("../quality-provision"),
 
 }),
-deps: [ToolRegistry.node, PermissionV2.node, Location.node, AppProcess.node, AgentConfigStore.node],
+deps: [ToolRegistry.node, Location.node, AppProcess.node, AgentConfigStore.node],
 })

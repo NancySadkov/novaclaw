@@ -44,7 +44,7 @@ export const reply = Effect.fn("OwnerInbox.reply")(function* (
   yield* deps.sessions.prompt({
     id: input.replyID,
     sessionID: input.sessionID,
-    prompt: { text: `Reply to ${message.sender}:\n\n${input.text}` },
+    prompt: { text: `Reply to ${message.names?.[message.sender] ?? message.sender}:\n\n${input.text}` },
     resume: false,
   })
   return { sessionID: delivered.sessionID }

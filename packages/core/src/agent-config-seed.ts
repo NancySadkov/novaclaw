@@ -8,6 +8,8 @@ import { Config } from "./config"
 import { ConfigAgent } from "./config/agent"
 import { OfficerPrompt } from "./officer-prompt"
 import { AgentV2 } from "./agent"
+import { NamelessIds } from "./agent/nameless-ids"
+import { OfficerName } from "./agent/officer-name"
 import RESEARCHER_JOB from "./agent/research-officer.txt"
 import { Flag } from "./flag/flag"
 import { FSUtil } from "./fs-util"
@@ -29,29 +31,20 @@ const decodeInfo = Schema.decodeUnknownOption(Config.Info, DECODE_OPTIONS)
 
 
 const SEEDED_OFFICERS: ReadonlyArray<{
-  readonly id: string
   readonly name: string
   readonly title: string
   readonly owns: string
   readonly brief?: string
-  readonly shortChat?: boolean
   readonly kind?: "agent" | "chat" | "human"
   readonly hidden?: boolean
-  readonly permissions?: ReadonlyArray<{
-    readonly action: string
-    readonly resource: string
-    readonly effect: "allow"
-  }>
 }> = [
   {
-    id: "xenia",
     name: "Xenia",
     title: "Companion",
     owns: "Plain conversation with the model itself. No tools, no memory, no project files.",
-    shortChat: true,
+    kind: "chat",
   },
   {
-    id: "daedalus",
     name: "Daedalus",
     title: "Engineer",
     owns: "Software: reading it, writing it, and repairing it.",
@@ -63,7 +56,6 @@ const SEEDED_OFFICERS: ReadonlyArray<{
       "is a fix nobody can maintain.",
   },
   {
-    id: "myron",
     name: "Myron",
     title: "Artist",
     owns: "Images: composition, colour, type and layout.",
@@ -75,7 +67,6 @@ const SEEDED_OFFICERS: ReadonlyArray<{
       `having your eye.\n\n${ARTIST_IMAGEMAGICK_HINT}`,
   },
   {
-    id: "researcher",
     name: "Researcher",
     title: "Researcher",
     owns: "Finding things out, and saying how sure anyone is of it.",
@@ -113,7 +104,7 @@ export const seedFromDirectory = (globalConfigDir: string) =>
 
     if (!agentsSeeded)
       for (const officer of SEEDED_OFFICERS)
-        yield* store.setLayers(officer.id, [
+        yield* store.setLayers(AgentV2.mintID(), [
           Schema.decodeUnknownSync(ConfigAgent.Info)({
             name: officer.name,
             title: officer.title,
@@ -125,23 +116,31 @@ export const seedFromDirectory = (globalConfigDir: string) =>
             mode: "primary",
             ...(officer.kind === undefined ? {} : { kind: officer.kind }),
             ...(officer.hidden === true ? { hidden: true } : {}),
-            ...(officer.shortChat ? { shortChat: true } : {}),
-            ...(officer.permissions === undefined ? {} : { permissions: officer.permissions }),
           }),
         ])
 
     if (infos.length === 0) return
 
+    let seededIDs: ReadonlyMap<string, string> = new Map()
     if (!agentsSeeded) {
       const layers: Record<string, ConfigAgent.Info[]> = {}
       for (const info of infos)
         for (const [name, item] of Object.entries(info.agents ?? {})) (layers[name] ??= []).push(item)
-      for (const [name, agentLayers] of Object.entries(layers))
-        if (!AgentV2.RETIRED_ROLE_IDS.has(name)) yield* store.setLayers(name, agentLayers)
+      const minted = NamelessIds.renames(Object.keys(layers))
+      for (const [name, agentLayers] of Object.entries(layers)) {
+        if (AgentV2.RETIRED_ROLE_IDS.has(name)) continue
+        const rewritten = JSON.parse(NamelessIds.rewriteText(JSON.stringify(agentLayers), minted)) as ConfigAgent.Info[]
+        const named = minted.has(name) && !rewritten.some((layer) => layer.name !== undefined)
+        yield* store.setLayers(
+          minted.get(name) ?? name,
+          named ? [...rewritten, Schema.decodeUnknownSync(ConfigAgent.Info)({ name: OfficerName.display(name) })] : rewritten,
+        )
+      }
+      seededIDs = minted
     }
 
     let defaultAgent: string | undefined
     for (const info of infos) if (info.default_agent !== undefined) defaultAgent = info.default_agent
     if (defaultAgent !== undefined && !AgentV2.RETIRED_ROLE_IDS.has(defaultAgent))
-      yield* store.setDefaultIfEmpty(defaultAgent)
+      yield* store.setDefaultIfEmpty(seededIDs.get(defaultAgent) ?? defaultAgent)
   })

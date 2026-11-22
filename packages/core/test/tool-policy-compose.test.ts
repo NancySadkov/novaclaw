@@ -14,8 +14,7 @@ const allow = (id: string) => answered(id, { type: "allow" })
 const context = (id: string, text = "look out") => answered(id, { type: "context", text })
 const patch = (id: string, fields: Record<string, unknown>, reason = "rewritten") =>
   answered(id, { type: "patch", fields, reason })
-const approve = (id: string, action = "act", resources = ["r"]) =>
-  answered(id, { type: "approve", action, resources, reason: "needs a human" })
+const needsFullAccess = (id: string) => answered(id, { type: "full-access", reason: "needs full access" })
 const deny = (id: string) => answered(id, { type: "deny", reason: "refused" })
 const halt = (id: string) => answered(id, { type: "halt", reason: "stop" })
 
@@ -35,14 +34,14 @@ describe("ToolPolicy.compose — the order", () => {
     ["allow", allow("a")],
     ["context", context("a")],
     ["patch", patch("a", { command: "x" })],
-    ["approve", approve("a")],
+    ["full-access", needsFullAccess("a")],
   ] as const) {
     test(`deny beats ${name}, in both orders`, () => {
       for (const results of permutations([loser, deny("z")])) {
         const decision = ToolPolicy.compose(results)
         expect(decision.type).toBe("deny")
         expect(decision.patch).toEqual({})
-        expect(decision.approvals).toEqual([])
+        expect(decision.fullAccess).toEqual([])
       }
     })
   }
@@ -51,11 +50,11 @@ describe("ToolPolicy.compose — the order", () => {
     for (const results of permutations([deny("a"), halt("z")])) expect(ToolPolicy.compose(results).type).toBe("halt")
   })
 
-  test("approve beats patch and context, and CARRIES them", () => {
-    const decision = ToolPolicy.compose([patch("a", { command: "safe" }), context("b"), approve("c")])
-    expect(decision.type).toBe("approve")
+  test("full-access beats patch and context, and CARRIES them", () => {
+    const decision = ToolPolicy.compose([patch("a", { command: "safe" }), context("b"), needsFullAccess("c")])
+    expect(decision.type).toBe("full-access")
     expect(decision.patch).toEqual({ command: "safe" })
-    expect(decision.approvals.map((entry) => entry.id)).toEqual(["c"])
+    expect(decision.fullAccess.map((entry) => entry.id)).toEqual(["c"])
   })
 
   test("patch beats context, and both notes are kept", () => {
@@ -71,7 +70,7 @@ describe("ToolPolicy.compose — the order", () => {
 })
 
 describe("ToolPolicy.compose — determinism", () => {
-  const mixed = [context("ctx"), patch("pat", { command: "safe" }), allow("allowed"), approve("apr")]
+  const mixed = [context("ctx"), patch("pat", { command: "safe" }), allow("allowed"), needsFullAccess("apr")]
 
   test("every arrangement of the same results yields a byte-identical decision", () => {
     const first = JSON.stringify(ToolPolicy.compose(mixed))
@@ -79,10 +78,10 @@ describe("ToolPolicy.compose — determinism", () => {
     expect(permutations(mixed).length).toBe(24)
   })
 
-  test("notes, approvals and the provider ledger are all emitted in policy-id order", () => {
-    const decision = ToolPolicy.compose([approve("zeta"), context("alpha"), approve("mid"), allow("beta")])
+  test("notes, full-access holds and the provider ledger are all emitted in policy-id order", () => {
+    const decision = ToolPolicy.compose([needsFullAccess("zeta"), context("alpha"), needsFullAccess("mid"), allow("beta")])
     expect(decision.notes).toEqual(["[policy alpha] look out"])
-    expect(decision.approvals.map((entry) => entry.id)).toEqual(["mid", "zeta"])
+    expect(decision.fullAccess.map((entry) => entry.id)).toEqual(["mid", "zeta"])
     expect(decision.providers.map((entry) => entry.id)).toEqual(["alpha", "beta", "mid", "zeta"])
   })
 })

@@ -1,4 +1,3 @@
-import { PermissionRuleset } from "@novaclaw/schema/permission-ruleset"
 import { Effect, Schema } from "effect"
 import type { JSONSchema7 } from "json-schema"
 import type { SessionID, MessageID } from "../session/schema"
@@ -32,7 +31,6 @@ export type Context<M extends Metadata = Metadata> = {
   extra?: { [key: string]: unknown }
   messages: unknown[]
   metadata(input: { title?: string; metadata?: M }): Effect.Effect<void>
-  ask(input: Omit<PermissionRuleset.Request, "id" | "sessionID" | "tool">): Effect.Effect<void>
 }
 
 export interface ExecuteResult<M extends Metadata = Metadata> {

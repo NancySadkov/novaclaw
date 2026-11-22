@@ -1,3 +1,4 @@
+import { testPlatform } from "./lib/test-platform"
 import { afterEach, describe, expect, test } from "bun:test"
 import { render } from "solid-js/web"
 import { LanguageContext } from "@/context/language"
@@ -34,7 +35,7 @@ function mount(entries: readonly Notification[], limit?: number) {
   document.body.appendChild(host)
   dispose = render(
     () => (
-      <PlatformProvider value={{ platform: "web" } as never}>
+      <PlatformProvider value={testPlatform()}>
         <SettingsProvider>
           <LanguageContext.Provider value={languageStub as never}>
             <NotificationRowsV2 entries={entries} limit={limit} />

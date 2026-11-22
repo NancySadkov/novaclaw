@@ -6,6 +6,7 @@ export type DesktopMode = "both" | "client" | "server"
 export type DesktopLaunchOptions = {
   readonly mode: DesktopMode
   readonly desktopService?: boolean
+  readonly deviceBridge: boolean
   readonly connect?: {
     readonly url: string
     readonly username?: string
@@ -60,6 +61,8 @@ export function parseDesktopInvocation(argv: readonly string[]): DesktopInvocati
   const mode: DesktopMode = clientOnly ? "client" : serverOnly ? "server" : "both"
   const desktopService = argv.includes("--desktop-service")
   if (desktopService && mode !== "server") return error("option '--desktop-service' requires '--server-only'")
+  const deviceBridge = !argv.includes("--no-device-bridge")
+  if (!deviceBridge && mode === "server") return error("option '--no-device-bridge' needs a client; it cannot be used with '--server-only'")
 
   const values = new Map<string, string[]>()
   for (let i = 0; i < argv.length; i++) {
@@ -118,6 +121,7 @@ export function parseDesktopInvocation(argv: readonly string[]): DesktopInvocati
     action: "launch",
     options: {
       mode,
+      deviceBridge,
       ...(desktopService ? { desktopService: true } : {}),
       ...(connectUrl
         ? {
@@ -185,6 +189,7 @@ General options:
   --home=DIR                 Store this instance's files in DIR.
   --client-only              Open only the client (requires --connect).
   --server-only              Run only the headless server.
+  --no-device-bridge         Do not lend this box to the servers this client connects to.
   -h, --help                 Display this help and exit.
   --version                  Display the version and exit.
 

@@ -14,9 +14,12 @@ export const expectationFor = (kind: ComputerActions.Action["kind"]): Expectatio
   switch (kind) {
     case "screenshot":
     case "cursor":
+    case "copy_text":
+    case "elements":
+    case "assist":
+    case "unassist":
       return "must-not-change"
     case "move":
-    case "copy_text":
       return "may-change"
     case "click":
     case "double_click":

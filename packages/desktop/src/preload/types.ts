@@ -23,24 +23,49 @@ export type FatalRendererError = {
   os?: string
 }
 
+export type DeviceCapability = "shell" | "files" | "upload" | "download"
+
+export type DeviceIdentity = {
+  key: string
+  label: string
+  platform: "desktop"
+  capabilities: DeviceCapability[]
+  enabled: boolean
+  localServer: boolean
+}
+
+export type DeviceCall = {
+  type: "call"
+  id: string
+  capability: DeviceCapability
+  action: string
+  args: Record<string, unknown>
+  timeoutMs: number
+  agent: string
+}
+
+export type DeviceAnswer = {
+  ok: boolean
+  output?: string
+  error?: string
+  name?: string
+  data?: string
+  exitCode?: number
+}
+
 export type ElectronAPI = {
+  deviceIdentity: () => Promise<DeviceIdentity>
+  deviceExecute: (call: DeviceCall) => Promise<DeviceAnswer>
+  deviceCancel: (id: string) => Promise<void>
   killSidecar: () => Promise<void>
   supervisor: SupervisorAPI
   awaitInitialization: () => Promise<ServerReadyData>
   consumeInitialDeepLinks: () => Promise<string[]>
   consumeInitialRecipePackages: () => Promise<{ name: string; bytes: Uint8Array }[]>
-  getDefaultServerUrl: () => Promise<string | null>
-  setDefaultServerUrl: (url: string | null) => Promise<void>
   getDisplayBackend: () => Promise<LinuxDisplayBackend | null>
   setDisplayBackend: (backend: LinuxDisplayBackend | null) => Promise<void>
   checkAppExists: (appName: string) => Promise<boolean>
   resolveAppPath: (appName: string) => Promise<string | null>
-  storeGet: (name: string, key: string) => Promise<string | null>
-  storeSet: (name: string, key: string, value: string) => Promise<void>
-  storeDelete: (name: string, key: string) => Promise<void>
-  storeClear: (name: string) => Promise<void>
-  storeKeys: (name: string) => Promise<string[]>
-  storeLength: (name: string) => Promise<number>
 
   getWindowCount: () => Promise<number>
   onMenuCommand: (cb: (id: string) => void) => () => void
@@ -76,7 +101,6 @@ export type ElectronAPI = {
   relaunch: () => void
   getZoomFactor: () => Promise<number>
   setZoomFactor: (factor: number) => Promise<void>
-  getPinchZoomEnabled: () => Promise<boolean>
   setPinchZoomEnabled: (enabled: boolean) => Promise<void>
   onPinchZoomEnabledChanged: (cb: (enabled: boolean) => void) => () => void
   onZoomFactorChanged: (cb: (factor: number) => void) => () => void

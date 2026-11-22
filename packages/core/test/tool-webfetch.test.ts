@@ -5,7 +5,6 @@ import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/unstab
 import { AppNodeBuilder } from "@novaclaw/core/effect/app-node-builder"
 import { LayerNode } from "@novaclaw/core/effect/layer-node"
 import { LayerNodePlatform } from "@novaclaw/core/effect/app-node-platform"
-import { PermissionV2 } from "@novaclaw/core/permission"
 import { SessionV2 } from "@novaclaw/core/session"
 import { ToolRegistry } from "@novaclaw/core/tool/registry"
 import { WebFetchTool } from "@novaclaw/core/tool/webfetch"
@@ -17,10 +16,8 @@ import { ToolDeadline } from "@novaclaw/core/tool-deadline"
 
 const sessionID = SessionV2.ID.make("ses_webfetch_test")
 const requests: Array<{ readonly url: string; readonly headers: Record<string, string> }> = []
-const assertions: PermissionV2.AssertInput[] = []
 let respond = (_request: HttpClientRequest.HttpClientRequest) =>
   Effect.succeed(new Response("hello", { headers: { "content-type": "text/plain" } }))
-let assertFailure: PermissionV2.Error | SessionV2.NotFoundError | undefined
 
 const http = Layer.succeed(
   HttpClient.HttpClient,
@@ -31,20 +28,8 @@ const http = Layer.succeed(
     ),
   ),
 )
-const permission = Layer.succeed(
-  PermissionV2.Service,
-  PermissionV2.Service.of({
-    assert: (input) =>
-      Effect.gen(function* () {
-        assertions.push(input)
-        if (assertFailure) yield* Effect.fail(assertFailure)
-      }),
-    ask: () => Effect.die("unused"),
-  }),
-)
 const toolLayer = (replacements: LayerNode.Replacements = []) =>
   AppNodeBuilder.build(LayerNode.group([ToolRegistry.node, ToolRegistry.toolsNode, WebFetchTool.node]), [
-    [PermissionV2.node, permission],
     [ToolOutputStore.node, ToolOutputStore.nodeWithoutConfig],
     [ToolPolicyGate.node, bypassedPolicyGate],
     ...replacements,
@@ -54,8 +39,6 @@ const live = testEffect(toolLayer())
 
 const reset = () => {
   requests.length = 0
-  assertions.length = 0
-  assertFailure = undefined
   respond = () => Effect.succeed(new Response("hello", { headers: { "content-type": "text/plain" } }))
 }
 
@@ -96,14 +79,11 @@ describe("WebFetchTool registration", () => {
           content: [{ type: "text", text: framed }],
         },
       })
-      expect(assertions).toMatchObject([
-        { sessionID, action: "webfetch", resources: [url], save: ["*"], metadata: { url, format: "text", timeout: 4 } },
-      ])
       expect(requests).toMatchObject([{ url, headers: { accept: expect.stringContaining("text/plain;q=1.0") } }])
     }),
   )
 
-  it.effect("accepts localhost URLs with the same requested-URL permission check", () =>
+  it.effect("accepts localhost URLs", () =>
     Effect.gen(function* () {
       reset()
       const registry = yield* ToolRegistry.Service
@@ -113,9 +93,6 @@ describe("WebFetchTool registration", () => {
         type: "text",
         value: WebFetchTool.toModelOutput({ url, output: "hello" }),
       })
-      expect(assertions).toMatchObject([
-        { sessionID, action: "webfetch", resources: [url], save: ["*"], metadata: { url, format: "text" } },
-      ])
       expect(requests.map((request) => request.url)).toEqual([url])
     }),
   )
@@ -141,15 +118,12 @@ describe("WebFetchTool registration", () => {
             type: "text",
             value: WebFetchTool.toModelOutput({ url, output: "redirected" }),
           })
-          expect(assertions).toMatchObject([
-            { sessionID, action: "webfetch", resources: [url], save: ["*"], metadata: { url, format: "text" } },
-          ])
         }),
       (server) => Effect.promise(() => server.stop(true)),
     ),
   )
 
-  it.effect("rejects non-HTTP schemes before permission or transport", () =>
+  it.effect("rejects non-HTTP schemes before transport", () =>
     Effect.gen(function* () {
       reset()
       const registry = yield* ToolRegistry.Service
@@ -158,7 +132,6 @@ describe("WebFetchTool registration", () => {
         type: "error",
         value: "Unable to fetch file:///etc/passwd",
       })
-      expect(assertions).toEqual([])
       expect(requests).toEqual([])
     }),
   )
@@ -344,43 +317,6 @@ describe("WebFetchTool registration", () => {
       yield* TestClock.adjust(Duration.seconds(1))
 
       expect(yield* Fiber.join(fiber)).toEqual({ type: "error", value: ToolDeadline.expired("webfetch", 1000) })
-    }),
-  )
-
-  it.effect("a permission denial keeps its own text instead of collapsing into the fetch fallback", () =>
-    Effect.gen(function* () {
-      reset()
-      const url = "https://1.1.1.1/gated"
-      const denial = new PermissionV2.DeniedError({
-        rules: [{ action: "webfetch", resource: url, effect: "deny" }],
-        reason: "unattended-unanswerable",
-      })
-      assertFailure = denial
-      const registry = yield* ToolRegistry.Service
-
-      const expected = PermissionV2.denialMessage(denial)
-      expect(typeof expected).toBe("string")
-      expect(expected).not.toBe(`Unable to fetch ${url}`)
-      expect(expected).toContain("webfetch")
-
-      expect(yield* executeTool(registry, call({ url, format: "text" }))).toEqual({
-        type: "error",
-        value: expected,
-      })
-    }),
-  )
-
-  it.effect("NEGATIVE CONTROL: a non-permission failure still gets the fetch fallback", () =>
-    Effect.gen(function* () {
-      reset()
-      assertFailure = new SessionV2.NotFoundError({ sessionID })
-      const registry = yield* ToolRegistry.Service
-
-      expect(PermissionV2.denialMessage(assertFailure)).toBeUndefined()
-      expect(yield* executeTool(registry, call({ url: "https://1.1.1.1/ungated", format: "text" }))).toEqual({
-        type: "error",
-        value: "Unable to fetch https://1.1.1.1/ungated",
-      })
     }),
   )
 })

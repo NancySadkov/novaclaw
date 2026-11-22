@@ -79,7 +79,6 @@ describe("an AGENT changing the community settings", () => {
   test("🔴 the key is reachable by `configure`, and priced privileged", () => {
     expect(ConfigureTool.KEY_TIERS).toHaveProperty("community")
     expect(ConfigureTool.tierOf("community")).toBe("privileged")
-    expect(ConfigureTool.TIER_ACTION.privileged).toBe("configure_privileged")
   })
 
   test("a community patch DECODES — the tool can actually carry it, not just price it", async () => {

@@ -1,5 +1,4 @@
 import { describe, expect, test } from "bun:test"
-import { PermissionV2 } from "../../permission"
 import { ShortChat } from "./short-chat"
 import { readFileSync } from "node:fs"
 import path from "node:path"
@@ -10,13 +9,6 @@ describe("ShortChat policy", () => {
     expect(ShortChat.offered(undefined, "read")).toBe(true)
     for (const name of ["read", "write", "bash", "spawn", "tool_search", "upgrade_chat"])
       expect(ShortChat.offered(true, name), name).toBe(false)
-  })
-
-  test("permission rules deny every forged action, including the retired upgrade action", () => {
-    const rules = ShortChat.permissionRules(true)
-    for (const action of ["read", "write", "bash", "spawn", "configure", "chat_upgrade"])
-      expect(PermissionV2.evaluate(action, "*", rules).effect, action).toBe("deny")
-    expect(ShortChat.permissionRules(false)).toEqual([])
   })
 
   test("the runner consumes the policy at every expensive boundary", () => {

@@ -13,6 +13,7 @@ import { resolveSessionMode } from "./mode"
 import { SessionRead } from "./read"
 import { Prompt } from "./prompt"
 import { SessionSchema } from "./schema"
+import { SessionInputTable } from "./sql"
 import { applySteerProvenance } from "./steer-provenance"
 
 export type Interjection =
@@ -29,6 +30,7 @@ export type Interjection =
   | "provider-recovery"
   | "queued-work"
   | "quality"
+  | "reaction"
   | "restart"
   | "stalled-peer"
   | "textual-call"
@@ -41,6 +43,7 @@ export interface Injection {
   readonly reason: Interjection
   readonly text: string
   readonly id?: SessionMessage.ID
+  readonly once?: boolean
 }
 
 type DatabaseService = Database.Interface["db"]
@@ -115,10 +118,20 @@ export const inject = Effect.fn("Session.steering.inject")(function* (
     return undefined
   }
 
+  const text = applySteerProvenance(injection.text)
+  if (injection.once) {
+    const pending = yield* db
+      .select({ prompt: SessionInputTable.prompt })
+      .from(SessionInputTable)
+      .where(eq(SessionInputTable.session_id, injection.sessionID))
+      .all()
+      .pipe(Effect.orDie)
+    if (pending.some((item) => item.prompt.text === text)) return undefined
+  }
   const admitted = yield* SessionInput.admit(db, events, {
     id: injection.id ?? SessionMessage.ID.create(),
     sessionID: injection.sessionID,
-    prompt: Prompt.make({ text: applySteerProvenance(injection.text) }),
+    prompt: Prompt.make({ text }),
     delivery: "steer",
   })
 

@@ -76,3 +76,32 @@ export abstract class NamedError extends Error {
     return `${reason} Nothing has been lost.${reference} Please try again; if it keeps happening, share this message.`
   }
 }
+
+const CAUSE_CHAIN_LIMIT = 6
+const CAUSE_SEPARATOR = " — caused by: "
+
+export function errorChain(error: unknown): string {
+  const messages: string[] = []
+  let current: unknown = error
+  for (let depth = 0; depth < CAUSE_CHAIN_LIMIT; depth++) {
+    if (current === null || current === undefined || current === "") break
+    const message = chainMessage(current)
+    if (message !== "" && !messages.includes(message)) messages.push(message)
+    if (typeof current !== "object") break
+    const cause = (current as { cause?: unknown }).cause
+    if (cause === undefined || cause === current) break
+    current = cause
+  }
+  return messages.join(CAUSE_SEPARATOR)
+}
+
+const chainMessage = (value: unknown): string => {
+  if (value instanceof Error) return value.message
+  if (typeof value === "string") return value
+  if (typeof value === "object" && value !== null) {
+    const message = (value as { message?: unknown }).message
+    if (typeof message === "string") return message
+  }
+  const text = String(value)
+  return text === "[object Object]" ? "" : text
+}

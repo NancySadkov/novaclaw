@@ -4,7 +4,7 @@ import { ToolFailure } from "@novaclaw/llm"
 import { Effect, Layer, Schema } from "effect"
 import { makeLocationNode } from "../effect/app-node"
 import { LocationMutation } from "../location-mutation"
-import { PermissionV2 } from "../permission"
+import { Access } from "../access"
 import { displayPath } from "../util/path"
 import { parseHexInput } from "./hex"
 import { writePatch } from "./hex-io"
@@ -54,7 +54,7 @@ export const layer = Layer.effectDiscard(
   Effect.gen(function* () {
     const tools = yield* Tools.Service
     const mutation = yield* LocationMutation.Service
-    const permission = yield* PermissionV2.Service
+    const access = yield* Access.Service
 
     yield* tools
       .register({
@@ -64,11 +64,6 @@ export const layer = Layer.effectDiscard(
             toModelOutput: ({ output }) => [{ type: "text", text: toModelOutput(output) }],
             execute: (input, context) =>
               Effect.gen(function* () {
-                const source = {
-                  type: "tool" as const,
-                  messageID: context.assistantMessageID,
-                  callID: context.toolCallID,
-                }
                 const offset = Math.max(0, Math.floor(input.offset ?? 0))
                 const bytes = yield* Effect.try({
                   try: () => parseHexInput(input.data),
@@ -78,14 +73,12 @@ export const layer = Layer.effectDiscard(
                 if (bytes.length === 0)
                   return yield* new ToolFailure({ message: "No bytes to write — `data` parsed empty" })
                 const target = yield* mutation.resolve({ path: input.filename, readsContent: false })
-                const external = target.externalDirectory
-                if (external)
-                  yield* permission.assert({
-                    ...LocationMutation.externalDirectoryPermission(external, "write"),
-                    sessionID: context.sessionID,
-                    agent: context.agent,
-                    source,
-                  })
+                yield* access.check({
+                  sessionID: context.sessionID,
+                  agent: context.agent,
+                  need: "write",
+                  subjects: [target.canonical],
+                })
                 const exists = yield* Effect.tryPromise(() =>
                   import("node:fs/promises").then((fs) =>
                     fs.stat(target.canonical).then(
@@ -94,22 +87,12 @@ export const layer = Layer.effectDiscard(
                     ),
                   ),
                 )
-                yield* permission.assert({
-                  action: exists ? "edit" : "create",
-                  resources: [target.resource],
-                  targets: [{ resource: target.resource, canonical: target.canonical }],
-                  attachmentPaths: [...(context.attachmentPaths ?? [])],
-                  save: ["*"],
-                  sessionID: context.sessionID,
-                  agent: context.agent,
-                  source,
-                })
                 const result = yield* Effect.tryPromise(() => writePatch(target.canonical, offset, bytes))
                 return { bytesWritten: result.bytesWritten, offset, size: result.size, created: result.created }
               }).pipe(
                 Effect.mapError((error) => {
                   if (error instanceof ToolFailure) return error
-                  const denial = PermissionV2.denialMessage(error)
+                  const denial = Access.denialMessage(error)
                   if (denial) return new ToolFailure({ message: denial })
                   return new ToolFailure({
                     message: `Unable to write-hex ${displayPath(input.filename)}: ${error instanceof Error ? error.message : String(error)}`,
@@ -126,5 +109,5 @@ export const layer = Layer.effectDiscard(
 export const node = makeLocationNode({
   name: "tool/write-hex",
   layer,
-  deps: [ToolRegistry.node, LocationMutation.node, PermissionV2.node],
+  deps: [ToolRegistry.node, LocationMutation.node, Access.node],
 })

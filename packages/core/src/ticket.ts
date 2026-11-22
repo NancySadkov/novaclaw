@@ -18,6 +18,9 @@ export type Scope =
       readonly workspaceID?: string
     }
   | {
+      readonly kind: "device.connect"
+    }
+  | {
       readonly kind: "fs.read"
       readonly path: string
       readonly directory?: string

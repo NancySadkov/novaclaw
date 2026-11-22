@@ -2,13 +2,16 @@ export * as SessionWorkerServices from "./services"
 
 import { Effect, Layer, Schema, Stream } from "effect"
 import { EventV2 } from "@novaclaw/core/event"
-import { PermissionV2 } from "@novaclaw/core/permission"
+import { Access } from "@novaclaw/core/access"
 import { SessionV2 } from "@novaclaw/core/session"
 import { SessionScheduler } from "@novaclaw/core/session/scheduler"
 import { ColleagueHandoff } from "@novaclaw/core/session/colleague-handoff"
 import { WorkProjects } from "@novaclaw/core/work-project/store"
 import { LocalModelManager } from "@novaclaw/core/local-model-manager"
 import { SessionDriveState } from "@novaclaw/core/session/runner/drive-state"
+import { DeviceLink } from "@novaclaw/core/device-link/device-link"
+import { DeviceLinkRegistry } from "@novaclaw/core/device-link/device-link-registry"
+import { SessionWorkerLinkBridge } from "./link-bridge"
 import { Log } from "@novaclaw/schema/log"
 import type { LocalModel } from "@novaclaw/schema/local-model"
 import type { ConfigLocalModelCatalog } from "@novaclaw/core/config/local-model-catalog"
@@ -37,12 +40,13 @@ const liveDeltaKey = (type: string, data: Record<string, unknown>) =>
 
 export function make(capabilities: SessionWorkerCapabilities.Capabilities): {
   readonly events: EventV2.Interface
-  readonly permission: PermissionV2.Interface
+  readonly access: Access.Interface
   readonly scheduler: SessionScheduler.Interface
   readonly colleague: ColleagueHandoff.Interface
   readonly projects: WorkProjects.Interface
   readonly localModel: LocalModelManager.Interface
   readonly driveState: SessionDriveState.Interface
+  readonly link: DeviceLink.Interface
 } {
   let liveDeltaQueue: QueuedLiveDelta[] = []
   let liveDeltaTimer: ReturnType<typeof setTimeout> | undefined
@@ -133,48 +137,45 @@ export function make(capabilities: SessionWorkerCapabilities.Capabilities): {
     claim: () => Effect.die(unavailable("event ownership claim")),
   }
 
-  const assertPermission = (
-    request: PermissionV2.AssertInput,
-  ): Effect.Effect<void, PermissionV2.Error | SessionV2.NotFoundError> =>
+  const unchecked = (request: Access.Request) =>
+    new Access.DeniedError({ need: request.need, subjects: request.subjects, reason: "unchecked", folders: [] })
+
+  const check = (request: Access.Request): Effect.Effect<void, Access.DeniedError | SessionV2.NotFoundError> =>
     Effect.tryPromise({
-      try: () => capabilities.assertPermission(request),
-      catch: () => new PermissionV2.DeniedError({ rules: [] }),
+      try: (signal) => capabilities.checkAccess(request, signal),
+      catch: () => unchecked(request),
     }).pipe(
-      Effect.flatMap((result): Effect.Effect<void, PermissionV2.Error | SessionV2.NotFoundError> => {
+      Effect.flatMap((result): Effect.Effect<void, Access.DeniedError | SessionV2.NotFoundError> => {
         switch (result.outcome) {
           case "allowed":
             return Effect.void
           case "denied":
-            return Effect.fail(
-              new PermissionV2.DeniedError({
-                rules: result.rules ?? [],
-                ...(Schema.is(PermissionV2.DenialReason)(result.reason) ? { reason: result.reason } : {}),
-              }),
-            )
+            return Effect.fail(result.denial === undefined ? unchecked(request) : new Access.DeniedError(result.denial))
           case "session-missing":
             return Effect.fail(new SessionV2.NotFoundError({ sessionID: request.sessionID }))
           case "rejected":
-            return Effect.fail(new PermissionV2.DeniedError({ rules: [] }))
+            return Effect.fail(unchecked(request))
         }
       }),
     )
 
-  const permission: PermissionV2.Interface = {
-    ask: (input) =>
-      AgentV2.hasFullAuthority(input.agent)
-        ? Effect.succeed({ id: input.id ?? PermissionV2.ID.create(), effect: "allow" as const })
-        : Effect.die(unavailable("permission request inspection")),
-    assert: assertPermission,
+  const access: Access.Interface = {
+    check,
+    fullAccess: (sessionID, agent) =>
+      check({ sessionID, ...(agent === undefined ? {} : { agent }), need: "privileged", subjects: ["full access"] }).pipe(
+        Effect.as(true),
+        Effect.catchTag("Access.DeniedError", () => Effect.succeed(false)),
+      ),
   }
 
   const scheduler: SessionScheduler.Interface = {
-    admit: (request) => Effect.promise(() => capabilities.admitDevice(request)),
-    release: (request) => Effect.promise(() => capabilities.releaseDevice(request)).pipe(Effect.asVoid),
-    awaitRevocation: (request) => Effect.promise(() => capabilities.awaitDeviceRevocation(request)),
-    sliceHeld: (request) => Effect.promise(() => capabilities.deviceSliceHeld(request)),
+    admit: (request) => Effect.promise((signal) => capabilities.admitDevice(request, signal)),
+    release: (request) => Effect.promise((signal) => capabilities.releaseDevice(request, signal)).pipe(Effect.asVoid),
+    awaitRevocation: (request) => Effect.promise((signal) => capabilities.awaitDeviceRevocation(request, signal)),
+    sliceHeld: (request) => Effect.promise((signal) => capabilities.deviceSliceHeld(request, signal)),
     syncDevices: () => Effect.die(unavailable("scheduler device configuration")),
-    refreshDevices: () => Effect.promise(() => capabilities.refreshDevices()).pipe(Effect.asVoid),
-    report: (request) => Effect.promise(() => capabilities.reportDevice(request)).pipe(Effect.asVoid),
+    refreshDevices: () => Effect.promise((signal) => capabilities.refreshDevices(signal)).pipe(Effect.asVoid),
+    report: (request) => Effect.promise((signal) => capabilities.reportDevice(request, signal)).pipe(Effect.asVoid),
     evict: () => Effect.die(unavailable("scheduler eviction")),
     retain: () => Effect.die(unavailable("scheduler seat retention")),
     snapshot: () => Effect.die(unavailable("scheduler snapshot")),
@@ -182,7 +183,7 @@ export function make(capabilities: SessionWorkerCapabilities.Capabilities): {
 
   const colleague: ColleagueHandoff.Interface = {
     hire: (request) =>
-      Effect.promise(() => capabilities.colleague({ op: "hire", title: request.title, brief: request.brief })).pipe(
+      Effect.promise((signal) => capabilities.colleague({ op: "hire", title: request.title, brief: request.brief }, signal)).pipe(
         Effect.flatMap((reply): Effect.Effect<ColleagueHandoff.HireOutcome> =>
           reply.outcome === "hired" && reply.hiredID !== undefined
             ? Effect.succeed({ id: reply.hiredID, name: reply.hiredName ?? reply.hiredID })
@@ -192,14 +193,14 @@ export function make(capabilities: SessionWorkerCapabilities.Capabilities): {
         ),
       ),
     retire: (colleague) =>
-      Effect.promise(() => capabilities.colleague({ op: "retire", colleague })).pipe(
+      Effect.promise((signal) => capabilities.colleague({ op: "retire", colleague }, signal)).pipe(
         Effect.flatMap((reply) =>
           reply.outcome === "retired" ? Effect.succeed(true) : Effect.die(unavailable("colleague retire")),
         ),
       ),
     setSuperior: (request) =>
-      Effect.promise(() =>
-        capabilities.colleague({ op: "set_superior", colleague: request.colleague, superior: request.superior }),
+      Effect.promise((signal) =>
+        capabilities.colleague({ op: "set_superior", colleague: request.colleague, superior: request.superior }, signal),
       ).pipe(
         Effect.flatMap((reply) =>
           reply.outcome === "organized"
@@ -210,8 +211,8 @@ export function make(capabilities: SessionWorkerCapabilities.Capabilities): {
         ),
       ),
     deliver: (request) =>
-      Effect.promise(() =>
-        capabilities.colleague({ op: "ask", colleague: request.colleague, message: request.message }),
+      Effect.promise((signal) =>
+        capabilities.colleague({ op: "ask", colleague: request.colleague, message: request.message }, signal),
       ).pipe(
         Effect.flatMap((reply): Effect.Effect<ColleagueHandoff.Delivery> => {
           if (reply.outcome === "delivered")
@@ -233,8 +234,8 @@ export function make(capabilities: SessionWorkerCapabilities.Capabilities): {
         }),
       ),
     deliverGroup: (request) =>
-      Effect.promise(() =>
-        capabilities.colleague({ op: "ask_group", colleagues: [...request.colleagues], message: request.message }),
+      Effect.promise((signal) =>
+        capabilities.colleague({ op: "ask_group", colleagues: [...request.colleagues], message: request.message }, signal),
       ).pipe(
         Effect.flatMap((reply): Effect.Effect<ColleagueHandoff.GroupDelivery> => {
           if (reply.outcome === "group-delivered")
@@ -259,7 +260,7 @@ export function make(capabilities: SessionWorkerCapabilities.Capabilities): {
 
   const ensureOnHost = (request: LocalModelManager.ModelRequest, overrides?: ConfigLocalModelCatalog.Info) =>
     Effect.tryPromise({
-      try: () => capabilities.localModel("ensure", [request, overrides]),
+      try: (signal) => capabilities.localModel("ensure", [request, overrides], signal),
       catch: (cause) => new LocalModelManager.UnavailableError({ message: String(cause).slice(0, 300) }),
     }).pipe(
       Effect.flatMap((reply) =>
@@ -324,7 +325,7 @@ export function make(capabilities: SessionWorkerCapabilities.Capabilities): {
   const projects: WorkProjects.Interface = {
     execute: (command) =>
       Effect.tryPromise({
-        try: () => capabilities.projects(command),
+        try: (signal) => capabilities.projects(command, signal),
         catch: () =>
           new WorkProjects.Error({
             message: "Could not reach the project service. Retry when the connection recovers.",
@@ -337,7 +338,8 @@ export function make(capabilities: SessionWorkerCapabilities.Capabilities): {
         ),
       ),
   }
-  return { events, permission, scheduler, colleague, localModel, driveState, projects }
+  const link = SessionWorkerLinkBridge.remote((op, args) => capabilities.link(op, args))
+  return { events, access, scheduler, colleague, localModel, driveState, projects, link }
 }
 
 export function replacements(capabilities: SessionWorkerCapabilities.Capabilities): LayerNode.Replacements {
@@ -356,10 +358,10 @@ export function replacements(capabilities: SessionWorkerCapabilities.Capabilitie
       makeGlobalNode({ service: EventV2.Service, layer: Layer.succeed(EventV2.Service, services.events), deps: [] }),
     ],
     [
-      PermissionV2.node,
+      Access.node,
       makeLocationNode({
-        service: PermissionV2.Service,
-        layer: Layer.succeed(PermissionV2.Service, services.permission),
+        service: Access.Service,
+        layer: Layer.succeed(Access.Service, services.access),
         deps: [],
       }),
     ],
@@ -392,6 +394,14 @@ export function replacements(capabilities: SessionWorkerCapabilities.Capabilitie
       makeGlobalNode({
         service: SessionDriveState.Service,
         layer: Layer.succeed(SessionDriveState.Service, services.driveState),
+        deps: [],
+      }),
+    ],
+    [
+      DeviceLinkRegistry.bridgeNode,
+      makeGlobalNode({
+        service: DeviceLink.Service,
+        layer: Layer.succeed(DeviceLink.Service, services.link),
         deps: [],
       }),
     ],

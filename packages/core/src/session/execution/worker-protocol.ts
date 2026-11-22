@@ -7,7 +7,7 @@ import { SessionSchema } from "../schema"
 import type { SessionExecutionAttempt } from "../execution-attempt"
 import type { SessionScheduler } from "../scheduler"
 import { EventV2 } from "../../event"
-import { Permission } from "@novaclaw/schema/permission"
+import { AccessRequest } from "../../access-request"
 import { Event } from "@novaclaw/schema/event"
 import { Model } from "@novaclaw/schema/model"
 import { SessionMessage } from "@novaclaw/schema/session-message"
@@ -114,14 +114,13 @@ export const DeviceRejected = Schema.Struct({
   error: Schema.String,
 }).annotate({ identifier: "SessionWorker.DeviceRejected" })
 
-export const PermissionResult = Schema.Struct({
+export const AccessResult = Schema.Struct({
   ...Identity,
-  type: Schema.Literal("permission-result"),
+  type: Schema.Literal("access-result"),
   requestID: Schema.String,
   outcome: Schema.Literals(["allowed", "denied", "rejected", "session-missing"]),
-  rules: Permission.Ruleset.pipe(Schema.optional),
-  reason: Schema.String.pipe(Schema.optional),
-}).annotate({ identifier: "SessionWorker.PermissionResult" })
+  denial: AccessRequest.Denial.pipe(Schema.optional),
+}).annotate({ identifier: "SessionWorker.AccessResult" })
 
 export const ColleagueResultMessage = Schema.Struct({
   ...Identity,
@@ -169,6 +168,15 @@ export const DriveStateResult = Schema.Struct({
   reason: Schema.String.pipe(Schema.optional),
 }).annotate({ identifier: "SessionWorker.DriveStateResult" })
 
+export const LinkResult = Schema.Struct({
+  ...Identity,
+  type: Schema.Literal("link-result"),
+  requestID: Schema.String,
+  outcome: Schema.Literals(["ok", "failed", "rejected"]),
+  value: Schema.Unknown.pipe(Schema.optional),
+  reason: Schema.String.pipe(Schema.optional),
+}).annotate({ identifier: "SessionWorker.LinkResult" })
+
 const ProviderRecoveryWire = Schema.Struct({
   attemptID: Event.ID,
   assistantMessageID: SessionMessage.ID,
@@ -199,9 +207,10 @@ export const HostMessage = Schema.Union([
   DeviceRefreshed,
   DeviceReported,
   DeviceRejected,
-  PermissionResult,
+  AccessResult,
   LocalModelResult,
   DriveStateResult,
+  LinkResult,
   ColleagueResultMessage,
   ProjectResult,
   ExecutionResult,
@@ -219,6 +228,12 @@ export const Heartbeat = Schema.Struct({
   type: Schema.Literal("heartbeat"),
   at: Schema.Finite,
 }).annotate({ identifier: "SessionWorker.Heartbeat" })
+
+export const RpcCancel = Schema.Struct({
+  ...Identity,
+  type: Schema.Literal("rpc-cancel"),
+  requestID: Schema.String,
+}).annotate({ identifier: "SessionWorker.RpcCancel" })
 
 export const Settled = Schema.Struct({
   ...Identity,
@@ -340,23 +355,23 @@ export const DriveStateRequest = Schema.Struct({
   args: Schema.Array(Schema.Unknown),
 }).annotate({ identifier: "SessionWorker.DriveStateRequest" })
 
-export const PermissionAssert = Schema.Struct({
+export const LINK_OPS = ["devices", "call"] as const
+export type LinkOp = (typeof LINK_OPS)[number]
+
+export const LinkRequest = Schema.Struct({
   ...Identity,
-  type: Schema.Literal("permission-assert"),
+  type: Schema.Literal("link-request"),
   requestID: Schema.String,
-  input: Schema.Struct({
-    id: Permission.ID.pipe(Schema.optional),
-    sessionID: SessionSchema.ID,
-    action: Schema.String,
-    resources: Schema.Array(Schema.String),
-    save: Schema.Array(Schema.String).pipe(Schema.optional),
-    metadata: Schema.Record(Schema.String, Schema.Unknown).pipe(Schema.optional),
-    source: Permission.Source.pipe(Schema.optional),
-    agent: Schema.String.pipe(Schema.optional),
-    attachmentPaths: Schema.Array(Schema.String).pipe(Schema.optional),
-    targets: Schema.Array(Schema.Struct({ resource: Schema.String, canonical: Schema.String })).pipe(Schema.optional),
-  }),
-}).annotate({ identifier: "SessionWorker.PermissionAssert" })
+  op: Schema.Literals(LINK_OPS),
+  args: Schema.Array(Schema.Unknown),
+}).annotate({ identifier: "SessionWorker.LinkRequest" })
+
+export const AccessCheck = Schema.Struct({
+  ...Identity,
+  type: Schema.Literal("access-check"),
+  requestID: Schema.String,
+  input: AccessRequest.Request,
+}).annotate({ identifier: "SessionWorker.AccessCheck" })
 
 const ExecutionRequestBase = { ...Identity, requestID: Schema.String }
 export const ExecutionCooperate = Schema.Struct({
@@ -427,6 +442,7 @@ export type ExecutionRequest =
 export const WorkerMessage = Schema.Union([
   Ready,
   Heartbeat,
+  RpcCancel,
   ConfigChanged,
   Settled,
   Yielded,
@@ -438,9 +454,10 @@ export const WorkerMessage = Schema.Union([
   DeviceSliceHeld,
   DeviceRefresh,
   DeviceReport,
-  PermissionAssert,
+  AccessCheck,
   LocalModelRequest,
   DriveStateRequest,
+  LinkRequest,
   ColleagueRequest,
   ProjectRequest,
   ExecutionAdvance,

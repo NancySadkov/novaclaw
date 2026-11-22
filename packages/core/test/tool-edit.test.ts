@@ -9,7 +9,7 @@ import { FileMutation } from "@novaclaw/core/file-mutation"
 import { FSUtil } from "@novaclaw/core/fs-util"
 import { Location } from "@novaclaw/core/location"
 import { LocationMutation } from "@novaclaw/core/location-mutation"
-import { PermissionV2 } from "@novaclaw/core/permission"
+import { Access } from "@novaclaw/core/access"
 import { AbsolutePath } from "@novaclaw/core/schema"
 import { SessionV2 } from "@novaclaw/core/session"
 import { ToolRegistry } from "@novaclaw/core/tool/registry"
@@ -21,30 +21,41 @@ import { testEffect } from "./lib/effect"
 import { toolIdentity, executeTool, settleTool, toolDefinitions } from "./lib/tool"
 
 const sessionID = SessionV2.ID.make("ses_edit_tool_test")
-const assertions: PermissionV2.AssertInput[] = []
 const writes: string[] = []
 let reads = 0
-let denyAction: string | undefined
+let refuse = false
+const checks: Access.Request[] = []
 let afterRead = (_target: string, _content: Uint8Array): Effect.Effect<void> => Effect.void
 
 const permission = Layer.succeed(
-  PermissionV2.Service,
-  PermissionV2.Service.of({
-    assert: (input) =>
-      Effect.sync(() => assertions.push(input)).pipe(
+  Access.Service,
+  Access.Service.of({
+    check: (request) =>
+      Effect.sync(() => {
+        checks.push(request)
+      }).pipe(
         Effect.andThen(
-          input.action === denyAction ? Effect.fail(new PermissionV2.DeniedError({ rules: [] })) : Effect.void,
+          refuse
+            ? Effect.fail(
+                new Access.DeniedError({
+                  need: request.need,
+                  subjects: request.subjects,
+                  reason: "outside-folders",
+                  folders: ["/project"],
+                }),
+              )
+            : Effect.void,
         ),
       ),
-    ask: () => Effect.die("unused"),
+    fullAccess: () => Effect.succeed(false),
   }),
 )
 
 const reset = () => {
-  assertions.length = 0
+  checks.length = 0
   writes.length = 0
   reads = 0
-  denyAction = undefined
+  refuse = false
   afterRead = () => Effect.void
 }
 
@@ -92,7 +103,7 @@ const withTool = <A, E, R>(directory: string, body: (registry: ToolRegistry.Inte
         [
           [FSUtil.node, filesystem],
           [Location.node, activeLocation],
-          [PermissionV2.node, permission],
+          [Access.node, permission],
           [ToolOutputStore.node, ToolOutputStore.nodeWithoutConfig],
         ],
       ),
@@ -120,7 +131,7 @@ describe("EditTool", () => {
             withTool(tmp.path, (registry) =>
               Effect.gen(function* () {
                 expect((yield* toolDefinitions(registry)).map((tool) => tool.name)).toEqual(["edit"])
-                expect(yield* toolDefinitions(registry, [{ action: "edit", resource: "*", effect: "deny" }])).toEqual(
+                expect(yield* toolDefinitions(registry, (name) => name !== "edit")).toEqual(
                   [],
                 )
                 const settled = yield* settleTool(
@@ -145,7 +156,9 @@ describe("EditTool", () => {
                   ],
                 })
                 expect(yield* Effect.promise(() => fs.readFile(target, "utf8"))).toBe("after\nrest\n")
-                expect(assertions).toMatchObject([{ sessionID, action: "edit", resources: ["hello.txt"], save: ["*"] }])
+                expect(checks).toMatchObject([
+                  { sessionID, need: "write", subjects: [yield* Effect.promise(() => fs.realpath(target))] },
+                ])
                 expect(writes).toEqual([yield* Effect.promise(() => fs.realpath(target))])
               }),
             ),
@@ -171,7 +184,7 @@ describe("EditTool", () => {
           Effect.andThen((result) =>
             Effect.gen(function* () {
               expect(result.type).toBe("text")
-              expect(assertions.map((input) => input.action)).toEqual(["edit"])
+              expect(checks.map((request) => request.need)).toEqual(["write"])
               expect(yield* Effect.promise(() => fs.readFile(target, "utf8"))).toBe("after")
             }),
           ),
@@ -196,7 +209,7 @@ describe("EditTool", () => {
           Effect.andThen((result) =>
             Effect.gen(function* () {
               expect(result.type).toBe("text")
-              expect(assertions.map((input) => input.action)).toEqual(["external_directory_write", "edit"])
+              expect(checks.map((request) => request.need)).toEqual(["write"])
               expect(yield* Effect.promise(() => fs.readFile(target, "utf8"))).toBe("after")
               expect(writes).toHaveLength(1)
             }),
@@ -218,24 +231,24 @@ describe("EditTool", () => {
           const external = path.join(outside.path, "denied.txt")
           yield* Effect.promise(() => fs.writeFile(external, "before"))
           reset()
-          denyAction = "external_directory_write"
+          refuse = true
           expect(
             yield* withTool(active.path, (registry) =>
               executeTool(registry, call({ path: external, oldString: "before", newString: "after" })),
             ),
           ).toMatchObject({ type: "error" })
-          expect(assertions.map((input) => input.action)).toEqual(["external_directory_write"])
+          expect(checks.map((request) => request.need)).toEqual(["write"])
           expect(reads).toBe(0)
           expect(writes).toEqual([])
 
           reset()
-          denyAction = "edit"
+          refuse = true
           expect(
             yield* withTool(active.path, (registry) =>
               executeTool(registry, call({ path: external, oldString: "before", newString: "after" })),
             ),
           ).toMatchObject({ type: "error" })
-          expect(assertions.map((input) => input.action)).toEqual(["external_directory_write", "edit"])
+          expect(checks.map((request) => request.need)).toEqual(["write"])
           expect(reads).toBe(0)
           expect(writes).toEqual([])
           expect(yield* Effect.promise(() => fs.readFile(external, "utf8"))).toBe("before")
@@ -252,7 +265,7 @@ describe("EditTool", () => {
       Effect.promise(() => tmpdir()),
       (tmp) => {
         reset()
-        denyAction = "edit"
+        refuse = true
         const target = path.join(tmp.path, "secret.txt")
         return Effect.promise(() => fs.writeFile(target, "secret content")).pipe(
           Effect.andThen(
@@ -269,7 +282,7 @@ describe("EditTool", () => {
 
                 expect(matching).toMatchObject({ type: "error" })
                 expect(missing).toEqual(matching)
-                expect(assertions.map((input) => input.action)).toEqual(["edit", "edit"])
+                expect(checks.map((request) => request.need)).toEqual(["write", "write"])
                 expect(reads).toBe(0)
                 expect(writes).toEqual([])
               }),
@@ -444,7 +457,7 @@ describe("EditTool", () => {
             Effect.gen(function* () {
               expect(result).toEqual({
                 type: "error",
-                value: "File changed after permission approval. Read it again before editing.",
+                value: "File changed while the edit was being prepared. Read it again before editing.",
               })
               expect(yield* Effect.promise(() => fs.readFile(target, "utf8"))).toBe("newer\n")
               expect(writes).toEqual([])

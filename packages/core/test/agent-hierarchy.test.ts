@@ -6,7 +6,6 @@ const officer = (id: string, superior?: string) =>
     id: AgentV2.ID.make(id),
     mode: "primary",
     hidden: false,
-    permissions: [],
     ...(superior === undefined ? {} : { superior: AgentV2.ID.make(superior) }),
   })
 

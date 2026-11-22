@@ -1,3 +1,4 @@
+import { testPlatform } from "./lib/test-platform"
 import { afterEach, describe, expect, test } from "bun:test"
 import { ErrorBoundary, type JSX } from "solid-js"
 import { render } from "solid-js/web"
@@ -120,7 +121,7 @@ function mount(page: () => JSX.Element) {
     () => (
       <MemoryRouter
         root={(props) => (
-          <PlatformProvider value={{ platform: "web" } as never}>
+          <PlatformProvider value={testPlatform()}>
             <SettingsProvider>
               <LanguageContext.Provider value={languageStub as never}>
                 <GlobalContext.Provider value={globalStub as never}>

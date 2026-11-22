@@ -141,7 +141,55 @@ export function communityParticipation(server: ServerConnection.HttpBase) {
     readonly announce?: string
     readonly announceConfirmed?: boolean
     readonly announceReason?: string
+    readonly networkID: string
+    readonly name?: string
+    readonly welcomed: boolean
   }>(server, { route: "api/community/participation" })
+}
+
+export interface CommunityInstance {
+  readonly networkID: string
+  readonly petname?: string
+  readonly name?: string
+  readonly source?: string
+  readonly introducedBy?: string
+  readonly routes: readonly string[]
+  readonly lastSeenAt?: number
+  readonly verifiedAt?: number
+  readonly contact: boolean
+  readonly blocked: boolean
+  readonly trust?: number
+}
+
+export function communityInstances(server: ServerConnection.HttpBase) {
+  return instanceFetch<CommunityInstance[]>(server, { route: "api/community/instances" })
+}
+
+export function communityVerifyInstance(server: ServerConnection.HttpBase, networkID: string) {
+  return instanceFetch<{
+    readonly verified: boolean
+    readonly route?: string
+    readonly name?: string
+    readonly reason?: string
+  }>(server, {
+    route: `api/community/instances/${encodeURIComponent(networkID)}/verify`,
+    method: "POST",
+    body: {},
+  })
+}
+
+export interface CommunityAnnouncement {
+  readonly id: string
+  readonly key: string
+  readonly at: number
+  readonly title: string
+  readonly body: string
+  readonly signature: string
+  readonly receivedAt: number
+}
+
+export function communityAnnouncements(server: ServerConnection.HttpBase) {
+  return instanceFetch<CommunityAnnouncement[]>(server, { route: "api/community/announcement" })
 }
 
 export function communitySetParticipation(
@@ -151,6 +199,8 @@ export function communitySetParticipation(
     readonly enabled?: boolean
     readonly answers?: { readonly enabled?: boolean; readonly perDay?: number }
     readonly announce?: string
+    readonly name?: string
+    readonly welcomed?: boolean
   },
 ) {
   return instanceFetch<unknown>(server, { route: "config", method: "PATCH", body: { community: value } })
@@ -186,6 +236,7 @@ export interface CommunityDirectMessage {
   readonly id: string
   readonly peer: string
   readonly direction: string
+  readonly kind?: string
   readonly body: string
   readonly at: number
   readonly receivedAt: number
@@ -202,7 +253,12 @@ export function communityDirectHistory(server: ServerConnection.HttpBase, networ
 }
 
 export function communitySendDirect(server: ServerConnection.HttpBase, networkID: string, body: string) {
-  return instanceFetch<{ readonly sent: boolean; readonly reason?: string }>(server, {
+  return instanceFetch<{
+    readonly sent: boolean
+    readonly reason?: string
+    readonly detail?: string
+    readonly agent?: string
+  }>(server, {
     route: `api/community/direct/${encodeURIComponent(networkID)}`,
     method: "POST",
     body: { body },

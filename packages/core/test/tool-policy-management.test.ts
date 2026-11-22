@@ -9,7 +9,8 @@ import { Database } from "@novaclaw/core/database/database"
 import { LayerNode } from "@novaclaw/core/effect/layer-node"
 import { EventV2 } from "@novaclaw/core/event"
 import { Location } from "@novaclaw/core/location"
-import { PermissionV2 } from "@novaclaw/core/permission"
+import { Access } from "@novaclaw/core/access"
+import { recording } from "./lib/access"
 import { AbsolutePath } from "@novaclaw/core/schema"
 import { SessionV2 } from "@novaclaw/core/session"
 import { SessionStore } from "@novaclaw/core/session/store"
@@ -39,13 +40,8 @@ const echo = Tool.make({
   toModelOutput: ({ output }) => [{ type: "text", text: `ran: ${output.ran}` }],
 })
 
-const permissionStub = Layer.succeed(
-  PermissionV2.Service,
-  PermissionV2.Service.of({
-    assert: () => Effect.void,
-    ask: () => Effect.die("unused"),
-  }),
-)
+const permissionStubAccess = recording()
+const permissionStub = permissionStubAccess.layer
 
 const graph = (directory: string) =>
   LayerNode.compile(
@@ -64,7 +60,7 @@ const graph = (directory: string) =>
         Location.node,
         Layer.succeed(Location.Service, Location.Service.of(location({ directory: AbsolutePath.make(directory) }))),
       ],
-      [PermissionV2.node, permissionStub],
+      [Access.node, permissionStub],
       [ToolOutputStore.node, ToolOutputStore.nodeWithoutConfig],
     ],
   )
@@ -113,7 +109,7 @@ function withHarness<A>(
 
 const call = (registry: ToolRegistry.Interface, command: string, id = "call-mgmt") =>
   registry
-    .materialize([], () => true, new Set(["echo"]))
+    .materialize(() => true, new Set(["echo"]))
     .pipe(
       Effect.flatMap((materialized) =>
         materialized.settle({

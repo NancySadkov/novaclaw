@@ -1,17 +1,19 @@
 export * as SessionCompaction from "./compaction"
 
 import { LLM, LLMError, LLMEvent, Message, type FinishReason, type LLMRequest, type Model } from "@novaclaw/llm"
-import { Cause, DateTime, Effect, Exit, Stream } from "effect"
+import { Cause, DateTime, Duration, Effect, Exit, Stream } from "effect"
 import { OldContext } from "./old-context"
 import { displayPath } from "../util/path"
 import type { ConfigCompaction } from "../config/compaction"
 import type { EventV2 } from "../event"
 import { CompactionPrune } from "./compaction-prune"
+import { SummaryText } from "./summary-text"
 import { SessionEvent } from "./event"
 import { SessionMessage } from "./message"
 import { SessionToolContent } from "./tool-content"
 import { SessionSchema } from "./schema"
 import { ColleagueNote } from "./colleague-note"
+import { SessionOrigin } from "./origin"
 import { reachesModel } from "./notice"
 import { isSteerText, stripSteerProvenance, stripAutomatedEcho } from "./steer-provenance"
 import { Token } from "../util/token"
@@ -26,7 +28,7 @@ import { ShortAnswer } from "./runner/short-answer"
 import { ContextBudget } from "./runner/context-budget"
 import type { SessionRunnerModel } from "./runner/model"
 
-const DEFAULT_BUFFER = 20_000
+const DEFAULT_BUFFER = 2_048
 const DEFAULT_KEEP_TOKENS = 8_000
 const DEFAULT_COMPACTION_THRESHOLD = 100
 const TOOL_OUTPUT_MAX_CHARS = 2_000
@@ -35,13 +37,26 @@ const STEER_LABEL = "[Automated harness check — not the user]: "
 const SUMMARY_OUTPUT_TOKENS = 4_096
 
 const SUMMARY_HEAD_REMOVED = "[Older summary content removed to fit the summary budget.]"
-const MAX_COMPACTION_PASSES = 4
+export const MIN_APPEND_SUMMARY_TOKENS = 4_096
+export const SUMMARY_RETRY_FIRST_MS = 5_000
+export const SUMMARY_RETRY_MAX_MS = 30 * 60 * 1_000
+
+export const summaryRetryDelayMs = (failures: number): number =>
+  Math.min(SUMMARY_RETRY_MAX_MS, SUMMARY_RETRY_FIRST_MS * 2 ** Math.max(0, Math.min(failures, 20)))
+
+declare const SummaryBrand: unique symbol
+export type Summary = string & { readonly [SummaryBrand]: true }
+
+export const asSummary = (text: string): Summary | undefined => {
+  const summary = SummaryText.unwrap(text)
+  return summary === "" ? undefined : (summary as Summary)
+}
 
 export const COMPACTION_REASONING_BUDGET = ((): number => {
   const raw = Number(Flag.NOVACLAW_COMPACTION_BUDGET)
   return Number.isFinite(raw) && raw >= 0 ? Math.trunc(raw) : 0
 })()
-export const SUMMARY_TEMPLATE = `Output exactly the Markdown structure inside <template>, in this order, without the tags.
+export const SUMMARY_TEMPLATE = `Reply with the filled Markdown structure only. Do not include the <template> or </template> lines.
 <template>
 ## Goal
 - [active task, deliverable, and success criteria]
@@ -93,7 +108,6 @@ type Settings = {
   readonly buffer: number
   readonly tokens: number
   readonly prune: boolean
-  readonly summarize: boolean
   readonly threshold: number
 }
 
@@ -109,7 +123,19 @@ type Dependencies = {
   readonly runningShells?: (sessionID: SessionSchema.ID) => Effect.Effect<readonly RunningShell[]>
 }
 
-export type Outcome = { readonly mode: "semantic" | "deterministic"; readonly reason?: DeclineReason }
+export type SummaryFailure =
+  | "provider-error"
+  | "prefill-timeout"
+  | "model-unavailable"
+  | "no-free-slot"
+  | "slice-ended"
+  | "empty-answer"
+
+export interface SummaryRetry {
+  readonly failure: SummaryFailure
+  readonly attempt: number
+  readonly retryInMs: number
+}
 
 export interface RunningShell {
   readonly id: string
@@ -133,9 +159,7 @@ export type Input = {
   readonly overflowPromptTokens?: number
   readonly overflowTargetTokens?: number
   readonly onDecline?: (reason: DeclineReason) => void
-  readonly onOutcome?: (outcome: Outcome) => void
-
-  readonly summaryAllowed?: boolean
+  readonly onSummaryFailure?: (retry: SummaryRetry) => Effect.Effect<"retry" | "stop">
 
   readonly scratchFolder?: string
 
@@ -156,6 +180,8 @@ export type DeclineReason =
   | "unanchored-estimate"
   /** Nothing foldable: the transcript is empty. */
   | "nothing-to-fold"
+  /** The system prompt and tools leave no room for the summary request and its answer in this window. */
+  | "no-room"
 
 export const declineNotice = (reason: DeclineReason): string => {
   switch (reason) {
@@ -166,6 +192,8 @@ export const declineNotice = (reason: DeclineReason): string => {
     case "under-threshold":
     case "nothing-to-fold":
       return "⚠️ Compaction didn't run — the conversation is still small enough that there is nothing to fold up."
+    case "no-room":
+      return "⚠️ Compaction didn't run — this model's context window is too small to hold the system prompt, the tools and a summary. Switch this chat to a model with a larger context window."
     case "unanchored-estimate":
       return "⚠️ Compaction didn't run — the prompt size is only estimated, not yet measured against this route, so folding now could throw away context early. It will fold once measured, or on overflow."
   }
@@ -193,14 +221,14 @@ export const serializeMessage = (message: SessionMessage.Message, complete = fal
   const output = complete ? (text: string) => text : truncate
   if (message.type === "colleague") {
     const room = message.conversation !== undefined ? ", to the room" : ""
-    return `[Colleague ${message.sender}${room}, ${message.turn}]: ${ColleagueNote.stripReplyNote(message.text)}`
+    return `[Colleague ${message.names?.[message.sender] ?? message.sender}${room}, ${message.turn}]: ${ColleagueNote.stripReplyNote(message.text)}`
   }
   if (message.type === "user") {
     if (isSteerText(message.text)) return `${STEER_LABEL}${stripSteerProvenance(message.text)}`
     const files = message.files?.map((file) => `[Attached ${file.mime}: ${file.name ?? displayPath(file.uri)}]`) ?? []
     const origin = message.origin
     if (origin?.via === "agent" && origin.relation === "peer") {
-      const who = origin.label ?? origin.sessionID
+      const who = SessionOrigin.senderName(origin) ?? origin.sessionID
       const room = origin.conversation !== undefined ? ", to the room" : ""
       return [`[Colleague ${who}${room}]: ${ColleagueNote.stripReplyNote(message.text)}`, ...files].join("\n")
     }
@@ -242,7 +270,6 @@ export const settings = (override?: ConfigCompaction.Info) => {
       buffer: current.buffer ?? result.buffer,
       tokens: current.keep?.tokens ?? result.tokens,
       prune: current.prune ?? result.prune,
-      summarize: current.summarize ?? result.summarize,
       threshold: current.threshold ?? result.threshold,
     }),
     {
@@ -250,7 +277,6 @@ export const settings = (override?: ConfigCompaction.Info) => {
       buffer: DEFAULT_BUFFER,
       tokens: DEFAULT_KEEP_TOKENS,
       prune: false,
-      summarize: true,
       threshold: DEFAULT_COMPACTION_THRESHOLD,
     },
   )
@@ -288,11 +314,6 @@ export const BREAK_INSTRUCTION =
   "The agent was repeating the same steps without progress, and this summary replaces everything above it: no recent " +
   "steps are kept. Say plainly what was tried and that it did not work, so it is not tried again, and name the goal " +
   "and the next different approach."
-
-export const breakNote = (file: string | undefined) =>
-  "The earlier conversation was folded to break a loop: the same steps were being repeated without progress. " +
-  "Do not repeat the last approach. Re-read the goal and your memos, then take one concrete, different action." +
-  (file === undefined ? "" : ` The full earlier conversation is in ${file}.`)
 
 export const RUNNING_SHELLS_HEADING = "You launched following commands:"
 const RUNNING_SHELL_COMMAND_ECHO = 120
@@ -367,7 +388,8 @@ export const make = (dependencies: Dependencies) => {
     let checkpointChars = 0
     let checkpointAt = Date.now()
     let failed = false
-    let failure: "provider-error" | "model-unavailable" | "no-free-slot" | "slice-ended" | undefined
+    let failure: Exclude<SummaryFailure, "empty-answer"> | undefined
+    const promptTokens = PromptEstimate.whole(input.request)
     let overBudget = false
     let receivedChars = 0
     const characterCeiling = Math.max(4096, input.outputTokens * 16)
@@ -389,13 +411,17 @@ export const make = (dependencies: Dependencies) => {
       )
     }
 
-    const request = COMPACTION_REASONING_BUDGET <= 0 ? ProviderDispatch.withoutReasoning(input.request) : input.request
-    const phases = ReasoningBudget.stream({
-      request,
-      stream: guardedStream,
-      budget: COMPACTION_REASONING_BUDGET,
-      prime: false,
-    })
+    const thinkingClosed = COMPACTION_REASONING_BUDGET <= 0
+    const request = thinkingClosed ? ProviderDispatch.answerNow(input.request) : input.request
+    const answerInReasoning = ProviderDispatch.answeringNow(request)
+    const phases = thinkingClosed
+      ? guardedStream(request)
+      : ReasoningBudget.stream({
+          request,
+          stream: guardedStream,
+          budget: COMPACTION_REASONING_BUDGET,
+          prime: false,
+        })
     const bounds = dependencies.liveness ?? ShortAnswer.shippedLiveness
     const announceGranted = Effect.suspend(() =>
       dependencies.events.publish(SessionEvent.Compaction.Granted, {
@@ -412,7 +438,7 @@ export const make = (dependencies: Dependencies) => {
         () => receivedChars > 0,
         (event) => {
           if (LLMEvent.is.providerError(event)) failed = true
-          if (LLMEvent.is.textDelta(event)) {
+          if (LLMEvent.is.textDelta(event) || (answerInReasoning && LLMEvent.is.reasoningDelta(event))) {
             generatedChars += event.text.length
             chunks.push(event.text)
             return Effect.gen(function* () {
@@ -443,14 +469,15 @@ export const make = (dependencies: Dependencies) => {
           return Effect.void
         },
         bounds.attemptTimeoutMs,
-        bounds.prefillTimeoutMs,
+        ProviderStreamLiveness.prefillBoundForPrompt(bounds.prefillTimeoutMs, promptTokens),
         activity,
         characterCeiling * ProviderStreamLiveness.OUTPUT_CAP_SLACK,
       )
       .pipe(
         Effect.as(true),
         Effect.catchTags({
-          "LLM.Error": () => Effect.sync(() => ((failure = "provider-error"), false)),
+          "LLM.Error": (error) =>
+            Effect.sync(() => ((failure = ProviderStreamLiveness.isPrefillTimeout(error) ? "prefill-timeout" : "provider-error"), false)),
           "SessionRunnerModel.ModelUnavailableError": () => Effect.sync(() => ((failure = "model-unavailable"), false)),
         }),
       ),
@@ -553,8 +580,14 @@ export const make = (dependencies: Dependencies) => {
       `${buildInstruction()}${input.breakLoop === true ? `\n\n${BREAK_INSTRUCTION}` : ""}${shellsBlock}`,
     )
     const { fixed, prefixReserve, operationTokens } = foldPrices(input, operation)
+    const chunkBudget = context - fixed - maxResponse - operationTokens
+    if (chunkBudget <= 0) return decline("no-room")
     const window = Math.min(context, input.overflowTargetTokens ?? Number.POSITIVE_INFINITY)
-    const replacementBudget = Math.max(1, window - fixed - maxResponse)
+    const answerFloor = PromptEstimate.capacity({
+      contextTokens: window,
+      minimumResponseReserveTokens: config.buffer,
+    }).responseReserveTokens
+    const replacementBudget = Math.max(1, window - fixed - answerFloor)
     const removedTokens = Math.max(0, Math.min(maxResponse + operationTokens, replacementBudget - maxResponse))
     const previous = input.entries.findLast((entry) => entry.message.type === "compaction")?.message
     const checkpoint = previous?.type === "compaction" ? previous : undefined
@@ -575,7 +608,6 @@ export const make = (dependencies: Dependencies) => {
     const archiveAt = DateTime.toDate(yield* DateTime.now)
     const archiveFile =
       input.scratchFolder === undefined ? undefined : OldContext.file({ scratchFolder: input.scratchFolder })
-    const removed = trimSummaryHead(transcript, removedTokens, false)
     const replacementTokens = (summary: string, recent: string) =>
       PromptEstimate.whole(
         {
@@ -586,14 +618,29 @@ export const make = (dependencies: Dependencies) => {
         },
         input.imagePatchPixels,
       )
-    const headLimit = Math.max(0, window - maxResponse - operationTokens - prefixReserve)
+    const fullPromptTokens = Math.max(
+      PromptEstimate.whole(input.request, input.imagePatchPixels) + prefixReserve,
+      input.promptEstimate === undefined ? 0 : PromptEstimate.withMargin(input.promptEstimate),
+    )
+    const appendRoom = context - fullPromptTokens - operationTokens
+    const appendOnly = appendRoom >= MIN_APPEND_SUMMARY_TOKENS
+    const firstSummaryTokens = appendOnly ? Math.min(maxResponse, appendRoom) : maxResponse
+    const headLimit = Math.max(0, context - maxResponse - operationTokens - prefixReserve)
     let keep = input.request.messages.length
-    while (keep > 0) {
+    while (!appendOnly && keep > 0) {
       const candidate = input.request.messages.slice(0, keep)
       if (PromptEstimate.whole({ ...input.request, messages: candidate }, input.imagePatchPixels) <= headLimit) break
       keep -= 1
     }
     const head = input.request.messages.slice(0, keep)
+    const tailTokens =
+      keep >= input.request.messages.length
+        ? 0
+        : PromptEstimate.whole(
+            { ...input.request, messages: input.request.messages.slice(keep) },
+            input.imagePatchPixels,
+          ) - PromptEstimate.whole({ ...input.request, messages: [] }, input.imagePatchPixels)
+    const removed = trimSummaryHead(transcript, Math.max(removedTokens, tailTokens), false)
     const before = Token.estimate(original) + Math.max(0, input.replacedPrefixTokens ?? 0)
     const messageID = SessionMessage.ID.create()
     const decision = {
@@ -609,12 +656,9 @@ export const make = (dependencies: Dependencies) => {
     const prefixHash = yield* dependencies.prefixHash(input.sessionID, prefixSeq)
     let settled = false
     const end = (
-      payload: {
-        readonly text: string
-        readonly recent: string
-        readonly failure?: string
-        readonly generatedChars?: number
-      },
+      payload:
+        | { readonly text: Summary; readonly recent: string; readonly generatedChars: number }
+        | { readonly text: ""; readonly recent: ""; readonly failure: string; readonly generatedChars: number },
       metadata?: Record<string, unknown>,
     ) =>
       Effect.suspend(() => {
@@ -647,56 +691,81 @@ export const make = (dependencies: Dependencies) => {
       { metadata: decision },
     )
     let generatedChars = 0
-    const cycle = Effect.gen(function* () {
-      const canSummarize =
-        config.summarize && input.summaryAllowed !== false && fixed + operationTokens + maxResponse <= window
-      const request = LLM.updateRequest(input.request, {
-        messages: [...head, operation],
-        generation: { maxTokens: maxResponse },
-      })
-      const answer = canSummarize
-        ? yield* summarize({
+    let attempts = 0
+    let gaveUp: SummaryFailure | undefined
+    const answered = (request: LLMRequest, outputTokens = maxResponse) =>
+      Effect.gen(function* () {
+        for (let failures = 0; ; failures += 1) {
+          attempts += 1
+          const answer = yield* summarize({
             request,
             model: input.model,
-            outputTokens: maxResponse,
+            outputTokens,
             sessionID: input.sessionID,
             messageID,
             seat: input.seat,
             guard: input.guard,
           })
-        : undefined
-      generatedChars = answer?.generatedChars ?? 0
-      let summary = (answer?.text ?? "").trimEnd()
-      let summaryFailure = !canSummarize ? "not-attempted" : answer?.failure
-      if (summaryFailure === undefined && summary === "") summaryFailure = "empty-answer"
+          generatedChars += answer.generatedChars
+          const summary = asSummary(answer.text.trimEnd())
+          if (summary !== undefined) return summary
+          const retry: SummaryRetry = {
+            failure: answer.failure ?? "empty-answer",
+            attempt: failures + 1,
+            retryInMs: summaryRetryDelayMs(failures),
+          }
+          yield* Log.event("session.compaction.summary.retry", {
+            "session.id": String(input.sessionID),
+            "compaction.summary.failure": retry.failure,
+            "compaction.summary.attempt": retry.attempt,
+            "compaction.summary.retry.ms": retry.retryInMs,
+          })
+          const next = input.onSummaryFailure === undefined ? "stop" : yield* input.onSummaryFailure(retry)
+          if (next === "stop") {
+            gaveUp = retry.failure
+            return undefined
+          }
+          yield* Effect.sleep(Duration.millis(retry.retryInMs))
+        }
+      })
+    const cycle = Effect.gen(function* () {
+      const first = yield* answered(
+        LLM.updateRequest(input.request, {
+          messages: [...head, operation],
+          generation: { maxTokens: firstSummaryTokens },
+        }),
+        firstSummaryTokens,
+      )
+      if (first === undefined) {
+        yield* end({ text: "", recent: "", failure: gaveUp ?? "empty-answer", generatedChars })
+        return false
+      }
+      let summary = first
       let recent = input.breakLoop === true ? "" : removed
       const fits = (candidateSummary: string, candidateRecent: string) =>
         replacementTokens(candidateSummary, candidateRecent) <= replacementBudget
-      for (let pass = 1; canSummarize && pass < MAX_COMPACTION_PASSES && !fits(summary, recent); pass += 1) {
+      const maxPasses = 2 + Math.ceil(Token.estimate(original) / (chunkBudget - maxResponse))
+      for (let pass = 1; pass < maxPasses && !fits(summary, recent); pass += 1) {
         const folded = [summary, recent].filter(Boolean).join("\n\n")
-        const nextRecent = trimSummaryHead(folded, removedTokens, false)
+        const nextRecent = trimSummaryHead(
+          folded,
+          Math.max(removedTokens, Token.estimate(folded) - chunkBudget),
+          false,
+        )
         const nextHead = folded.slice(0, folded.length - nextRecent.length)
-        const next = yield* summarize({
-          request: LLM.request({
+        if (nextHead.trim() === "") break
+        const shorter = yield* answered(
+          LLM.request({
             ...LLM.requestInput(input.request),
             messages: [Message.user(nextHead), operation],
             generation: { maxTokens: maxResponse },
           }),
-          model: input.model,
-          outputTokens: maxResponse,
-          sessionID: input.sessionID,
-          messageID,
-          seat: input.seat,
-          guard: input.guard,
-        })
-        generatedChars += next.generatedChars
-        summary = next.text.trimEnd()
-        summaryFailure = next.failure ?? (summary === "" ? "empty-answer" : undefined)
+        )
+        if (shorter === undefined) break
+        summary = shorter
         recent = nextRecent
       }
-      const mode: Outcome["mode"] = summary === "" ? "deterministic" : "semantic"
-      if (input.breakLoop === true && summary === "") summary = breakNote(archiveFile)
-      const committed = withRunningShells(summary, shellsBlock)
+      const committed = asSummary(withRunningShells(summary, shellsBlock)) ?? summary
       const saved =
         input.scratchFolder === undefined
           ? undefined
@@ -709,17 +778,17 @@ export const make = (dependencies: Dependencies) => {
       yield* end(
         { text: committed, recent, generatedChars },
         {
-          "compaction.mode": mode,
           "compaction.after.tokens": replacementTokens(committed, recent),
           "compaction.folded.chars": original.length,
           "compaction.folded.file": saved ?? null,
           "compaction.summary.chars": committed.length,
+          "compaction.summary.attempts": attempts,
+          "compaction.append-only": appendOnly,
+          "compaction.summary.max.tokens": firstSummaryTokens,
           "compaction.recent.chars": recent.length,
           "compaction.break": input.breakLoop === true,
-          "compaction.summary.failure": summaryFailure ?? null,
         },
       )
-      input.onOutcome?.({ mode })
       return true
     })
     return yield* cycle.pipe(
@@ -741,10 +810,6 @@ export const make = (dependencies: Dependencies) => {
     if (!config.auto) return decline("auto-disabled")
     const context = input.contextWindowTokens ?? input.model.route.defaults.limits?.context
     if (context === undefined || context <= 0) return decline("context-window-unknown")
-    const maxResponse = ContextBudget.outputTokens(
-      context,
-      input.request.generation?.maxTokens ?? input.model.route.defaults.limits?.output,
-    )
     const shells =
       input.runningShells ??
       (dependencies.runningShells === undefined ? [] : yield* dependencies.runningShells(input.sessionID))
@@ -754,7 +819,15 @@ export const make = (dependencies: Dependencies) => {
     )
     const promptEstimate = input.promptEstimate ?? PromptEstimate.unsupported(input.request, input.imagePatchPixels)
     const estimatedWithMargin = PromptEstimate.withMargin(promptEstimate)
-    const threshold = Math.max(1, context - maxResponse - operationTokens)
+    const capacity = PromptEstimate.capacity({
+      contextTokens: context,
+      minimumResponseReserveTokens: config.buffer,
+    })
+    const threshold = triggerAt({
+      context,
+      promptCeilingTokens: Math.max(1, capacity.promptCeilingTokens - operationTokens),
+      thresholdPercent: config.threshold,
+    })
     yield* Log.event("session.compaction.threshold", {
       "session.id": String(input.sessionID),
       "compaction.fixed": fixed,
@@ -771,16 +844,14 @@ export const make = (dependencies: Dependencies) => {
       "compaction.anchor.growth": Math.round(promptEstimate.growth * 10_000) / 10_000,
       "compaction.anchor.low-confidence": promptEstimate.confidence === "low",
       "compaction.anchor.fallback": promptEstimate.fallback,
-      "compaction.response.reserve": maxResponse,
+      "compaction.response.reserve": capacity.responseReserveTokens,
       "compaction.prefix-cache.retention": input.prefixCacheRetentionTokens ?? 0,
+      "compaction.threshold.percent": config.threshold,
       "compaction.threshold": threshold,
       "compaction.fires": estimatedWithMargin > threshold,
     })
     if (estimatedWithMargin <= threshold) return decline("under-threshold")
-    if (
-      promptEstimate.confidence !== "anchored" &&
-      estimatedWithMargin <= PromptEstimate.dispatchCeiling(context, maxResponse)
-    )
+    if (promptEstimate.confidence !== "anchored" && estimatedWithMargin <= capacity.promptCeilingTokens)
       return decline("unanchored-estimate")
     return yield* compactAfterOverflow({ ...input, runningShells: shells })
   })

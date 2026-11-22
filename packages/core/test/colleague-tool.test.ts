@@ -40,9 +40,9 @@ describe("who can be addressed", () => {
 
   test("Chat stays out of the tool roster and the human owner is addressable", () => {
     const notOfficers = [
-      agent({ id: "xenia", name: "Xenia", title: "Companion", shortChat: true }),
+      agent({ id: "xenia", name: "Xenia", title: "Companion", kind: "chat" }),
       agent({ id: "mirror", name: "Mirror", title: "Companion", kind: "chat" }),
-      agent({ id: "owner", name: "Owner", title: "Instance Owner", kind: "human" }),
+      agent({ id: "owner", name: "Owner", title: "Instance Operator", kind: "human" }),
     ]
     expect(ColleagueTool.addressable(notOfficers, "nova").map((item) => String(item.id))).toEqual(["owner"])
   })
@@ -68,12 +68,13 @@ describe("who can be addressed", () => {
 })
 
 describe("what the roster looks like to a model routing work", () => {
-  test("🔴 one line per colleague: the id, and the job", () => {
+  test("🔴 one line per colleague: the name, and the job — never the internal id", () => {
     const listing = ColleagueTool.formatRoster(
-      [{ id: "theron", name: "Theron", title: "Bookkeeper", description: "Owns the ledger" }],
+      [{ id: "agt_0f3a9c", name: "Theron", title: "Bookkeeper", description: "Owns the ledger" }],
       "nova",
     )
-    expect(listing).toBe("theron - Bookkeeper")
+    expect(listing).toBe("Theron - Bookkeeper")
+    expect(listing).not.toContain("agt_")
   })
 
   test("🔴 the duplication the owner pasted is gone, from either end", () => {
@@ -81,24 +82,24 @@ describe("what the roster looks like to a model routing work", () => {
       [{ id: "geryon", name: "Geryon", title: "Engineer", description: "Geryon, Engineer." }],
       "nova",
     )
-    expect(listing).toBe("geryon - Engineer")
+    expect(listing).toBe("Geryon - Engineer")
     expect(listing).not.toContain("Geryon, Engineer.")
     expect(listing.match(/Engineer/g)).toHaveLength(1)
   })
 
-  test("a job title is the only thing after the id — no description column survives", () => {
+  test("a job title is the only thing after the name — no description column survives", () => {
     const listing = ColleagueTool.formatRoster(
       [{ id: "myron", name: "Myron", title: "Artist", description: "Composition, colour, type." }],
       "nova",
     )
-    expect(listing).toBe("myron - Artist")
+    expect(listing).toBe("Myron - Artist")
     expect(listing).not.toContain("Composition")
   })
 
-  test("a colleague with NO title degrades to the name, then to the id — never an empty slot", () => {
-    expect(ColleagueTool.formatRoster([{ id: "build", name: "Builder" }], "nova")).toBe("build - Builder")
-    expect(ColleagueTool.formatRoster([{ id: "build" }], "nova")).toBe("build - build")
-    expect(ColleagueTool.formatRoster([{ id: "build", name: "Builder", title: "   " }], "nova")).toBe("build - Builder")
+  test("a colleague with NO title is listed by name alone, and by id only when it has no name", () => {
+    expect(ColleagueTool.formatRoster([{ id: "build", name: "Builder" }], "nova")).toBe("Builder")
+    expect(ColleagueTool.formatRoster([{ id: "build" }], "nova")).toBe("build")
+    expect(ColleagueTool.formatRoster([{ id: "build", name: "Builder", title: "   " }], "nova")).toBe("Builder")
   })
 
   test("an empty roster says what to do instead of returning nothing", () => {
@@ -107,7 +108,7 @@ describe("what the roster looks like to a model routing work", () => {
 
   test("🔴 a PAUSED colleague is marked, not hidden", () => {
     const listing = ColleagueTool.formatRoster([{ id: "wren", name: "Wren", paused: true }], "nova")
-    expect(listing).toBe("wren - Wren · PAUSED (set aside; cannot answer until resumed)")
+    expect(listing).toBe("Wren · PAUSED (set aside; cannot answer until resumed)")
   })
 
   test("…and HIDING one would be worse than listing it", () => {
@@ -235,7 +236,7 @@ describe("internal colleague delivery is governed by the host org chart", () => 
     "utf8",
   )
   const groupStart = source.indexOf('input.op === "ask_group"')
-  const oneStart = source.indexOf("const target = input.colleague.trim()", groupStart)
+  const oneStart = source.indexOf("const target = idOf(input.colleague)", groupStart)
   const branch = source.slice(groupStart, oneStart)
 
   test("the ledger's own instrument works", () => {

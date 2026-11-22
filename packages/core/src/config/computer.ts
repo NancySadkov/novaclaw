@@ -13,6 +13,12 @@ export const Info = Schema.Struct({
   display: Schema.String.pipe(optional).annotate({
     description: 'X display the computer tool drives, e.g. ":99". Unset means the tool is unavailable.',
   }),
+  assist: Schema.Array(Schema.String).pipe(optional).annotate({
+    description:
+      "Executable basenames (for example firefox.exe) whose window-state imports NovaClaw may redirect so the " +
+      "program accepts input while it stays in the background. Only the human can set this list; empty means " +
+      "assist is off and the tool refuses it.",
+  }),
   screenshotPath: ConfigAnnotation.depends(
     ConfigAnnotation.withDefault(
       Schema.String.pipe(optional).annotate({
