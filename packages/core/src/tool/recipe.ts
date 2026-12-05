@@ -20,46 +20,40 @@ const ListOp = Schema.Struct({ op: Schema.Literal("list") })
 
 const ReadOp = Schema.Struct({
   op: Schema.Literal("read"),
-  slug: Schema.String.annotate({ description: "The recipe's folder name, exactly as `list` reported it" }),
+  slug: Schema.String.annotate({ description: "Folder name from list" }),
 })
 
 const SaveOp = Schema.Struct({
   op: Schema.Literal("save"),
   name: Schema.String.annotate({
-    description: 'The recipe\'s title in plain words, e.g. "Compile and run a C program"',
+    description: "Plain-words title",
   }),
   prompt: Schema.String.annotate({
     description:
-      "THE RECIPE ITSELF: the instructions for cooking the thing, in prose a normal person can read and " +
-      "edit. Write the INTENT and the acceptance test, not code and not settings — a capable agent will " +
-      "re-derive a working artifact from it years from now. Do not name your own machine's install paths.",
+      "Recipe itself: readable prose of intent and acceptance test; no code, settings or local install paths",
   }),
   description: Schema.String.pipe(Schema.optional).annotate({
-    description: "One line shown beside the title in the recipe list",
+    description: "One line beside title in list",
   }),
   officers: RecipeOfficers.pipe(Schema.optional).annotate({
     description:
-      "Officer jobs and custom nudges. Deployment hires a Manager reporting to Nova and these officers reporting to the Manager.",
+      "Officer jobs and custom nudges; deployment hires Manager under Nova, these officers under Manager",
   }),
   needs: Schema.Array(Schema.String)
     .pipe(Schema.optional)
     .annotate({
       description:
-        'Host capabilities this recipe needs, each a short fact a person can check: ["a C compiler", "python3"]. ' +
-        "These state what the recipe NEEDS, never grant permissions.",
+        'Host capabilities needed, short checkable facts, e.g. ["a C compiler"]; states needs, grants nothing',
     }),
   produces: Schema.Array(Schema.String)
     .pipe(Schema.optional)
     .annotate({
       description:
-        'The files a FINISHED cook leaves in the folder: ["clean.csv", "chart.html"]. NovaClaw checks them ' +
-        "itself after the cook and reports WORKING or NOT WORKING, so a recipe that declares them has an " +
-        "outcome a machine can read instead of an opinion. Plain file names only — no paths outside the " +
-        "folder, no commands. Only name files your PROMPT actually asks for, or every healthy run will be " +
-        "reported as broken.",
+        'Files finished cook leaves in folder, e.g. ["clean.csv"]; checked after cook, reported WORKING or NOT WORKING. ' +
+        "Plain names only, no paths or commands; only files prompt asks for, else healthy runs report broken",
     }),
   slug: Schema.String.pipe(Schema.optional).annotate({
-    description: "Folder name of an EXISTING recipe to replace. Omit it to create a new recipe.",
+    description: "Existing recipe folder to replace; omit to create",
   }),
 })
 
@@ -73,15 +67,9 @@ export const Output = Schema.Struct({
 export type Output = typeof Output.Type
 
 export const description =
-  "Author and read RECIPES — the folders this product is built on (versioned recipe.json instructions plus its " +
-  "assets). A recipe carries the INTENT of a thing to build, so an agent can cook it fresh later; it is " +
-  "not code and never carries settings. Ops: " +
-  '{"op":"list"} — every recipe on this install · ' +
-  '{"op":"read","slug":"hello-c"} — one recipe\'s full text · ' +
-  '{"op":"save","name":"…","prompt":"…","description":"…","needs":["a C compiler"],' +
-  '"produces":["hello.c"]} — write a new one (add slug to replace an existing one instead). ' +
-  "Saving returns the recipe's folder — put any assets it needs there with the write tool. " +
-  "The document includes version: 1. It may define officer jobs and nudges, with a Manager coordinating deployment."
+  "Author and read recipes: versioned recipe.json intent plus assets, cooked fresh later by agent; no code or settings. " +
+  "Ops: list (all recipes), read (by slug), save (new; slug replaces existing). " +
+  "Save returns folder; put assets there with write. Document has version: 1; may define officer jobs and nudges, Manager coordinates deployment"
 
 
 const oneLine = (text: string) => text.replaceAll(/\s+/g, " ").trim()

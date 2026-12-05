@@ -86,6 +86,12 @@ export const Api = Schema.Union([
   .annotate({ identifier: "Model.Api" })
 export type Api = typeof Api.Type
 
+export const Lora = Schema.Struct({
+  agent: Schema.String,
+  fallback: Schema.String.pipe(optional),
+}).annotate({ identifier: "Model.Lora" })
+export type Lora = typeof Lora.Type
+
 export interface Info extends Schema.Schema.Type<typeof Info> {}
 export const Info = Schema.Struct({
   id: ID,
@@ -96,6 +102,7 @@ export const Info = Schema.Struct({
   retry: Schema.Struct({
     attempts: Schema.Int,
   }).pipe(optional),
+  lora: Lora.pipe(optional),
   name: Schema.String,
   api: Api,
   apiKey: Schema.String.pipe(optional),

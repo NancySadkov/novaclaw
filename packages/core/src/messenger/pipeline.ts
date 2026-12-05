@@ -114,7 +114,7 @@ export const fullAccessBindRefusal = (input: {
   return (
     `This officer has full access: it may read and change anything on this computer. ` +
     `Binding an untrusted ${input.trust} chat to it means a stranger's messages drive an agent with that reach. ` +
-    `Confirm with the user that this is intended (or bind the chat to an officer without full access), then retry with force:true.`
+    `Confirm with the operator that this is intended (or bind the chat to an officer without full access), then retry with force:true.`
   )
 }
 

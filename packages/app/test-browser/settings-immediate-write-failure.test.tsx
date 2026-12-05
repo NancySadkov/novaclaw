@@ -10,7 +10,7 @@ import { languageStub } from "./language-stub"
 
 const CASES = [
   ["offline", { offline: true }],
-  ["profile", { user_profile: { enabled: false } }],
+  ["snapshots", { snapshots: false }],
 ] as const
 
 let dispose: (() => void) | undefined

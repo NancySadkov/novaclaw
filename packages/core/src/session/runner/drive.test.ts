@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import { Schema } from "effect"
 import { ExitTool } from "../../tool/exit"
+import { ExitAnswer } from "../../tool/exit-answer"
 import { SessionDrive } from "./drive"
 
 
@@ -52,6 +53,16 @@ describe("SessionDrive.decide", () => {
     expect(decision.message).not.toContain("give the user the answer and call")
   })
 
+  test("an officer whose tools are viscerals is shown the exit visceral, never the native call", () => {
+    const decision = SessionDrive.decide({ type: "interactive" }, SessionDrive.initialState(t0), t0, undefined, {
+      operationMode: "interactive",
+      toolsAsViscerals: true,
+    })
+    if (decision.kind !== "continue") throw new Error("expected continue")
+    expect(decision.message).toContain(ExitAnswer.VISCERAL_EXAMPLE)
+    expect(decision.message).not.toContain("exit(")
+  })
+
   test("the goal drive names the first unfinished plan step and does NOT repeat the goal", () => {
     const decision = SessionDrive.decide({ type: "goal-oriented" }, SessionDrive.initialState(t0), t0, {
       goal: "Ship C8",
@@ -97,6 +108,22 @@ describe("SessionDrive.decide", () => {
     expect(SessionDrive.unattendedMode({ operationMode: undefined, sessionType: "goal-oriented" })).toBe(true)
     expect(SessionDrive.unattendedMode({ operationMode: undefined, sessionType: "interactive" })).toBe(false)
     expect(SessionDrive.unattendedMode({ operationMode: undefined, sessionType: undefined })).toBe(false)
+  })
+
+  test("a held colleague is never driven to act: unattended rests, everyone else waits", () => {
+    const state = SessionDrive.initialState(t0)
+    expect(
+      SessionDrive.decide({ type: "goal-oriented" }, state, t0, undefined, { operationMode: "unattended", held: true }),
+    ).toMatchObject({ kind: "sleep", message: SessionDrive.HELD_REST })
+    expect(
+      SessionDrive.decide({ type: "interactive" }, state, t0, undefined, { operationMode: "interactive", held: true }).kind,
+    ).toBe("idle")
+    expect(SessionDrive.decide({ type: "sub-agent" }, state, t0, undefined, { operationMode: undefined, held: true }).kind).toBe(
+      "idle",
+    )
+    expect(
+      SessionDrive.decide({ type: "goal-oriented" }, state, t0, undefined, { operationMode: "unattended", held: false }).kind,
+    ).toBe("continue")
   })
 
   test("🔴 the drive reads the ROLE's mode, so a switch lands without the second switchType request", () => {

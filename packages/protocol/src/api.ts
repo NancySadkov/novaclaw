@@ -12,6 +12,10 @@ import { VcsGroup } from "./groups/vcs"
 import { EventGroup } from "./groups/event"
 import { AgentGroup } from "./groups/agent"
 import { HealthGroup } from "./groups/health"
+import { ClockGroup } from "./groups/clock"
+import { OperatorGroup } from "./groups/operator"
+import { TouchGroup } from "./groups/touch"
+import { TrainGroup } from "./groups/train"
 import { PtyGroup } from "./groups/pty"
 import { PtyInstanceGroup } from "./groups/pty-instance"
 import { ReferenceGroup } from "./groups/reference"
@@ -44,6 +48,10 @@ const makeApiFromGroup = <
 ) =>
   HttpApi.make("server")
     .add(HealthGroup)
+    .add(ClockGroup)
+    .add(OperatorGroup)
+    .add(TouchGroup)
+    .add(TrainGroup)
     .add(LocationGroup.middleware(locationMiddleware))
     .add(AgentGroup.middleware(locationMiddleware))
     // 🔴 **Every SESSION-SCOPED group carries `workspaceRoutingMiddleware`, and this list is the place
@@ -109,6 +117,10 @@ type ApiFromGroup<
   HttpApiGroup.AddMiddleware<
     HttpApiGroup.AddMiddleware<
       | typeof HealthGroup
+      | typeof ClockGroup
+      | typeof OperatorGroup
+      | typeof TouchGroup
+      | typeof TrainGroup
       | HttpApiGroup.AddMiddleware<typeof LocationGroup, LocationId>
       | HttpApiGroup.AddMiddleware<typeof AgentGroup, LocationId>
       | ReturnType<

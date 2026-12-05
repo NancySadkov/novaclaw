@@ -31,7 +31,7 @@ describe("registry tool: the permission kernel is not writable by an agent", () 
       const store = yield* SettingsConfigStore.Service
       yield* store.set("server", { port: 4096, hostname: "127.0.0.1", password: SERVER_PASSWORD })
       yield* store.set("instances", [{ name: "spark", url: "http://127.0.0.1:4097", token: PEER_TOKEN }])
-      yield* store.set("username", "nancy")
+      yield* store.set("folder_bookmarks", ["nancy"])
 
       const raw = yield* DbRegistry.rows({ table: "runtime_setting", limit: 500 })
       expect(JSON.stringify(raw.rows)).toContain(SERVER_PASSWORD)
@@ -122,6 +122,8 @@ describe("registry tool: the permission kernel is not writable by an agent", () 
         "control_account.refresh_token",
         "instance_identity.sealing_secret_key",
         "instance_identity.secret_key",
+        "instance_operator.secret_answer_hash",
+        "instance_operator.secret_question",
       ])
       expect(declared.get("credential")?.has("value")).toBe(true)
     }),

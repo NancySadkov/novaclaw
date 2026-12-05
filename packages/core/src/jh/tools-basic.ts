@@ -1,6 +1,7 @@
 export * as JhBasicTools from "./tools-basic"
 
 
+import { Directory } from "../util/directory"
 import { Effect } from "effect"
 import fs from "node:fs"
 import path from "node:path"
@@ -107,7 +108,7 @@ function writeFile(input: {
   if (!target) return obs(false, `write_file refused unsafe path "${p}" (absolute or contains "..")`)
   if (isBinaryFile(target)) return binaryHint("write_file", p)
   try {
-    fs.mkdirSync(path.dirname(target), { recursive: true })
+    Directory.ensureSync(path.dirname(target))
     fs.writeFileSync(target, content, "utf8")
   } catch (e) {
     return obs(false, `write_file failed: ${messageOf(e)}`)
@@ -132,7 +133,7 @@ function appendFile(input: {
   if (!target) return obs(false, `append_file refused unsafe path "${p}" (absolute or contains "..")`)
   if (isBinaryFile(target)) return binaryHint("append_file", p)
   try {
-    fs.mkdirSync(path.dirname(target), { recursive: true })
+    Directory.ensureSync(path.dirname(target))
     let existing = ""
     try {
       existing = fs.readFileSync(target, "utf8")

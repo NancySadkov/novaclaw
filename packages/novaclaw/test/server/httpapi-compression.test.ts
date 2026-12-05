@@ -20,7 +20,7 @@ function fatConfig() {
   }
   return {
     formatter: false,
-    username: "compression-test-user",
+    folder_bookmarks: ["compression-test-user"],
     model_order,
   }
 }
@@ -37,7 +37,7 @@ describe("HttpApi compression", () => {
       const compressed = new Uint8Array(await response.arrayBuffer())
       const decompressed = gunzipSync(compressed)
       const json = JSON.parse(new TextDecoder().decode(decompressed))
-      expect(json).toMatchObject({ username: "compression-test-user" })
+      expect(json).toMatchObject({ folder_bookmarks: ["compression-test-user"] })
       expect(compressed.byteLength).toBeLessThan(decompressed.byteLength)
     })
 
@@ -51,7 +51,7 @@ describe("HttpApi compression", () => {
       const compressed = new Uint8Array(await response.arrayBuffer())
       const decompressed = inflateSync(compressed)
       const json = JSON.parse(new TextDecoder().decode(decompressed))
-      expect(json).toMatchObject({ username: "compression-test-user" })
+      expect(json).toMatchObject({ folder_bookmarks: ["compression-test-user"] })
     })
 
     test("prefers gzip when both gzip and deflate are acceptable", async () => {

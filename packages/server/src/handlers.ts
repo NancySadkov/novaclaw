@@ -9,6 +9,10 @@ import { CommandHandler } from "./handlers/command"
 import { EventHandler } from "./handlers/event"
 import { AgentHandler } from "./handlers/agent"
 import { HealthHandler } from "./handlers/health"
+import { ClockHandler } from "./handlers/clock"
+import { OperatorHandler } from "./handlers/operator"
+import { TouchHandler } from "./handlers/touch"
+import { TrainHandler } from "./handlers/train"
 import { PtyHandler } from "./handlers/pty"
 import { PtyInstanceHandler } from "./handlers/pty-instance"
 import { ReferenceHandler } from "./handlers/reference"
@@ -27,6 +31,10 @@ import { QualityHandler } from "./handlers/quality"
 
 type HandlerLayers =
   | typeof HealthHandler
+  | typeof ClockHandler
+  | typeof OperatorHandler
+  | typeof TouchHandler
+  | typeof TrainHandler
   | typeof LocationHandler
   | typeof AgentHandler
   | typeof SessionHandler
@@ -58,6 +66,10 @@ export const handlers: Layer.Layer<
   Layer.Services<HandlerLayers>
 > = Layer.mergeAll(
   HealthHandler,
+  ClockHandler,
+  OperatorHandler,
+  TouchHandler,
+  TrainHandler,
   LocationHandler,
   AgentHandler,
   SessionHandler,

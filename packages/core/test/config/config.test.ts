@@ -112,10 +112,10 @@ describe("Config", () => {
           yield* Effect.promise(async () => {
             await fs.mkdir(path.join(tmp.path, "global"), { recursive: true })
             await Promise.all([
-              fs.writeFile(path.join(tmp.path, "config.json"), JSON.stringify({ username: "decoy-a" })),
-              fs.writeFile(path.join(tmp.path, "novaclaw.json"), JSON.stringify({ username: "decoy-b" })),
-              fs.writeFile(path.join(tmp.path, "novaclaw.jsonc"), JSON.stringify({ username: "decoy-c" })),
-              fs.writeFile(path.join(tmp.path, "global", "novaclaw.jsonc"), JSON.stringify({ username: "decoy-d" })),
+              fs.writeFile(path.join(tmp.path, "config.json"), JSON.stringify({ folder_bookmarks: ["decoy-a"] })),
+              fs.writeFile(path.join(tmp.path, "novaclaw.json"), JSON.stringify({ folder_bookmarks: ["decoy-b"] })),
+              fs.writeFile(path.join(tmp.path, "novaclaw.jsonc"), JSON.stringify({ folder_bookmarks: ["decoy-c"] })),
+              fs.writeFile(path.join(tmp.path, "global", "novaclaw.jsonc"), JSON.stringify({ folder_bookmarks: ["decoy-d"] })),
             ])
           })
           return yield* Effect.gen(function* () {
@@ -125,12 +125,12 @@ describe("Config", () => {
 
             expect(documents).toHaveLength(1)
             expect(documents[0]?.path).toBeUndefined()
-            expect(Config.latest(entries, "username")).toBe("store-user")
+            expect(Config.latest(entries, "folder_bookmarks")).toEqual(["store-user"])
             expect(Config.latest(entries, "snapshots")).toBe(false)
           }).pipe(
             Effect.provide(
               testLayer(tmp.path, undefined, tmp.path, {
-                settings: { username: "store-user", snapshots: false },
+                settings: { folder_bookmarks: ["store-user"], snapshots: false },
               }),
             ),
           )

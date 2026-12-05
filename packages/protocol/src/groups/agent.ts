@@ -7,6 +7,16 @@ import { Schema } from "effect"
 import { HttpApiEndpoint, HttpApiGroup, HttpApiSchema, OpenApi } from "effect/unstable/httpapi"
 import { LocationQuery, locationQueryOpenApi } from "./location"
 
+export const DiaryFile = Schema.Struct({
+  format: Schema.String,
+  pages: Schema.Array(
+    Schema.Struct({
+      day: Schema.String,
+      text: Schema.String,
+    }),
+  ),
+})
+
 export const AgentGroup = HttpApiGroup.make("server.agent")
   .add(
     HttpApiEndpoint.post("agent.reply", "/api/agent/owner/reply", {
@@ -101,6 +111,61 @@ export const AgentGroup = HttpApiGroup.make("server.agent")
             '"Clear chat" must act on, since the transcript a user is reading is often a filed one. ' +
             "Sub-agent threads are not roots and are not included. An empty array means this colleague " +
             "has never had a chat.",
+        }),
+      ),
+  )
+  .add(
+    HttpApiEndpoint.get("agent.diary.export", "/api/agent/:agentID/diary", {
+      params: { agentID: Agent.ID },
+      query: LocationQuery,
+      success: Location.response(DiaryFile),
+      error: InvalidRequestError,
+    })
+      .annotateMerge(locationQueryOpenApi)
+      .annotateMerge(
+        OpenApi.annotations({
+          identifier: "v2.agent.diary.export",
+          summary: "A colleague's whole diary",
+          description:
+            "Every page of this colleague's diary, oldest day first: one page per day, each line written with ~remember~ " +
+            "or by compaction and kept with its time of day, as one json document that agent.diary.import takes back. The " +
+            "diary belongs to the colleague, not to a chat: it outlasts Clear chat and compaction, and goes only when the " +
+            "colleague is retired or it is erased.",
+        }),
+      ),
+  )
+  .add(
+    HttpApiEndpoint.put("agent.diary.import", "/api/agent/:agentID/diary", {
+      params: { agentID: Agent.ID },
+      query: LocationQuery,
+      payload: DiaryFile,
+      success: Location.response(Schema.Struct({ imported: Schema.Int, skipped: Schema.Int })),
+      error: InvalidRequestError,
+    })
+      .annotateMerge(locationQueryOpenApi)
+      .annotateMerge(
+        OpenApi.annotations({
+          identifier: "v2.agent.diary.import",
+          summary: "Replace a colleague's diary",
+          description:
+            "Replaces this colleague's whole diary with the pages of an exported file. A page that is not a real date, is " +
+            "empty, is longer than the colleague's page length, or repeats a day is skipped and counted.",
+        }),
+      ),
+  )
+  .add(
+    HttpApiEndpoint.delete("agent.diary.erase", "/api/agent/:agentID/diary", {
+      params: { agentID: Agent.ID },
+      query: LocationQuery,
+      success: Location.response(Schema.Struct({ erased: Schema.Int })),
+      error: InvalidRequestError,
+    })
+      .annotateMerge(locationQueryOpenApi)
+      .annotateMerge(
+        OpenApi.annotations({
+          identifier: "v2.agent.diary.erase",
+          summary: "Erase a colleague's whole diary",
+          description: "Permanently erases every page of this colleague's diary and answers how many pages there were. It cannot be undone.",
         }),
       ),
   )

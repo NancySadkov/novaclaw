@@ -8,7 +8,7 @@ import { AgentConfigStore } from "@novaclaw/core/agent-config-store"
 import { Prompt } from "@novaclaw/core/session/prompt"
 import { SessionStrict } from "@novaclaw/core/session/runner/strict"
 import { AbsolutePath } from "@novaclaw/core/schema"
-import { HARNESS_SESSION, completeTurn, drive, makeRunnerHarness, resumeUntil, userTexts } from "./fixture/runner-harness"
+import { HARNESS_SESSION, completeTurn, drive, makeRunnerHarness, novaLayers, resumeUntil, userTexts } from "./fixture/runner-harness"
 
 describe("SessionRunnerLLM — Strict dispatch contract", () => {
   const roots: string[] = []
@@ -28,7 +28,7 @@ describe("SessionRunnerLLM — Strict dispatch contract", () => {
       harness,
       Effect.gen(function* () {
         const agents = yield* AgentConfigStore.Service
-        yield* agents.setLayers("nova", [{ strict: { enabled: true } }])
+        yield* agents.setLayers("nova", novaLayers({ strict: { enabled: true } }))
         const session = yield* SessionV2.Service
         yield* session.prompt({
           sessionID: HARNESS_SESSION,
@@ -105,7 +105,7 @@ describe("SessionRunnerLLM — Strict dispatch contract", () => {
       harness,
       Effect.gen(function* () {
         const agents = yield* AgentConfigStore.Service
-        yield* agents.setLayers("nova", [{ strict: { enabled: true } }])
+        yield* agents.setLayers("nova", novaLayers({ strict: { enabled: true } }))
         const session = yield* SessionV2.Service
         yield* session.prompt({
           sessionID: HARNESS_SESSION,

@@ -1,5 +1,6 @@
 export * as AppRegistry from "./app-registry"
 
+import { Directory } from "./util/directory"
 import fs from "fs/promises"
 import { randomUUID } from "node:crypto"
 import path from "path"
@@ -77,7 +78,7 @@ export const slugify = Slug.from
 const withFileLock = async <T>(file: string, action: () => Promise<T>): Promise<T> => {
   const lock = `${file}.lock`
   const started = Date.now()
-  await fs.mkdir(path.dirname(file), { recursive: true })
+  await Directory.ensure(path.dirname(file))
   while (true) {
     try {
       await fs.mkdir(lock)

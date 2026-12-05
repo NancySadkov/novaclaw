@@ -29,7 +29,7 @@ describe("the exit tool tells the model where its answer goes, before any nudge 
   test("🔴 the definition the model reads marks `result` required and says a plain reply is not the answer", () => {
     const definition = Tool.definition("exit", exitTool())
     expect((definition.inputSchema as { required?: readonly string[] }).required).toContain("result")
-    expect(definition.description).toContain("A plain text reply does not finish the task")
+    expect(definition.description).toContain("Plain text reply does not finish task")
     expect(definition.description).toContain("`result`")
     expect(definition.description).toContain(ExitAnswer.EXAMPLE)
   })
@@ -42,10 +42,11 @@ describe("the exit tool tells the model where its answer goes, before any nudge 
     expect(nudge.message).toContain(ExitAnswer.RULE)
   })
 
-  test("an exit without an answer is refused with the same guidance; one with an answer is accepted", () => {
+  test("an exit without an answer is refused; one with an answer is accepted", () => {
     const blank = settle({ result: "   " })
     expect(Exit.isFailure(blank)).toBe(true)
-    expect(JSON.stringify(blank)).toContain("`result` is empty")
+    expect(JSON.stringify(blank)).toContain("the answer is empty")
+    expect(JSON.stringify(blank), "the refusal names no call syntax, so it fits native and visceral callers alike").not.toContain("exit(")
     expect(Exit.isFailure(settle({}))).toBe(true)
     expect(Exit.isSuccess(settle({ result: "notes.txt created with hello" }))).toBe(true)
   })

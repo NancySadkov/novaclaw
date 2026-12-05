@@ -4,7 +4,7 @@ import { createHash } from "node:crypto"
 import { Context, Effect, Layer, Schema } from "effect"
 import type { Origin } from "@novaclaw/schema/prompt"
 
-export const CAPABILITIES = ["shell", "files", "upload", "download"] as const
+export const CAPABILITIES = ["shell", "files", "upload", "download", "desktop"] as const
 export type Capability = (typeof CAPABILITIES)[number]
 
 export const PLATFORMS = ["desktop", "browser", "android", "ios"] as const
@@ -15,6 +15,7 @@ export const ACTIONS = {
   files: ["ls", "read", "write"],
   upload: ["pick"],
   download: ["save"],
+  desktop: ["desktop"],
 } as const satisfies Record<Capability, readonly string[]>
 
 export const DEFAULT_TIMEOUT_MS = 2 * 60 * 1000
@@ -26,7 +27,7 @@ export const PING_INTERVAL_MS = 10_000
 export const SILENCE_LIMIT_MS = 30_000
 export const MAX_FRAME_BYTES = 32 * 1024 * 1024
 
-export const OUTPUT_FRAME_SOURCE = "output from the user's device"
+export const OUTPUT_FRAME_SOURCE = "output from the operator's device"
 
 export const deviceID = (key: string): string => "dev_" + createHash("sha256").update(key).digest("hex").slice(0, 8)
 
@@ -185,8 +186,8 @@ export const available = Effect.gen(function* () {
 export const refusalForOrigin = (origin: Origin | undefined): string | undefined => {
   if (origin === undefined || origin.via === "agent") return undefined
   if (origin.via === "swarm")
-    return "This turn was started by a message from another instance over the Swarm. Swarm peers never reach the user's device, so nothing ran there."
+    return "This turn was started by a message from another instance over the Swarm. Swarm peers never reach the operator's device, so nothing ran there."
   if (origin.trust !== "operator")
-    return `This turn was started by a ${origin.trust} message on ${origin.driver}. Only the user, or an agent working for them, may use their device, so nothing ran there.`
+    return `This turn was started by a ${origin.trust} message on ${origin.driver}. Only the operator, or an agent working for them, may use their device, so nothing ran there.`
   return undefined
 }

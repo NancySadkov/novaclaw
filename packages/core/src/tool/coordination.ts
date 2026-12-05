@@ -21,7 +21,7 @@ const ListOp = Schema.Struct({
   op: Schema.Literal("list"),
   supervisor: Schema.optional(
     Schema.String.annotate({
-      description: "Whose team to show, by name. Defaults to your own superior (or you when you have none).",
+      description: "Supervisor name; default your superior, or you if none",
     }),
   ),
 })
@@ -29,14 +29,10 @@ const ListOp = Schema.Struct({
 const SetOp = Schema.Struct({
   op: Schema.Literal("set"),
   title: Schema.String.annotate({
-    description:
-      "One to three words naming the work, shown on your card in the officers list. The short name " +
-      "a teammate reads at a glance, not a second description.",
+    description: "Work name, 1-3 words, shown on your officers-list card",
   }),
   task: Schema.String.annotate({
-    description:
-      "One short line: what you are working on, in your own terms. It is re-read after every " +
-      "compaction and shown to your superior and team, so keep it current and concrete.",
+    description: "One short concrete line: current work; re-read after compaction, shown to team",
   }),
 })
 
@@ -46,16 +42,14 @@ const ClearOp = Schema.Struct({
 
 const AssignOp = Schema.Struct({
   op: Schema.Literal("assign"),
-  officer: Schema.String.annotate({ description: "A direct report, by name (from `list`)." }),
+  officer: Schema.String.annotate({ description: "Direct report name from `list`" }),
   title: Schema.optional(
     Schema.String.annotate({
-      description:
-        "One to three words naming the work, shown on their card in the officers list. " +
-        "Required when assigning; omit it when clearing with an empty task.",
+      description: "Work name, 1-3 words; required when assigning, omit when clearing",
     }),
   ),
   task: Schema.String.annotate({
-    description: "The task to assign. An empty string clears that officer's task.",
+    description: "Task; empty string clears",
   }),
 })
 
@@ -158,14 +152,9 @@ export const layer = Layer.effectDiscard(
       .register({
         [name]: Tool.make({
           description:
-            "Your coordination task board — what you and your team are each working on, and how to say " +
-            "what you are on. `list` shows the officers under one supervisor (default: your superior) and " +
-            "the supervisor itself, each with their task. `set` declares or updates YOUR task with a one " +
-            "to three word `title` plus the task itself; `clear` removes it. `assign` sets or clears a " +
-            "DIRECT report's task, and they are told in their own chat. Keep your task a short, current " +
-            "line: it is re-read after every compaction, it appears beside you in your team's prompts, " +
-            "and the operator sees it on the Tasks board while your title names it on the officers list. " +
-            "A task that no longer describes your work is worse than none.",
+            "Team task board. list: officers under supervisor with tasks. set: your title and task. clear: " +
+            "remove yours. assign: set or clear direct report's task; they are told. Keep task current: " +
+            "re-read after compaction, shown to team and operator; stale task worse than none",
           input: Input,
           output: Output,
           structured: Output,

@@ -443,6 +443,11 @@ const icons = {
 <path d="M6.75 11.5C7.4 13 8.6 13.75 10 13.75C11.4 13.75 12.6 13 13.25 11.5" stroke="currentColor" stroke-linecap="round"/>
 <path d="M7.5 7.75V8.5M12.5 7.75V8.5" stroke="currentColor" stroke-linecap="round"/>`,
   },
+  excite: {
+    viewBox: "0 0 20 20",
+    body: `<path d="M10 16.75C10 16.75 2.75 12.6 2.75 7.6C2.75 5.4 4.45 3.75 6.5 3.75C7.95 3.75 9.2 4.55 10 5.75C10.8 4.55 12.05 3.75 13.5 3.75C15.55 3.75 17.25 5.4 17.25 7.6C17.25 12.6 10 16.75 10 16.75Z" stroke="currentColor" stroke-linejoin="round"/>
+<path d="M4.25 9.75H7.25L8.5 7.5L10.25 12L11.75 9.75H15.75" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"/>`,
+  },
   hand: {
     viewBox: "0 0 20 20",
     body: `<path d="M6.5 10.5V4.75C6.5 4.06 7.06 3.5 7.75 3.5C8.44 3.5 9 4.06 9 4.75V9M9 9V3.5C9 2.81 9.56 2.25 10.25 2.25C10.94 2.25 11.5 2.81 11.5 3.5V9M11.5 9V4.5C11.5 3.81 12.06 3.25 12.75 3.25C13.44 3.25 14 3.81 14 4.5V10M14 10V6.75C14 6.06 14.56 5.5 15.25 5.5C15.94 5.5 16.5 6.06 16.5 6.75V12.25C16.5 15.29 14.04 17.75 11 17.75H10.4C8.72 17.75 7.15 16.93 6.2 15.55L3.75 12C3.37 11.45 3.5 10.7 4.05 10.3C4.6 9.9 5.36 10 5.8 10.52L6.5 11.35" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"/>`,

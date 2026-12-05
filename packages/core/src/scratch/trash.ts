@@ -1,5 +1,6 @@
 export * as ScratchTrash from "./trash"
 
+import { Directory } from "../util/directory"
 import fs from "node:fs/promises"
 import type { Stats } from "node:fs"
 import path from "node:path"
@@ -228,7 +229,7 @@ export async function open(folder: string) {
     }
   }
 
-  const ensureSaved = () => fs.mkdir(saved, { recursive: true }).then(() => undefined)
+  const ensureSaved = () => Directory.ensure(saved)
 
   return { list, saved, read, removeListed, scan, write, ensureSaved }
 }

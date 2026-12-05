@@ -28,10 +28,10 @@ describe("config seeding ignores the launch directory", () => {
       yield* Effect.promise(async () => {
         await fs.mkdir(configDir, { recursive: true })
         await fs.mkdir(cwdDir, { recursive: true })
-        await fs.writeFile(path.join(configDir, "novaclaw.jsonc"), JSON.stringify({ username: "from-config-dir" }))
+        await fs.writeFile(path.join(configDir, "novaclaw.jsonc"), JSON.stringify({ folder_bookmarks: ["from-config-dir"] }))
         await fs.writeFile(
           path.join(cwdDir, "novaclaw.jsonc"),
-          JSON.stringify({ username: "from-cwd", snapshots: false }),
+          JSON.stringify({ folder_bookmarks: ["from-cwd"], snapshots: false }),
         )
       })
 
@@ -44,7 +44,7 @@ describe("config seeding ignores the launch directory", () => {
       }
 
       const all = yield* store.all()
-      expect(all.username).toBe("from-config-dir")
+      expect(all.folder_bookmarks).toEqual(["from-config-dir"])
       expect(all.shell).toBeUndefined()
     }),
   )

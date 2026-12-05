@@ -67,7 +67,7 @@ test("Shift+Enter inserts a newline before IME and submit handling", () => {
   value.element.remove()
 })
 
-test("Enter with an empty composer while working still submits — the empty submit IS the stop", () => {
+test("Enter with an empty composer while working is handed to submit, which ignores it", () => {
   const element = document.createElement("div")
   document.body.append(element)
   let submits = 0

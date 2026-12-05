@@ -10,7 +10,7 @@ const PROVIDER_URL = "http://clear-provisioned-1.test/v1"
 const HOST = "clear-provisioned-1.test"
 const OTHER_PROVIDER_URL = "http://clear-provisioned-2.test/v1"
 const OTHER_HOST = "clear-provisioned-2.test"
-const AGENT = "clear-provisioned-agent"
+const AGENT = "agt_c1ea4b0c0ffee001"
 const COMMAND = "clear-provisioned-command"
 const REFERENCE = "clear-provisioned-reference"
 
@@ -86,12 +86,12 @@ describe("clearProvisioned", () => {
   })
 
   test("undoes a settings key too — the arm that already worked still does", async () => {
-    const tmp = await tmpdir({ config: { username: "clear-provisioned-user" } })
-    expect((await readConfigStores()).settings).toContain("username")
+    const tmp = await tmpdir({ config: { folder_bookmarks: ["clear-provisioned-user"] } })
+    expect((await readConfigStores()).settings).toContain("folder_bookmarks")
 
     await tmp[Symbol.asyncDispose]()
 
-    expect((await readConfigStores()).settings).not.toContain("username")
+    expect((await readConfigStores()).settings).not.toContain("folder_bookmarks")
   })
 })
 
@@ -128,7 +128,7 @@ describe("routeConfig", () => {
     expect(routeConfig({ agents: { a: {} } }).agents).toEqual(["a"])
     expect(routeConfig({ commands: { a: { template: "t" } } }).commands).toEqual(["a"])
     expect(routeConfig({ references: { a: "/tmp/a" } }).references).toEqual(["a"])
-    expect(routeConfig({ username: "u" }).settings).toEqual(["username"])
+    expect(routeConfig({ folder_bookmarks: ["u"] }).settings).toEqual(["folder_bookmarks"])
     expect(routeConfig({ model: "p/m" }).defaults).toEqual(["model"])
     expect(routeConfig({ default_agent: "a" }).defaults).toEqual(["default_agent"])
     expect(routeConfig({ endpoint_credentials: { "http://route-two.test/v1": "sk-test" } }).credentials).toEqual([

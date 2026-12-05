@@ -128,7 +128,12 @@ describe("the interjection vocabulary is closed", () => {
         for (const match of call[0].matchAll(/reason: "([a-z-]+)"/g)) used.add(match[1]!)
       }
     }
-    expect(used.size, "no call site names a reason — the migration did not happen").toBeGreaterThan(5)
+    expect([...used].sort(), "the call sites that still interject directly; every other harness message is a listed nudge").toEqual([
+      "nudge",
+      "queued-work",
+      "reaction",
+      "standing-reply",
+    ])
     const unknown = [...used].filter((reason) => !members.has(reason))
     expect(
       unknown,

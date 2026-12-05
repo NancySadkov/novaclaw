@@ -356,17 +356,17 @@ describe("ConfigStoreWrite.apply", () => {
     }),
   )
 
-  it.effect("routes a settings key (username)", () =>
+  it.effect("routes a settings key (folder_bookmarks)", () =>
     Effect.gen(function* () {
       const consumed = yield* ConfigStoreWrite.apply(
         decodeInfo({
-          username: "neo",
+          folder_bookmarks: ["neo"],
         }),
       )
-      expect([...consumed].sort()).toEqual(["username"])
+      expect([...consumed].sort()).toEqual(["folder_bookmarks"])
       const settings = yield* SettingsConfigStore.Service
       const all = yield* settings.all()
-      expect(all.username).toBe("neo")
+      expect(all.folder_bookmarks).toEqual(["neo"])
     }),
   )
 
@@ -512,13 +512,13 @@ describe("ConfigStoreWrite.overlay", () => {
       yield* catalog.setLayers(ProviderV2.ID.make(HOST), [info, rename])
       yield* catalog.setDefault(`${HOST}/m1`)
 
-      const view = (yield* ConfigStoreWrite.overlay({ username: "from-file", strict: { enabled: false } })) as {
-        username?: string
+      const view = (yield* ConfigStoreWrite.overlay({ folder_bookmarks: ["from-file"], strict: { enabled: false } })) as {
+        folder_bookmarks?: readonly string[]
         strict?: { enabled: boolean; attempts?: number }
         model?: string
         models?: Record<string, { name?: string; url?: string; endpointName?: string }>
       }
-      expect(view.username).toBe("from-file")
+      expect(view.folder_bookmarks).toEqual(["from-file"])
       expect(view.strict).toEqual({ enabled: true, attempts: 3 })
       expect(view.model).toBe(`${HOST}/m1`)
       expect(view.models?.m1?.name).toBe("M1 renamed")

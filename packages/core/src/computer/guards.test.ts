@@ -30,7 +30,6 @@ const modules = (): ReadonlyArray<{ readonly file: string; readonly text: string
 describe("the directory-sweeping guards cover every module, including the new ones", () => {
   const EXPECTED = [
     "actions.ts",
-    "control-target.ts",
     "coordinates.ts",
     "driver.ts",
     "evidence.ts",
@@ -40,7 +39,6 @@ describe("the directory-sweeping guards cover every module, including the new on
     "prompt.ts",
     "proposal.ts",
     "verify.ts",
-    "windows-native.ts",
   ]
 
   test("the swept set is exactly the known modules", () => {
@@ -193,19 +191,21 @@ describe("none of the loop entered the tool's input schema", () => {
         "buttons",
         "delta_y",
         "direction",
-        "display",
         "double",
         "height",
         "key",
         "keys",
+        "machine",
         "match",
         "method",
+        "pid",
         "region",
         "speed",
         "submit",
         "target",
         "text",
         "title",
+        "window",
         "x",
         "y",
       ].sort(),
@@ -236,12 +236,11 @@ describe("none of the loop entered the tool's input schema", () => {
     expect(code(read(TOOL))).toContain("Tool.withDeferred(")
   })
 
-  test("🔴 the tool imports the action + coordinate layers and nothing of the loop", () => {
+  test("🔴 the tool reaches a screen only through the Desktop module, and nothing of the loop", () => {
     const source = code(read(TOOL))
-    expect(source).toContain('from "../computer/actions"')
-    expect(source).toContain('from "../computer/coordinates"')
-    for (const module of ["loop", "driver", "proposal", "prompt", "ledger", "evidence"])
-      expect(source).not.toContain(`../computer/${module}"`)
+    expect(source).toContain('from "../desktop/desktop"')
+    expect(source).not.toContain('from "../computer/')
+    expect(source).not.toMatch(/powershell|xdotool|child_process|HostExec/)
   })
 
   test("and the loop does not import the tool back", () => {

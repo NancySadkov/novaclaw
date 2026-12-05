@@ -5,7 +5,6 @@ import { AgentConfigStore } from "@novaclaw/core/agent-config-store"
 import { CatalogStore } from "@novaclaw/core/catalog-store"
 import { CommandConfigStore } from "@novaclaw/core/command-config-store"
 import { Config } from "@novaclaw/core/config"
-import { ConfigComputer } from "@novaclaw/core/config/computer"
 import { ConfigProviderConnection } from "@novaclaw/core/config/provider-connection"
 import { ConfigProjection } from "@novaclaw/core/config-projection"
 import { ConfigStoreWrite } from "@novaclaw/core/config-store-write"
@@ -363,7 +362,7 @@ describe("authored annotations cannot drift", () => {
 
   test("every `depends` target resolves to a real node", () => {
     const entries = authored()
-    expect(entries.length).toBeGreaterThanOrEqual(3)
+    expect(entries.length).toBeGreaterThanOrEqual(2)
     const dangling = entries
       .filter(({ dependency }) => ConfigProjection.describe(dependency.path, 0) === undefined)
       .map(({ dependency }) => dependency.path.join("."))
@@ -377,7 +376,6 @@ describe("authored annotations cannot drift", () => {
         .map(({ field, dependency }) => `${field.path.join(".")} -> ${dependency.path.join(".")} (${dependency.when})`)
         .sort(),
     ).toEqual([
-      "computer.screenshotPath -> computer.display (set)",
       "server.mdnsDomain -> server.mdns (set)",
       "web_search.disabledEngines -> web_search.searxngUrl (unset)",
     ])
@@ -387,10 +385,6 @@ describe("authored annotations cannot drift", () => {
     expect(ConfigProjection.describe(["provider_connection", "stall_timeout_ms"], 0)!.default).toEqual({
       value: ConfigProviderConnection.DEFAULT_STALL_TIMEOUT_MS,
       source: "config/provider-connection.ts DEFAULT_STALL_TIMEOUT_MS",
-    })
-    expect(ConfigProjection.describe(["computer", "screenshotPath"], 0)!.default).toEqual({
-      value: ConfigComputer.DEFAULT_SCREENSHOT_PATH,
-      source: "config/computer.ts DEFAULT_SCREENSHOT_PATH",
     })
     expect(ConfigProjection.describe(["web_search", "disabledEngines"], 0)!.default).toBeUndefined()
     const emitted = ConfigProjection.renderKey("web_search", 2)

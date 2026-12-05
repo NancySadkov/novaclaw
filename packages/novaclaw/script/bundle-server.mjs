@@ -1,10 +1,33 @@
 import { build, stop } from "esbuild"
 import { createHash } from "node:crypto"
 import { basename, dirname, resolve } from "node:path"
-import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
+import { copyFileSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs"
 import { pathToFileURL } from "node:url"
 
 export const BUN_BUILTIN_PACKAGES = ["ws"]
+
+export const asciiOnly = (code) =>
+  code.replace(/[^\x00-\x7f]/g, (character) => "\\u" + character.charCodeAt(0).toString(16).padStart(4, "0"))
+
+export const nonAsciiAt = (code) => {
+  const found = /[^\x00-\x7f]/.exec(code)
+  return found === null ? undefined : found.index
+}
+
+const bundledScripts = (options, nodeRuntime) =>
+  nodeRuntime
+    ? readdirSync(options.output, { recursive: true })
+        .map(String)
+        .filter((name) => /\.(m?js)$/.test(name))
+        .map((name) => resolve(options.output, name))
+    : [options.output]
+
+const makeAsciiOnly = (file) => {
+  const escaped = asciiOnly(readFileSync(file, "utf8"))
+  const left = nonAsciiAt(escaped)
+  if (left !== undefined) throw new Error(`${file} still has a non-ASCII character at ${left} after escaping`)
+  writeFileSync(file, escaped)
+}
 
 export async function bundleServer(options) {
   const nodeRuntime = options.runtime === "node"
@@ -91,6 +114,7 @@ export async function bundleServer(options) {
         },
       ],
     })
+    for (const file of bundledScripts(options, nodeRuntime)) makeAsciiOnly(file)
     const entries = [...resources].sort(([left], [right]) => left.localeCompare(right))
     for (const [key, file] of entries) copyFileSync(file, resolve(resourceDirectory, key))
     if (options.launcher)

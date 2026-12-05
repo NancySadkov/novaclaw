@@ -1,86 +1,10 @@
 import { describe, expect, test } from "bun:test"
 import { ComputerEvidence } from "@novaclaw/core/computer/evidence"
 import { ComputerLoop } from "@novaclaw/core/computer/loop"
-import { WindowsComputer } from "@novaclaw/core/computer/windows-native"
 import type { ComputerActions } from "@novaclaw/core/computer/actions"
-import type { ComputerControlTarget } from "@novaclaw/core/computer/control-target"
 import type { ComputerPrompt } from "@novaclaw/core/computer/prompt"
 
 
-
-const target: ComputerControlTarget.WindowsWindow = {
-  kind: "windows-window",
-  windowHandle: "1844674407370955",
-  processID: 42,
-  executable: "dosbox-x.exe",
-}
-
-const inspection: WindowsComputer.Inspection = {
-  handle: target.windowHandle,
-  processID: target.processID,
-  executable: target.executable,
-  title: "DOSBox-X",
-  className: "SDL_app",
-  covered: false,
-  visible: true,
-  minimized: false,
-  foreground: true,
-  x: 10,
-  y: 20,
-  width: 1435,
-  height: 900,
-}
-
-const move = (point: ComputerActions.Point, space: Parameters<typeof WindowsComputer.build>[5]) =>
-  WindowsComputer.build({ kind: "move", point }, target, inspection, "helper.ps1", "shot.png", space)
-
-const xy = (built: WindowsComputer.Built): readonly [string, string] => {
-  if (!built.ok) throw new Error(`expected argv, got a refusal: ${built.reason}`)
-  const argv = built.argv[0]!
-  return [argv[argv.indexOf("-X") + 1]!, argv[argv.indexOf("-Y") + 1]!] as const
-}
-
-describe("the Windows click path takes its coordinate space from the caller", () => {
-  test("🔴 `x: 1` declared as a fraction is the RIGHT edge of the window", () => {
-    const [x, y] = xy(move({ x: 1, y: 0.5 }, "normalized-1"))
-    console.log(`normalized-1 {x:1,y:0.5} on ${inspection.width}x${inspection.height} -> -X ${x} -Y ${y}`)
-    expect([x, y]).toEqual(["1435", "450"])
-  })
-
-  test("🔴 `x: 1` declared as pixels is pixel 1 — the LEFT edge", () => {
-    const [x, y] = xy(move({ x: 1, y: 450 }, "pixels"))
-    console.log(`pixels {x:1,y:450} on ${inspection.width}x${inspection.height} -> -X ${x} -Y ${y}`)
-    expect([x, y]).toEqual(["1", "450"])
-  })
-
-  test("the same `x: 1` on Holo's 0-1000 grid is a thousandth of the window", () => {
-    expect(xy(move({ x: 500, y: 500 }, "normalized-1000"))).toEqual(["718", "450"])
-    expect(xy(move({ x: 500, y: 500 }, "pixels"))).toEqual(["500", "500"])
-  })
-
-  test("a click's move step is converted in the declared space too, not only `move`", () => {
-    const built = WindowsComputer.build(
-      { kind: "click", button: "left", point: { x: 1, y: 0.5 } },
-      target,
-      inspection,
-      "helper.ps1",
-      "shot.png",
-      "normalized-1",
-    )
-    expect(built.ok).toBe(true)
-    if (!built.ok) return
-    expect(built.argv[0]).toEqual(expect.arrayContaining(["-X", "1435", "-Y", "450"]))
-  })
-
-  test("🔴 a point outside the declared space is REFUSED, and the refusal names the space that fits", () => {
-    const built = move({ x: 1300, y: 10 }, "normalized-1000")
-    expect(built.ok).toBe(false)
-    if (built.ok) return
-    console.log(`refusal: ${built.reason}`)
-    expect(built.reason).toContain("normalized-1000")
-    expect(built.reason).toContain("pixels")
-  })
-})
 
 
 const spec: ComputerLoop.TaskSpec = {

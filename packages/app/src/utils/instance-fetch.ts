@@ -215,6 +215,21 @@ export async function instanceFetch<T>(server: ServerConnection.HttpBase, reques
   })
 }
 
+export async function instanceLocated<T>(server: ServerConnection.HttpBase, request: InstanceRequest): Promise<T> {
+  const method = request.method ?? "GET"
+  const answer = await instanceFetch<unknown>(server, request)
+  if (typeof answer === "object" && answer !== null && "location" in answer && "data" in answer)
+    return (answer as { data: T }).data
+  throw new InstanceFetchError({
+    method,
+    route: request.route,
+    status: 200,
+    kind: undefined,
+    message: `${method} ${request.route} answered without its location and data. The instance may be running a different version.`,
+    text: JSON.stringify(answer ?? null).slice(0, FAULT_TEXT_LIMIT),
+  })
+}
+
 export async function instanceFetchList<T>(
   server: ServerConnection.HttpBase,
   request: InstanceRequest,

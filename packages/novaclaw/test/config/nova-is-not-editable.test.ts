@@ -63,21 +63,21 @@ describe("the governing agent is fixed in code", () => {
     Effect.gen(function* () {
       const store = yield* AgentConfigStore.Service
       const exit = yield* applyPatch({
-        agents: { nova: { name: "Bob" }, bookkeeper: { title: "Bookkeeper" } },
+        agents: { nova: { name: "Bob" }, agt_b00cceed0000c0de: { title: "Bookkeeper" } },
       }).pipe(Effect.exit)
       expect(Exit.isFailure(exit)).toBe(true)
       const all = yield* store.agents()
-      expect(JSON.stringify(all["bookkeeper"] ?? [])).not.toContain("Bookkeeper")
+      expect(JSON.stringify(all["agt_b00cceed0000c0de"] ?? [])).not.toContain("Bookkeeper")
     }),
   )
 
   it.effect("NEGATIVE CONTROL: an ordinary agent CAN be written", () =>
     Effect.gen(function* () {
       const store = yield* AgentConfigStore.Service
-      const exit = yield* applyPatch({ agents: { bookkeeper: { title: "Bookkeeper" } } }).pipe(Effect.exit)
+      const exit = yield* applyPatch({ agents: { agt_b00cceed0000c0de: { title: "Bookkeeper" } } }).pipe(Effect.exit)
       expect(Exit.isSuccess(exit)).toBe(true)
       const all = yield* store.agents()
-      expect(JSON.stringify(all["bookkeeper"] ?? [])).toContain("Bookkeeper")
+      expect(JSON.stringify(all["agt_b00cceed0000c0de"] ?? [])).toContain("Bookkeeper")
     }),
   )
 

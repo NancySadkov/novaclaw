@@ -8,6 +8,7 @@ import { app } from "electron"
 import { ServerToken } from "@novaclaw/core/server-token"
 import { parseMaxUptime } from "@novaclaw/core/util/max-uptime"
 import { Presence } from "@novaclaw/core/presence"
+import { ProcessClaim } from "@novaclaw/core/util/process-claim"
 import type { SuperviseStatus } from "@novaclaw/script/supervise"
 import type { ServerReadyData } from "../preload/types"
 import type { DesktopLaunchOptions } from "./desktop-cli"
@@ -24,6 +25,7 @@ type Descriptor = {
   password: string
   pipe: string
   watchdogPid: number
+  watchdogStartedAt?: number
   databaseFile?: string
   closeRequested?: boolean
 }
@@ -123,14 +125,12 @@ export function clearService(home: string, id: string) {
   }
 }
 
-function alive(pid: number) {
+function alive(descriptor: Descriptor) {
+  const pid = descriptor.watchdogPid
   if (pid < 1) return false
-  try {
-    process.kill(pid, 0)
-    return true
-  } catch {
-    return false
-  }
+  return descriptor.watchdogStartedAt === undefined
+    ? ProcessClaim.pidAlive(pid)
+    : ProcessClaim.held({ pid, startedAt: descriptor.watchdogStartedAt })
 }
 
 function control(descriptor: Descriptor, command: "ping" | "stop"): Promise<boolean> {
@@ -246,16 +246,16 @@ export function createDesktopService(instance: ServiceInstancePaths, options: De
       signal.throwIfAborted()
       report({ phase: "starting" })
       descriptor = readOrRepairService(home)
-      const running = descriptor !== undefined && alive(descriptor.watchdogPid) && await control(descriptor, "ping")
+      const running = descriptor !== undefined && alive(descriptor) && await control(descriptor, "ping")
       if (running && descriptor && descriptor.databaseFile !== databaseFile)
         throw new Error(`A previous NovaClaw server is using a different database. Close that server before opening ${databaseFile}.`)
       if (descriptor?.closeRequested && running) {
         const deadline = Date.now() + 10_000
-        while (alive(descriptor.watchdogPid) && Date.now() < deadline) {
+        while (alive(descriptor) && Date.now() < deadline) {
           signal.throwIfAborted()
           await new Promise((resolveWait) => setTimeout(resolveWait, 100))
         }
-        if (alive(descriptor.watchdogPid)) throw new Error("The previous server is still shutting down")
+        if (alive(descriptor)) throw new Error("The previous server is still shutting down")
         descriptor = undefined
       }
       if (!descriptor || !running) {
@@ -285,6 +285,7 @@ export function createDesktopService(instance: ServiceInstancePaths, options: De
         const child = spawn(binary, args, { detached: true, stdio: "ignore", windowsHide: true })
         child.unref()
         descriptor.watchdogPid = child.pid ?? 0
+        descriptor.watchdogStartedAt = Date.now()
         if (!descriptor.watchdogPid) throw new Error("NovaClaw watchdog did not start")
         if (stopping && !retained) descriptor.closeRequested = true
         writeService(home, descriptor)

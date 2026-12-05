@@ -1,12 +1,19 @@
 import { describe, expect, test } from "bun:test"
 import { Reaction } from "../src/reaction"
+import { EmojiPalette } from "../src/visceral/emoji"
 import { applySteerProvenance } from "../src/session/steer-provenance"
 
 describe("a reaction", () => {
   test("only an emoji is a reaction", () => {
-    for (const emoji of ["\u{1F44D}", "\u{2764}\u{FE0F}", "\u{1F602}", "\u{1F469}\u{200D}\u{1F4BB}", "\u{1F1FA}\u{1F1E6}", "\u{1F642}\u{1F642}"])
+    for (const emoji of ["\u{1F44D}", "\u{2764}\u{FE0F}", "\u{1F602}", "\u{1F469}\u{200D}\u{1F4BB}", "\u{1F1FA}\u{1F1E6}", "\u{1F642}\u{1F642}", "#\u{FE0F}\u{20E3}", "7\u{FE0F}\u{20E3}"])
       expect(Reaction.isEmoji(emoji)).toBe(true)
     for (const text of ["", "ok", "👍 great", "1", "a😀", "😀".repeat(20)]) expect(Reaction.isEmoji(text)).toBe(false)
+  })
+
+  test("every emoji the picker offers is one the reaction rule accepts", () => {
+    expect(EmojiPalette.ALL.length).toBeGreaterThan(1800)
+    expect(EmojiPalette.ALL.filter((emoji) => !Reaction.isEmoji(emoji))).toEqual([])
+    expect(new Set(EmojiPalette.ALL).size).toBe(EmojiPalette.ALL.length)
   })
 
   test("one reaction per reactor: the same one again takes it back, a new one replaces it", () => {

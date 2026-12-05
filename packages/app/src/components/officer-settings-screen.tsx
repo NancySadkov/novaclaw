@@ -1,10 +1,12 @@
 import { AgentV2 } from "@novaclaw/core/agent"
+import { parseTokenCount } from "@/utils/token-count"
 import type { ConfigV2Agent } from "@novaclaw/sdk/v2/client"
 import { createEffect, createMemo, createSignal, For, lazy, Show, Suspense } from "solid-js"
 import { createMediaQuery } from "@solid-primitives/media"
 import { Tabs as KobalteTabs } from "@kobalte/core/tabs"
 import { TextInputV2 } from "@novaclaw/ui/v2/text-input-v2"
 import { SelectV2 } from "@novaclaw/ui/v2/select-v2"
+import { SessionDrive } from "@novaclaw/core/session/runner/drive"
 import { Switch as SwitchToggle } from "@novaclaw/ui/v2/switch-v2"
 import { useConfirm } from "@/components/dialog-confirm"
 import { useDirectoryPicker } from "@/components/directory-picker"
@@ -16,7 +18,8 @@ import { useServer } from "@/context/server"
 import { useServerSync } from "@/context/server-sync"
 import { showToast } from "@/utils/toast"
 import { failureDescription } from "@/utils/failure-copy"
-import { downloadPlainText, sessionExportFilename } from "@/components/session/session-context-export"
+import { sessionExportFilename } from "@/components/session/session-context-export"
+import { JSON_FILE, PLAIN_TEXT, saveFile } from "@/utils/save-file"
 import { listSessions, startChat } from "@/apps/agent-list"
 import { OfficerPrompt } from "@novaclaw/core/officer-prompt"
 import { modelRef, parseModelRef } from "@/apps/agent-model"
@@ -37,12 +40,18 @@ import { ServerConnection } from "@/context/server"
 import { SettingsNudgesV2 } from "@/components/settings-v2/nudges"
 import { SettingsScheduleV2 } from "@/components/settings-v2/schedule"
 import { PresetFieldV2 } from "@/components/settings-v2/parts/preset-field"
+import { SettingsListV2 } from "@/components/settings-v2/parts/list"
+import { SettingsRowV2 } from "@/components/settings-v2/parts/row"
+import { SettingsExplainV2 } from "@/components/settings-v2/explain"
 import { OfficerRecipes } from "@/components/officer-recipes"
 import { OfficerContext } from "@/components/settings-v2/officer-context"
 import { OfficerQuality } from "@/components/settings-v2/officer-quality"
 import { OfficerMessengers } from "@/components/settings-v2/officer-messengers"
 import { OfficerVoice } from "@/components/settings-v2/officer-voice"
-import { OfficerEmojiDelivery, OfficerTouchDelivery, OfficerVisceralMode, OfficerVisualDelivery } from "@/components/settings-v2/officer-delivery"
+import * as OperatorName from "@novaclaw/core/operator/name"
+import { OfficerTrain } from "@/components/settings-v2/officer-train"
+import { OfficerDiary, OfficerEmojiDelivery, OfficerEmotionWords, OfficerTouchDelivery, OfficerVisceralMode, OfficerVisualDelivery } from "@/components/settings-v2/officer-delivery"
+import { OfficerEmotions } from "@/components/settings-v2/officer-emotions"
 import { type OfficerSettingsTab } from "@/apps/officer-settings-href"
 import {
   CORE_TOOLS,
@@ -53,7 +62,7 @@ import {
 import type { Recipe as AdhocRecipe } from "@/components/settings-v2/tools-draft"
 import { planSettingsCopy } from "@/apps/agent-settings-copy"
 import { AgentRemoteChat } from "@/components/agent-remote-chat"
-import { PERSONALITY_FORMAT, downloadOfficerPersonality, parseOfficerPersonality } from "@/apps/agent-personality"
+import { PERSONALITY_FORMAT, parseOfficerPersonality, type OfficerPersonality } from "@/apps/agent-personality"
 import { switchType } from "@/utils/fs-api"
 import { createSettledResource } from "@/utils/settled-resource"
 import {
@@ -66,6 +75,7 @@ import {
 } from "@/components/model-taxonomy"
 
 const MODE_CHOICES = ["interactive", "agent", "chat", "human"] as const
+const WAIT_REPLY_AS = ["note", "user"] as const
 type OfficerMode = (typeof MODE_CHOICES)[number]
 
 const mergeDraft = (stored: Record<string, unknown>, touched: Record<string, unknown>): Record<string, unknown> => {
@@ -83,6 +93,11 @@ const numTouched = (raw: string | undefined): number | "" | undefined => {
   if (raw.trim() === "") return ""
   const parsed = Number(raw)
   return Number.isFinite(parsed) ? parsed : Number.NaN
+}
+const tokensTouched = (raw: string | undefined): number | "" | undefined => {
+  if (raw === undefined) return undefined
+  if (raw.trim() === "") return ""
+  return parseTokenCount(raw) ?? Number.NaN
 }
 const textTouched = (raw: string | undefined): string | undefined => {
   if (raw === undefined) return undefined
@@ -124,6 +139,7 @@ export function OfficerSettingsScreen(props: {
   })
   const agents = () => ctx()?.agents.list()
   const agent = createMemo<AgentLike | undefined>(() => (agents() ?? []).find((row) => row.id === props.agentID))
+  const operatorName = () => OperatorName.nameIn(agents() ?? [], () => OperatorName.FALLBACK_NAME)
   const pausedBySuperior = createMemo(() => {
     const self = agent()
     if (self?.paused !== true) return false
@@ -154,6 +170,9 @@ export function OfficerSettingsScreen(props: {
   const [noSubstitute, setNoSubstitute] = createSignal<boolean | undefined>()
   const [unansweredMessageNudges, setUnansweredMessageNudges] = createSignal<boolean | undefined>()
   const [exitReminders, setExitReminders] = createSignal<boolean | undefined>()
+  const [waitForInput, setWaitForInput] = createSignal<boolean | undefined>()
+  const [waitReply, setWaitReply] = createSignal<string | undefined>()
+  const [waitReplyAs, setWaitReplyAs] = createSignal<"note" | "user" | undefined>()
   const [colleagueMessageIntervalMinutes, setColleagueMessageIntervalMinutes] = createSignal<string | undefined>()
   const [needsTaxonomy, setNeedsTaxonomy] = createSignal<string | undefined>()
   const [superior, setSuperior] = createSignal<string | undefined>()
@@ -196,6 +215,7 @@ export function OfficerSettingsScreen(props: {
   const hasStats = () => !owner() && postureValue() !== "human"
   createEffect(() => {
     if (activeTab() === "stats" && !hasStats()) setActiveTab("work")
+    if ((activeTab() === "viscerals" || activeTab() === "emotions" || activeTab() === "diary" || activeTab() === "train") && postureValue() === "human") setActiveTab("work")
   })
   const settingsTabs = () => [
     ...(hasStats() ? [{ id: "stats" as const, label: "Stats", icon: "status" as const }] : []),
@@ -203,6 +223,14 @@ export function OfficerSettingsScreen(props: {
     { id: "capabilities" as const, label: "Capabilities", icon: "shield" as const },
     { id: "profile" as const, label: "Profile", icon: "user" as const },
     { id: "mind" as const, label: "Mind", icon: "brain" as const },
+    ...(postureValue() !== "human"
+      ? [
+          { id: "viscerals" as const, label: "Viscerals", icon: "face-smile" as const },
+          { id: "emotions" as const, label: "Emotions", icon: "excite" as const },
+          { id: "diary" as const, label: "Diary", icon: "pencil-line" as const },
+          { id: "train" as const, label: "Train", icon: "cpu" as const },
+        ]
+      : []),
     { id: "delivery" as const, label: "Delivery", icon: "speaker" as const },
     { id: "context" as const, label: "Context", icon: "archive" as const },
     { id: "quality" as const, label: "Quality", icon: "checklist" as const },
@@ -296,7 +324,7 @@ export function OfficerSettingsScreen(props: {
     return parsed === undefined || parsed === "" || (Number.isFinite(parsed) && parsed >= 1 && parsed <= 480)
   }
   const strictTokenValid = (raw: string) => {
-    const parsed = parseDraftNumber(raw)
+    const parsed = tokensTouched(raw)
     return parsed === undefined || parsed === "" || (Number.isSafeInteger(parsed) && parsed >= 0 && parsed <= 131_072)
   }
   const strictExecutionTokensValid = () => strictTokenValid(strictExecutionTokensValue())
@@ -367,7 +395,7 @@ export function OfficerSettingsScreen(props: {
     return bound ? modelRef(bound) : ""
   }
   const runnableModels = createMemo(() =>
-    models.list().filter((item) => models.enabled({ providerID: item.provider.id, modelID: item.id })),
+    models.list().filter((item) => models.enabled({ providerID: item.provider.id, modelID: item.id })).filter((item) => item.lora === undefined || item.lora.agent === props.agentID),
   )
   const modelChoice = (item: {
     readonly provider: { readonly id: string }
@@ -427,6 +455,12 @@ export function OfficerSettingsScreen(props: {
   const unansweredMessageNudgesValue = () =>
     unansweredMessageNudges() ?? agent()?.config?.["unansweredMessageNudges"] !== false
   const exitRemindersValue = () => exitReminders() ?? agent()?.config?.["exitReminders"] !== false
+  const waitForInputValue = () => waitForInput() ?? agent()?.config?.["waitForInput"] !== false
+  const waitReplyValue = () => {
+    const stored = agent()?.config?.["waitReply"]
+    return waitReply() ?? (stored === undefined ? SessionDrive.WAIT_REPLY_DEFAULT : String(stored))
+  }
+  const waitReplyAsValue = () => waitReplyAs() ?? (agent()?.config?.["waitReplyAs"] === "user" ? "user" : "note")
   const colleagueMessageIntervalMinutesValue = () =>
     integerValue(colleagueMessageIntervalMinutes(), "colleagueMessageIntervalMinutes", 60)
   const parsedColleagueMessageIntervalMinutes = () => {
@@ -557,6 +591,9 @@ export function OfficerSettingsScreen(props: {
     noSubstitute() !== undefined ||
     unansweredMessageNudges() !== undefined ||
     exitReminders() !== undefined ||
+    waitForInput() !== undefined ||
+    waitReply() !== undefined ||
+    waitReplyAs() !== undefined ||
     colleagueMessageIntervalMinutes() !== undefined ||
     superior() !== undefined ||
     avatarFile() !== undefined ||
@@ -582,7 +619,7 @@ export function OfficerSettingsScreen(props: {
         showToast({ variant: "default", title: language.t("context.export.promptEmpty") })
         return
       }
-      downloadPlainText(sessionExportFilename(name(), "prompt"), initial)
+      saveFile(sessionExportFilename(name(), "prompt"), initial, PLAIN_TEXT)
     } catch (error) {
       showToast({
         variant: "error",
@@ -613,7 +650,7 @@ export function OfficerSettingsScreen(props: {
         .toLowerCase()
         .replace(/[^a-z0-9]+/g, "-")
         .replace(/^-|-$/g, "") || "officer"
-    downloadOfficerPersonality(`${slug}-profile.json`, {
+    const personality: OfficerPersonality = {
       format: PERSONALITY_FORMAT,
       version: 1,
       profile: {
@@ -622,7 +659,8 @@ export function OfficerSettingsScreen(props: {
         ...(customPersonality() === undefined ? {} : { personality: customPersonality() }),
         job: jobValue(),
       },
-    })
+    }
+    saveFile(`${slug}-profile.json`, JSON.stringify(personality, null, 2) + "\n", JSON_FILE)
   }
   const importPersonality = async (file: File | undefined) => {
     if (!file) return
@@ -858,6 +896,9 @@ export function OfficerSettingsScreen(props: {
         noSubstitute?: boolean
         unansweredMessageNudges?: boolean
         exitReminders?: boolean
+        waitForInput?: boolean
+        waitReply?: string
+        waitReplyAs?: "note" | "user"
         colleagueMessageIntervalMinutes?: number
         surgicalEdits?: boolean
       } = {
@@ -878,6 +919,9 @@ export function OfficerSettingsScreen(props: {
         ...(noSubstitute() === undefined ? {} : { noSubstitute: noSubstitute()! }),
         ...(unansweredMessageNudges() === undefined ? {} : { unansweredMessageNudges: unansweredMessageNudges()! }),
         ...(exitReminders() === undefined ? {} : { exitReminders: exitReminders()! }),
+        ...(waitForInput() === undefined ? {} : { waitForInput: waitForInput()! }),
+        ...(waitReply() === undefined ? {} : { waitReply: waitReply()!.trim() }),
+        ...(waitReplyAs() === undefined ? {} : { waitReplyAs: waitReplyAs()! }),
         ...(colleagueMessageIntervalMinutes() === undefined
           ? {}
           : { colleagueMessageIntervalMinutes: parsedColleagueMessageIntervalMinutes() }),
@@ -902,8 +946,8 @@ export function OfficerSettingsScreen(props: {
             budgetSteering: strictBudgetSteering(),
             attempts: numTouched(strictAttempts()),
             wallMinutes: numTouched(strictWallMinutes()),
-            executionTokens: numTouched(strictExecutionTokens()),
-            reasoningTokens: numTouched(strictReasoningTokens()),
+            executionTokens: tokensTouched(strictExecutionTokens()),
+            reasoningTokens: tokensTouched(strictReasoningTokens()),
           })
         : undefined
       const affectiveTouched =
@@ -1024,6 +1068,9 @@ export function OfficerSettingsScreen(props: {
       setNoSubstitute(undefined)
       setUnansweredMessageNudges(undefined)
       setExitReminders(undefined)
+      setWaitForInput(undefined)
+      setWaitReply(undefined)
+      setWaitReplyAs(undefined)
       setColleagueMessageIntervalMinutes(undefined)
       setSuperior(undefined)
       setNeedsTaxonomy(undefined)
@@ -1323,7 +1370,7 @@ export function OfficerSettingsScreen(props: {
                   <div class="mt-4 border-t border-v2-border-border-muted pt-4">
                     <div class="text-xs text-v2-text-text-muted">{language.t("agentConfig.superior")}</div>
                     <div class="mt-1 text-sm">
-                      {(agents() ?? []).find((item) => item.id === "owner")?.name ?? "Owner"}
+                      {operatorName()}
                       {owner() ? " (you)" : ""}
                     </div>
                   </div>
@@ -1356,7 +1403,18 @@ export function OfficerSettingsScreen(props: {
 
             <Show when={postureValue() !== "human"}>
               <section class="agent-settings-card" data-section="personality" data-settings-tab="profile">
-                <h3 class="text-xs font-semibold uppercase tracking-wide text-v2-text-text-muted">Personality</h3>
+                <h3 class="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-v2-text-text-muted">
+                  Personality
+                  <SettingsExplainV2 label="Personality">
+                    {language.t("agentConfig.personalityHelp")}{" "}
+                    {postureValue() === "agent"
+                      ? language.t("agentConfig.personalityHelpAgent")
+                      : language.t("agentConfig.personalityHelpOther")}
+                  </SettingsExplainV2>
+                </h3>
+                <p class="mt-1 text-[11px] leading-relaxed text-v2-text-text-faint">
+                  {language.t("agentConfig.personalityBrief")}
+                </p>
                 <textarea
                   aria-label="Personality"
                   data-field="personality"
@@ -1365,13 +1423,6 @@ export function OfficerSettingsScreen(props: {
                   onInput={(event) => setPersonality(event.currentTarget.value)}
                   placeholder="Optional. Who this officer is, whatever the job: temperament, values, voice."
                 />
-                <p class="mt-1 text-[11px] leading-relaxed text-v2-text-text-faint">
-                  The officer's true self, kept when the job or the model changes. Job instructions say what to do;
-                  personality says who does it.{" "}
-                  {postureValue() === "agent"
-                    ? "It opens the system prompt in place of the standard NovaClaw character. Clear it to go back to the standard one."
-                    : "It opens the system prompt, before the job instructions. Leave it empty for none."}
-                </p>
               </section>
             </Show>
 
@@ -1405,21 +1456,21 @@ export function OfficerSettingsScreen(props: {
               </Show>
               {/* The caption switch. ON is the shipped default, so this is an OPT-OUT — and it is what
                   the shell tool reads before refusing a call that carries no `title`. */}
-              <label class="mt-3 flex items-start gap-2 text-xs">
-                <input
-                  type="checkbox"
-                  class="mt-0.5"
-                  checked={toolLabelsValue()}
-                  onChange={(event) => setToolLabels(event.currentTarget.checked)}
-                />
-                <span>{language.t("agentConfig.toolLabels")}</span>
-              </label>
-              <Show when={toolLabelsValue()}>
-                <p class="text-[11px] text-v2-text-text-faint">
-                  Each command is titled by the agent that runs it. Switching this off means a command may run
-                  without one, and its row falls back to a label derived from the command.
-                </p>
-              </Show>
+              <div class="mt-3">
+                <SettingsListV2>
+                  <SettingsRowV2
+                    title={language.t("agentConfig.toolLabels")}
+                    description={language.t("agentConfig.toolLabelsBrief")}
+                    info={language.t("agentConfig.toolLabelsHelp")}
+                  >
+                    <SwitchToggle
+                      data-field="tool-labels"
+                      checked={toolLabelsValue()}
+                      onChange={(checked) => setToolLabels(checked)}
+                    />
+                  </SettingsRowV2>
+                </SettingsListV2>
+              </div>
               <label class="mt-3 block text-xs text-v2-text-text-muted" for="agent-reasoning-budget">
                 {language.t("agentConfig.reasoningBudget")}
               </label>
@@ -1453,9 +1504,13 @@ export function OfficerSettingsScreen(props: {
                 its own model may be unavailable or have been failing — and a demanding role on a
                 model of the wrong class does not error, it just gets things wrong. The requirement
                 is what lets the colleague notice and SAY so. */}
-              <label class="mt-3 block text-xs text-v2-text-text-muted" for="agent-needs-taxonomy">
-                {language.t("agentConfig.needsTaxonomy")}
-              </label>
+              <div class="mt-3 flex items-center gap-1.5 text-xs text-v2-text-text-muted">
+                <label for="agent-needs-taxonomy">{language.t("agentConfig.needsTaxonomy")}</label>
+                <SettingsExplainV2 label={language.t("agentConfig.needsTaxonomy")}>
+                  {language.t("agentConfig.needsTaxonomyHelp")}
+                </SettingsExplainV2>
+              </div>
+              <p class="mt-1 text-[11px] text-v2-text-text-faint">{language.t("agentConfig.needsTaxonomyBrief")}</p>
               <SelectV2
                 id="agent-needs-taxonomy"
                 aria-label={language.t("agentConfig.needsTaxonomy")}
@@ -1470,18 +1525,48 @@ export function OfficerSettingsScreen(props: {
                 }
                 onSelect={(option) => setNeedsTaxonomy(option ?? NO_REQUIREMENT)}
               />
-              <p class="mt-1 text-[11px] text-v2-text-text-faint">{language.t("agentConfig.needsTaxonomyHelp")}</p>
               <Show when={belowFloor()}>
                 <p class="mt-1 text-[11px] text-v2-state-fg-warning">{language.t("agentConfig.needsTaxonomyBelow")}</p>
               </Show>
             </section>
 
             <Show when={postureValue() !== "human"}>
-              <section class="agent-settings-card" data-section="visceral-mode" data-settings-tab="mind">
-                <Show when={activeTab() === "mind" ? props.agentID : undefined} keyed>
+              <section class="agent-settings-card" data-section="visceral-mode" data-settings-tab="viscerals">
+                <Show when={activeTab() === "viscerals" ? props.agentID : undefined} keyed>
                   {(id) => (
                     <OfficerVisceralMode
                       agentID={id}
+                      name={() => agent()?.name}
+                      config={() => agent()?.config as Record<string, unknown> | undefined}
+                      onChanged={props.onChanged}
+                    />
+                  )}
+                </Show>
+              </section>
+              <section class="agent-settings-card" data-section="emotions" data-settings-tab="emotions">
+                <Show when={activeTab() === "emotions" ? props.agentID : undefined} keyed>
+                  {(id) => (
+                    <OfficerEmotions
+                      agentID={id}
+                      name={() => agent()?.name}
+                      config={() => agent()?.config as Record<string, unknown> | undefined}
+                      onChanged={props.onChanged}
+                    />
+                  )}
+                </Show>
+              </section>
+              <section class="agent-settings-card" data-section="train" data-settings-tab="train">
+                <Show when={activeTab() === "train" ? props.agentID : undefined} keyed>
+                  {(id) => <OfficerTrain agentID={id} name={() => agent()?.name} model={() => { const bound = agent()?.model; return bound ? modelRef(bound) : undefined }} onChanged={props.onChanged} />}
+                </Show>
+              </section>
+              <section class="agent-settings-card" data-section="diary" data-settings-tab="diary">
+                <Show when={activeTab() === "diary" ? props.agentID : undefined} keyed>
+                  {(id) => (
+                    <OfficerDiary
+                      agentID={id}
+                      name={() => agent()?.name}
+                      operator={operatorName}
                       config={() => agent()?.config as Record<string, unknown> | undefined}
                       onChanged={props.onChanged}
                     />
@@ -1515,6 +1600,18 @@ export function OfficerSettingsScreen(props: {
               </Show>
             </section>
 
+            <section class="agent-settings-card" data-section="emotion-words" data-settings-tab="delivery">
+              <Show when={activeTab() === "delivery" ? props.agentID : undefined} keyed>
+                {(id) => (
+                  <OfficerEmotionWords
+                    agentID={id}
+                    config={() => agent()?.config as Record<string, unknown> | undefined}
+                    onChanged={props.onChanged}
+                  />
+                )}
+              </Show>
+            </section>
+
             <section class="agent-settings-card" data-section="emoji-delivery" data-settings-tab="delivery">
               <Show when={activeTab() === "delivery" ? props.agentID : undefined} keyed>
                 {(id) => (
@@ -1538,6 +1635,7 @@ export function OfficerSettingsScreen(props: {
                 )}
               </Show>
             </section>
+
 
             <Show when={postureValue() === "agent"}>
               <section class="agent-settings-card" data-settings-tab="work">
@@ -1614,21 +1712,22 @@ export function OfficerSettingsScreen(props: {
                 <h3 class="text-xs font-semibold uppercase tracking-wide text-v2-text-text-muted">
                   {language.t("agentConfig.fullAccess")}
                 </h3>
-                <label class="mt-2 flex items-start gap-2 text-xs">
-                  <input
-                    type="checkbox"
-                    class="mt-0.5"
-                    aria-label={language.t("agentConfig.fullAccess")}
-                    checked={fullAccessValue()}
-                    onChange={(event) => setFullAccess(event.currentTarget.checked)}
-                  />
-                  <span>
-                    <span class="block">{language.t("agentConfig.fullAccessLabel", { name: name() })}</span>
-                    <span class="mt-1 block text-[11px] leading-relaxed text-v2-text-text-faint">
-                      {language.t("agentConfig.fullAccessHelp", { name: name() })}
-                    </span>
-                  </span>
-                </label>
+                <div class="mt-2">
+                  <SettingsListV2>
+                    <SettingsRowV2
+                      title={language.t("agentConfig.fullAccessLabel", { name: name() })}
+                      description={language.t("agentConfig.fullAccessBrief")}
+                      info={language.t("agentConfig.fullAccessHelp", { name: name() })}
+                    >
+                      <SwitchToggle
+                        data-field="full-access"
+                        aria-label={language.t("agentConfig.fullAccess")}
+                        checked={fullAccessValue()}
+                        onChange={(checked) => setFullAccess(checked)}
+                      />
+                    </SettingsRowV2>
+                  </SettingsListV2>
+                </div>
               </section>
             </Show>
 
@@ -1665,7 +1764,15 @@ export function OfficerSettingsScreen(props: {
                 </Show>
                 <RequiresLevel min="advanced">
                   <label class="mt-2 block text-xs text-v2-text-text-muted">
-                    {language.t("agentConfig.schedulerSlice")}
+                    <span class="flex items-center gap-1.5">
+                      {language.t("agentConfig.schedulerSlice")}
+                      <SettingsExplainV2 label={language.t("agentConfig.schedulerSlice")}>
+                        {language.t("agentConfig.schedulerSliceHelp")}
+                      </SettingsExplainV2>
+                    </span>
+                    <span class="mt-1 block text-[11px] text-v2-text-text-faint">
+                      {language.t("agentConfig.schedulerSliceBrief")}
+                    </span>
                     <span class="mt-1 flex items-center gap-2">
                       <input
                         data-action="scheduler-slice"
@@ -1680,25 +1787,20 @@ export function OfficerSettingsScreen(props: {
                       />
                       <span>minutes</span>
                     </span>
-                    <span class="mt-1 block text-[11px] leading-relaxed text-v2-text-text-faint">
-                      {language.t("agentConfig.schedulerSliceHelp")}
-                    </span>
                   </label>
-                  <label class="flex items-start gap-2 text-xs">
-                    <input
-                      data-action="no-substitute"
-                      type="checkbox"
-                      class="mt-0.5"
-                      checked={noSubstituteValue()}
-                      onChange={(event) => setNoSubstitute(event.currentTarget.checked)}
-                    />
-                    <span>
-                      <span class="block">{language.t("agentConfig.noSubstitute")}</span>
-                      <span class="mt-1 block text-[11px] leading-relaxed text-v2-text-text-faint">
-                        {language.t("agentConfig.noSubstituteHelp")}
-                      </span>
-                    </span>
-                  </label>
+                  <SettingsListV2>
+                    <SettingsRowV2
+                      title={language.t("agentConfig.noSubstitute")}
+                      description={language.t("agentConfig.noSubstituteBrief")}
+                      info={language.t("agentConfig.noSubstituteHelp")}
+                    >
+                      <SwitchToggle
+                        data-action="no-substitute"
+                        checked={noSubstituteValue()}
+                        onChange={(checked) => setNoSubstitute(checked)}
+                      />
+                    </SettingsRowV2>
+                  </SettingsListV2>
                 </RequiresLevel>
                 <Show when={modeValue() === "agent"}>
                   <label class="mt-4 block text-xs text-v2-text-text-muted">
@@ -1727,39 +1829,83 @@ export function OfficerSettingsScreen(props: {
                       <span>minutes</span>
                     </span>
                   </label>
+                  <SettingsListV2>
+                    <SettingsRowV2
+                      title={language.t("agentConfig.waitForInput")}
+                      description={language.t("agentConfig.waitForInputBrief")}
+                      info={language.t("agentConfig.waitForInputHelp")}
+                    >
+                      <SwitchToggle
+                        data-field="wait-for-input"
+                        checked={waitForInputValue()}
+                        onChange={(checked) => setWaitForInput(checked)}
+                      />
+                    </SettingsRowV2>
+                  </SettingsListV2>
+                  <Show when={!waitForInputValue()}>
+                    <div class="flex flex-col gap-1.5 text-xs text-v2-text-text-muted">
+                      <span class="flex items-center gap-2">
+                        <span>{language.t("agentConfig.waitReplyAs")}</span>
+                        <SelectV2
+                          appearance="inline"
+                          aria-label={language.t("agentConfig.waitReplyAs")}
+                          options={WAIT_REPLY_AS}
+                          current={waitReplyAsValue()}
+                          label={(value) => language.t(value === "user" ? "agentConfig.waitReplyAs.user" : "agentConfig.waitReplyAs.note")}
+                          onSelect={(value) => value && setWaitReplyAs(value)}
+                        />
+                      </span>
+                      <span class="block text-[11px] text-v2-text-text-faint">
+                        {language.t(waitReplyAsValue() === "user" ? "agentConfig.waitReplyAs.userBrief" : "agentConfig.waitReplyAs.noteBrief")}
+                      </span>
+                      <textarea
+                        data-field="wait-reply"
+                        aria-label={language.t("agentConfig.waitReply")}
+                        class="min-h-16 w-full rounded-md border border-v2-border-border-base bg-v2-background-bg-layer-01 px-2 py-2 text-sm text-v2-text-text-base"
+                        value={waitReplyValue()}
+                        placeholder={language.t("agentConfig.waitReply.empty")}
+                        onInput={(event) => setWaitReply(event.currentTarget.value)}
+                      />
+                    </div>
+                  </Show>
                 </Show>
                 <Show when={postureValue() === "agent"}>
-                  <label class="mt-2 flex items-start gap-2 text-xs">
-                    <input
-                      type="checkbox"
-                      class="mt-0.5"
-                      checked={unansweredMessageNudgesValue()}
-                      onChange={(event) => setUnansweredMessageNudges(event.currentTarget.checked)}
-                    />
-                    <span>
-                      <span class="block">Unanswered message reminders</span>
-                      <span class="mt-1 block text-[11px] leading-relaxed text-v2-text-text-faint">
-                        Remind this officer once when a colleague has not answered for 30 minutes.
-                      </span>
-                    </span>
-                  </label>
-                  <label class="mt-2 flex items-start gap-2 text-xs">
-                    <input
-                      type="checkbox"
-                      class="mt-0.5"
-                      data-field="calls-exit"
-                      checked={exitRemindersValue()}
-                      onChange={(event) => setExitReminders(event.currentTarget.checked)}
-                    />
-                    <span>
-                      <span class="block">Calls exit to end turn</span>
-                      <span class="mt-1 block text-[11px] leading-relaxed text-v2-text-text-faint">
-                        On: in an interactive chat this officer hands in its answer through the exit tool, and NovaClaw
-                        reviews it before the turn ends. Off: it has no exit tool; a normal reply ends the turn and it
-                        waits for you. Delegated workers and unattended goals always end with exit.
-                      </span>
-                    </span>
-                  </label>
+                  <div class="mt-2">
+                    <SettingsListV2>
+                      <SettingsRowV2
+                        title={language.t("agentConfig.unansweredReminders")}
+                        description={language.t("agentConfig.unansweredRemindersBrief")}
+                      >
+                        <SwitchToggle
+                          data-field="unanswered-reminders"
+                          checked={unansweredMessageNudgesValue()}
+                          onChange={(checked) => setUnansweredMessageNudges(checked)}
+                        />
+                      </SettingsRowV2>
+                      <SettingsRowV2
+                        title={language.t("agentConfig.callsExit")}
+                        description={language.t("agentConfig.callsExitBrief")}
+                        info={language.t("agentConfig.callsExitHelp")}
+                      >
+                        <SwitchToggle
+                          data-field="calls-exit"
+                          checked={exitRemindersValue()}
+                          onChange={(checked) => setExitReminders(checked)}
+                        />
+                      </SettingsRowV2>
+                      <SettingsRowV2
+                        title={language.t("agentConfig.teamCoordination")}
+                        description={language.t("agentConfig.teamCoordinationBrief")}
+                        info={language.t("agentConfig.teamCoordinationHelp")}
+                      >
+                        <SwitchToggle
+                          data-field="team-coordination"
+                          checked={teamCoordinationValue()}
+                          onChange={(checked) => setTeamCoordination(checked)}
+                        />
+                      </SettingsRowV2>
+                    </SettingsListV2>
+                  </div>
                   <label class="block text-xs text-v2-text-text-muted">
                     Colleague message interval
                     <span class="mt-1 flex items-center gap-2">
@@ -1776,21 +1922,6 @@ export function OfficerSettingsScreen(props: {
                     </span>
                     <span class="mt-1 block text-[11px] leading-relaxed text-v2-text-text-faint">
                       One message sent and one received per interval. Direct messages from a superior are exempt.
-                    </span>
-                  </label>
-                  <label class="mt-2 flex items-start gap-2 text-xs">
-                    <input
-                      type="checkbox"
-                      class="mt-0.5"
-                      checked={teamCoordinationValue()}
-                      onChange={(event) => setTeamCoordination(event.currentTarget.checked)}
-                    />
-                    <span>
-                      <span class="block">Team Coordination</span>
-                      <span class="mt-1 block text-[11px] leading-relaxed text-v2-text-text-faint">
-                        Tell this officer's other reports when one of them declares or clears its task, and expose the
-                        Tasks board beside Team Chat. Turn off to keep a large team quiet.
-                      </span>
                     </span>
                   </label>
                 </Show>
@@ -1889,21 +2020,17 @@ export function OfficerSettingsScreen(props: {
 
             <section class="agent-settings-card" data-section="strict" data-settings-tab="quality">
               <h3 class="text-xs font-semibold uppercase tracking-wide text-v2-text-text-muted">Strict harness</h3>
-              <label class="mt-3 flex items-start gap-2 text-xs">
-                <input
-                  type="checkbox"
-                  class="mt-0.5"
-                  checked={strictValue()}
-                  onChange={(event) => setStrict(event.currentTarget.checked)}
-                />
-                <span>
-                  <span class="block">{language.t("agentConfig.strict")}</span>
-                  <span class="mt-1 block text-[11px] leading-relaxed text-v2-text-text-faint">
-                    The harness owns decomposition and verifies each step — for small models that lose the horizon, not
-                    the knowledge.
-                  </span>
-                </span>
-              </label>
+              <div class="mt-3">
+                <SettingsListV2>
+                  <SettingsRowV2
+                    title={language.t("agentConfig.strict")}
+                    description={language.t("agentConfig.strictBrief")}
+                    info={language.t("agentConfig.strictHelp")}
+                  >
+                    <SwitchToggle data-field="strict" checked={strictValue()} onChange={(checked) => setStrict(checked)} />
+                  </SettingsRowV2>
+                </SettingsListV2>
+              </div>
               <div class="mt-3 flex flex-col gap-2 border-t border-v2-border-border-muted pt-3">
                 <label class="flex items-start gap-2 text-xs">
                   <input
@@ -1976,11 +2103,10 @@ export function OfficerSettingsScreen(props: {
                   <input
                     aria-label="Strict execution budget in tokens"
                     class="mt-1 w-full rounded-md border border-v2-border-border-base bg-v2-background-bg-layer-01 px-2 py-1.5 text-sm"
-                    type="number"
-                    min="0"
-                    step="1024"
+                    type="text"
+                    spellcheck={false}
                     value={strictExecutionTokensValue()}
-                    placeholder="24576"
+                    placeholder="24K"
                     onInput={(event) => setStrictExecutionTokens(event.currentTarget.value)}
                   />
                 </label>
@@ -1989,9 +2115,8 @@ export function OfficerSettingsScreen(props: {
                   <input
                     aria-label="Strict reasoning budget in tokens"
                     class="mt-1 w-full rounded-md border border-v2-border-border-base bg-v2-background-bg-layer-01 px-2 py-1.5 text-sm"
-                    type="number"
-                    min="0"
-                    step="1024"
+                    type="text"
+                    spellcheck={false}
                     value={strictReasoningTokensValue()}
                     placeholder="0"
                     onInput={(event) => setStrictReasoningTokens(event.currentTarget.value)}
@@ -2012,26 +2137,21 @@ export function OfficerSettingsScreen(props: {
 
             <section class="agent-settings-card" data-section="affective" data-settings-tab="mind">
               <h3 class="text-xs font-semibold uppercase tracking-wide text-v2-text-text-muted">Affective</h3>
-              <label class="mt-3 flex items-start gap-2 text-xs">
-                <input
-                  type="checkbox"
-                  class="mt-0.5"
-                  checked={affectiveValue()}
-                  onChange={(event) => setAffective(event.currentTarget.checked)}
-                />
-                <span>
-                  <span class="block">Emotions steer the next sentence</span>
-                  <span class="mt-1 block text-[11px] leading-relaxed text-v2-text-text-faint">
-                    Experimental. Each time this colleague finishes a sentence, while thinking or while answering, it is
-                    asked which of 100 emotion states it was in, and the next sentence is written at that state’s
-                    temperature: the dial that sets how freely a model picks its words. Frustration, excitement and
-                    boredom turn it up, so a colleague going in circles tries something else. Focus, doubt and fear
-                    turn it down, so it treads carefully. The answer is the model describing itself, which may not
-                    be what really happens inside it. Replies take somewhat longer, because writing pauses for each
-                    question. With Visual delivery on, the capsule follows the state as it changes.
-                  </span>
-                </span>
-              </label>
+              <div class="mt-3">
+                <SettingsListV2>
+                  <SettingsRowV2
+                    title={language.t("prompt.features.affective.title")}
+                    description={language.t("agentConfig.affectiveBrief")}
+                    info={language.t("agentConfig.affectiveHelp")}
+                  >
+                    <SwitchToggle
+                      data-field="affective"
+                      checked={affectiveValue()}
+                      onChange={(checked) => setAffective(checked)}
+                    />
+                  </SettingsRowV2>
+                </SettingsListV2>
+              </div>
               <div class="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-v2-border-border-muted pt-3 text-xs">
                 <span class="min-w-0" title="The temperature of a neutral state. Emotions move it up or down from here, between 0.2 and 1.2.">
                   Calm temperature
@@ -2058,7 +2178,15 @@ export function OfficerSettingsScreen(props: {
             <section class="agent-settings-card" data-section="stuck" data-settings-tab="mind">
               <h3 class="text-xs font-semibold uppercase tracking-wide text-v2-text-text-muted">Stuck rescue</h3>
               <label class="mt-3 block text-xs text-v2-text-text-muted">
-                Stuck detections before a full compaction
+                <span class="flex items-center gap-1.5">
+                  {language.t("agentConfig.stuckThreshold")}
+                  <SettingsExplainV2 label={language.t("agentConfig.stuckThreshold")}>
+                    {language.t("agentConfig.stuckThresholdHelp")}
+                  </SettingsExplainV2>
+                </span>
+                <span class="mt-1 block text-[11px] text-v2-text-text-faint">
+                  {language.t("agentConfig.stuckThresholdBrief")}
+                </span>
                 <input
                   aria-label="Stuck compaction threshold"
                   class="mt-1 w-full rounded-md border border-v2-border-border-base bg-v2-background-bg-layer-01 px-2 py-1.5 text-sm"
@@ -2070,10 +2198,6 @@ export function OfficerSettingsScreen(props: {
                   onInput={(event) => setStuckThreshold(event.currentTarget.value)}
                 />
               </label>
-              <p class="mt-1 text-[11px] leading-relaxed text-v2-text-text-faint">
-                Nudges with “Stuck Detected” count toward an hourly counter for this officer. When it reaches this
-                number the chat is fully compacted, which summarises the loop away and frees the officer.
-              </p>
             </section>
 
             <section class="agent-settings-card" data-settings-tab="capabilities" data-section="capabilities">
@@ -2213,24 +2337,29 @@ export function OfficerSettingsScreen(props: {
 
             <Show when={postureValue() === "agent"}>
               <section class="agent-settings-card" data-settings-tab="work" data-section="scratch-horizon">
-                <label class="mb-3 flex items-start gap-2 text-xs">
-                  <input
-                    type="checkbox"
-                    class="mt-0.5"
-                    data-field="scratch-cleanup"
-                    checked={scratchCleanupValue()}
-                    onChange={(event) => setScratchCleanup(event.currentTarget.checked)}
-                  />
-                  <span>
-                    <span class="block">{language.t("agentConfig.scratchCleanup")}</span>
-                    <span class="mt-1 block text-[11px] leading-relaxed text-v2-text-text-faint">
-                      {language.t("agentConfig.scratchCleanupHelp")}
-                    </span>
-                  </span>
-                </label>
+                <div class="mb-3">
+                  <SettingsListV2>
+                    <SettingsRowV2
+                      title={language.t("agentConfig.scratchCleanup")}
+                      description={language.t("agentConfig.scratchCleanupBrief")}
+                      info={language.t("agentConfig.scratchCleanupHelp")}
+                    >
+                      <SwitchToggle
+                        data-field="scratch-cleanup"
+                        checked={scratchCleanupValue()}
+                        onChange={(checked) => setScratchCleanup(checked)}
+                      />
+                    </SettingsRowV2>
+                  </SettingsListV2>
+                </div>
                 <Show when={scratchCleanupValue()}>
                 <label class="flex items-center justify-between gap-3 text-xs">
-                  <span>{language.t("agentConfig.horizonLength")}</span>
+                  <span class="flex items-center gap-1.5">
+                    {language.t("agentConfig.horizonLength")}
+                    <SettingsExplainV2 label={language.t("agentConfig.horizonLength")}>
+                      {language.t("agentConfig.horizonHelp")}
+                    </SettingsExplainV2>
+                  </span>
                   <span class="flex items-center gap-2">
                     <input
                       type="number"
@@ -2244,7 +2373,7 @@ export function OfficerSettingsScreen(props: {
                     {language.t("agentConfig.horizonDays")}
                   </span>
                 </label>
-                <p class="mt-2 text-[11px] text-v2-text-text-faint">{language.t("agentConfig.horizonHelp")}</p>
+                <p class="mt-2 text-[11px] text-v2-text-text-faint">{language.t("agentConfig.horizonBrief")}</p>
                 </Show>
               </section>
             </Show>

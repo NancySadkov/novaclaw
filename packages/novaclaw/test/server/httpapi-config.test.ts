@@ -34,14 +34,14 @@ describe("config HttpApi", () => {
               "content-type": "application/json",
               "x-novaclaw-directory": tmp.path,
             },
-            body: JSON.stringify({ username: "patched-user", formatter: false }),
+            body: JSON.stringify({ folder_bookmarks: ["patched-user"], formatter: false }),
           }),
         ),
       )
 
       expect(response.status).toBe(200)
       expect(yield* Effect.promise(() => response.json())).toMatchObject({
-        username: "patched-user",
+        folder_bookmarks: ["patched-user"],
         formatter: false,
       })
       const persisted = yield* Effect.promise(() =>
@@ -49,7 +49,7 @@ describe("config HttpApi", () => {
       )
       expect(persisted.status).toBe(200)
       expect(yield* Effect.promise(() => persisted.json())).toMatchObject({
-        username: "patched-user",
+        folder_bookmarks: ["patched-user"],
         formatter: false,
       })
 
@@ -57,11 +57,11 @@ describe("config HttpApi", () => {
       const agentPatch = yield* Effect.promise(() => Promise.resolve(app().request("/config", {
         method: "PATCH",
         headers: { "content-type": "application/json", "x-novaclaw-directory": tmp.path },
-        body: JSON.stringify({ agents: { geryon: { avatar: face } } }),
+        body: JSON.stringify({ agents: { agt_9e1203000000c0de: { avatar: face } } }),
       })))
       expect(agentPatch.status).toBe(200)
       expect(yield* Effect.promise(() => agentPatch.json())).toMatchObject({
-        agents: { geryon: { avatar: "novaclaw-home:/data/scratch/geryon/face.png" } },
+        agents: { agt_9e1203000000c0de: { avatar: "novaclaw-home:/data/scratch/geryon/face.png" } },
       })
     }),
   )

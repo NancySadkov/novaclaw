@@ -11,6 +11,7 @@ import { AgentV2 } from "@novaclaw/core/agent"
 import { SessionTable } from "@novaclaw/core/session/sql"
 import { eq } from "drizzle-orm"
 import { HARNESS_SESSION, drive, makeRunnerHarness, resumeUntil } from "./fixture/runner-harness"
+import { canonical } from "./lib/outcome"
 
 const HUG = "Nancy just hugged you gently..."
 const NEVER = "should never be written"
@@ -113,7 +114,6 @@ describe("every moment a touch can arrive is felt, fast and once", () => {
           editor.update(TOUCHY, (agent) => {
             const settings = agent as unknown as Record<string, unknown>
             settings["visceralMode"] = true
-            settings["visceralSyntax"] = "acting"
             settings["worldActions"] = ["cover", "steer", "brake"]
           }),
         )
@@ -130,7 +130,7 @@ describe("every moment a touch can arrive is felt, fast and once", () => {
     expect(request, "the world event reached the model").toBeDefined()
     expect(feltResults(request!).join("")).toContain(EVENT)
     const parts = context.flatMap((message) => (message.type === "assistant" ? message.content : []))
-    expect(JSON.stringify(parts)).toContain("~act cover van~ ~result acted~")
+    expect(canonical(JSON.stringify(parts))).toContain("~act cover van~ Success.")
     const system = JSON.stringify(harness.requests.at(-1)!.system)
     expect(system).toContain("Verbs: cover, steer, brake.")
   })
@@ -151,7 +151,6 @@ describe("every moment a touch can arrive is felt, fast and once", () => {
           editor.update(TOUCHY, (agent) => {
             const settings = agent as unknown as Record<string, unknown>
             settings["visceralMode"] = true
-            settings["visceralSyntax"] = "acting"
             settings["worldActions"] = ["cover"]
           }),
         )
@@ -163,7 +162,7 @@ describe("every moment a touch can arrive is felt, fast and once", () => {
       "claim — act called as a tool with arguments",
     )
     const answered = JSON.stringify(harness.requests.at(-1)!.messages)
-    expect(answered).toContain("~act cover van~ ~result acted~")
+    expect(canonical(answered)).toContain("~act cover van~ Success.")
     expect(answered).not.toContain("is a visceral, not a tool")
   })
 
@@ -191,7 +190,6 @@ describe("every moment a touch can arrive is felt, fast and once", () => {
           editor.update(TOUCHY, (agent) => {
             const settings = agent as unknown as Record<string, unknown>
             settings["visceralMode"] = true
-            settings["visceralSyntax"] = "acting"
             settings["worldActions"] = ["cover"]
           }),
         )
@@ -207,7 +205,7 @@ describe("every moment a touch can arrive is felt, fast and once", () => {
     expect(answered).toContain("act is a visceral, not a tool. Nothing ran.")
     expect(answered).toContain("~act cover left~")
     expect(answered).not.toContain("Unknown tool: act")
-    expect(JSON.stringify(context)).toContain("~act cover van~ ~result acted~")
+    expect(canonical(JSON.stringify(context))).toContain("~act cover van~ Success.")
   })
 
   test("waiting when a step starts: sent as a saved feel result, whatever the arrival setting", async () => {

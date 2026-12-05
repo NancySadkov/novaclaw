@@ -39,6 +39,7 @@ import type { ModelV2 } from "@novaclaw/core/model"
 import { Config } from "@novaclaw/core/config"
 import { ConfigCompaction } from "@novaclaw/core/config/compaction"
 import { ConfigAgent } from "@novaclaw/core/config/agent"
+import { Nudge } from "@novaclaw/core/nudge"
 import { ConfigProviderConnection } from "@novaclaw/core/config/provider-connection"
 import { Tool } from "@novaclaw/core/tool/tool"
 import {
@@ -48,7 +49,7 @@ import {
   SessionTable,
 } from "@novaclaw/core/session/sql"
 import { SessionHistory } from "@novaclaw/core/session/history"
-import { isSteerText } from "@novaclaw/core/session/steer-provenance"
+import { isSteerText, isSpokenAutomated } from "@novaclaw/core/session/steer-provenance"
 import { SessionStore } from "@novaclaw/core/session/store"
 import { SystemContext } from "@novaclaw/core/system-context"
 import { SystemContextRegistry } from "@novaclaw/core/system-context/registry"
@@ -72,6 +73,7 @@ export interface RunnerScript {
   dataRoot?: string
   snapshotFiles?: readonly string[]
   policies?: readonly ToolPolicy.Provider[]
+  workingFolderReminder?: boolean
 }
 
 const OUT_OF_BAND: ReadonlyArray<{ readonly channel: "maintenance" | "utility"; readonly marker: string }> = []
@@ -109,6 +111,16 @@ function assertIsolationHolds() {
     )
   }
 }
+
+export const quietNudges = (): ConfigAgent.Info["nudges"] =>
+  Schema.decodeUnknownSync(ConfigAgent.Info)({
+    nudges: Nudge.defaults().map((nudge) => (nudge.id === Nudge.WORKING_FOLDER_ID ? { ...nudge, enabled: false } : nudge)),
+  }).nudges
+
+export const novaLayers = (...layers: readonly unknown[]): ConfigAgent.Info[] => [
+  new ConfigAgent.Info({ nudges: quietNudges() }),
+  ...layers.map((layer) => Schema.decodeUnknownSync(ConfigAgent.Info)(layer)),
+]
 
 export function makeRunnerHarness(script: RunnerScript = {}) {
   assertIsolationHolds()
@@ -537,6 +549,7 @@ export function makeRunnerHarness(script: RunnerScript = {}) {
           buffer: controls.compactionBuffer,
           keep: new ConfigCompaction.Keep({ tokens: controls.compactionKeepTokens }),
         }),
+        ...(script.workingFolderReminder === true ? {} : { nudges: quietNudges() }),
       }),
     ])
   })
@@ -612,7 +625,7 @@ export const messageTexts = (request: LLMRequest, role: "user" | "system") =>
 export const isHarnessInjected = (message: LLMRequest["messages"][number]) =>
   message.role === "user" &&
   message.content.length > 0 &&
-  message.content.every((content) => content.type === "text" && isSteerText(content.text))
+  message.content.every((content) => content.type === "text" && (isSteerText(content.text) || isSpokenAutomated(content.text)))
 
 export const conversation = (request: LLMRequest) => request.messages.filter((message) => !isHarnessInjected(message))
 

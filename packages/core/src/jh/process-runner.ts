@@ -6,6 +6,7 @@ import { spawn } from "node:child_process"
 import type { ChildProcess } from "node:child_process"
 import { killTree } from "../util/kill-tree"
 import { OwnedProcesses } from "../util/owned-processes"
+import { ProcessJob } from "../util/process-job"
 
 export interface RunResult {
   readonly exitCode: number | undefined
@@ -60,11 +61,14 @@ function runOnce(
       if (killTimer) clearTimeout(killTimer)
       if (giveUp) clearTimeout(giveUp)
       releaseOwned()
+      contained?.terminate()
+      contained?.close()
       resolve(r)
     }
 
     let child: ChildProcess
     let releaseOwned: () => void = () => undefined
+    let contained: ProcessJob.Contained | undefined
     try {
       const base = {
         cwd: input.cwd,
@@ -78,6 +82,7 @@ function runOnce(
           ? spawn(plan.file, [...(plan.args ?? [])], base)
           : spawn(plan.command ?? input.command, [], { ...base, shell: plan.shell ?? defaultShell() })
       releaseOwned = OwnedProcesses.register(child)
+      if (child.pid !== undefined) contained = ProcessJob.contain(child.pid)
     } catch (e) {
       finish({ exitCode: undefined, output: messageOf(e), timedOut: false })
       return
@@ -102,6 +107,7 @@ function runOnce(
 
     killTimer = setTimeout(() => {
       timedOut = true
+      contained?.terminate()
       void killTree(child, { exited: hasExited(child) })
       giveUp = setTimeout(() => finish({ exitCode: undefined, output, timedOut: true }), 3_000)
     }, input.timeoutMs)

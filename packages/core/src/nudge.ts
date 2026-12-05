@@ -1,5 +1,6 @@
 export * as Nudge from "./nudge"
 
+import { DEFAULT_PHRASES, announces } from "./announced-tool"
 import path from "node:path"
 import fs from "node:fs/promises"
 import vm from "node:vm"
@@ -19,6 +20,16 @@ export {
   SESSION_RESTART_ID,
   EMPTY_TURN_ID,
   ANNOUNCED_TOOL_ID,
+  TEXTUAL_CALL_ID,
+  GOAL_DRIVE_ID,
+  CUT_REPLY_ID,
+  UNFINISHED_SHELL_ID,
+  FINISH_AUDIT_ID,
+  QUALITY_FAILED_ID,
+  EMPTY_TURN_WARNING_ID,
+  MODEL_SUBSTITUTED_ID,
+  MODEL_FIT_ID,
+  QUALITY_UNPROVISIONED_ID,
   DELEGATE_CHECK_ID,
   PROJECT_OPTIMIZATION_ID,
   PROJECT_CLEANUP_ID,
@@ -63,7 +74,16 @@ export type Event =
   | { readonly type: "working-folder"; readonly id: string; readonly listing: string }
   | { readonly type: "stuck"; readonly id: string }
   | { readonly type: "empty-turn"; readonly id: string; readonly count: number }
-  | { readonly type: "announced-tool"; readonly id: string }
+  | { readonly type: "announced-tool"; readonly id: string; readonly text: string }
+  | { readonly type: "model-substituted"; readonly id: string; readonly values: Readonly<Record<string, string>> }
+  | { readonly type: "model-fit"; readonly id: string; readonly values: Readonly<Record<string, string>> }
+  | { readonly type: "quality-unprovisioned"; readonly id: string; readonly values: Readonly<Record<string, string>> }
+  | { readonly type: "textual-call"; readonly id: string; readonly values: Readonly<Record<string, string>> }
+  | { readonly type: "goal-drive"; readonly id: string; readonly values: Readonly<Record<string, string>> }
+  | { readonly type: "cut-reply"; readonly id: string; readonly values: Readonly<Record<string, string>> }
+  | { readonly type: "unfinished-shell"; readonly id: string; readonly values: Readonly<Record<string, string>> }
+  | { readonly type: "finish-audit"; readonly id: string; readonly values: Readonly<Record<string, string>> }
+  | { readonly type: "quality-failed"; readonly id: string; readonly values: Readonly<Record<string, string>> }
   | {
       readonly type: "step-tokens"
       readonly id: string
@@ -71,7 +91,19 @@ export type Event =
       readonly tokens: number
     }
 
+export const harnessValues = (event: Event): Readonly<Record<string, string>> => ("values" in event ? event.values : {})
+
 export const ambient = (event: Event): boolean => event.type === "clock" || event.type === "resource"
+
+const TURN_DRIVING: ReadonlySet<Event["type"]> = new Set([
+  "goal-drive",
+  "cut-reply",
+  "unfinished-shell",
+  "finish-audit",
+  "quality-failed",
+])
+
+export const drivesTurn = (event: Event): boolean => TURN_DRIVING.has(event.type)
 
 export interface Match {
   readonly nudge: ConfigNudge.Info
@@ -197,12 +229,6 @@ export const markdownBudgetGate = async (input: {
   return count > limit ? { count } : undefined
 }
 
-export const markdownCountText = (text: string, count: number): string => text.replaceAll("<COUNT>", String(count))
-
-export const WORKING_FOLDER_PLACEHOLDER = "<WORKING_FOLDER>"
-
-export const workingFolderText = (text: string, listing: string): string =>
-  text.replaceAll(WORKING_FOLDER_PLACEHOLDER, listing)
 
 export const editedPaths = (event: Event, directory: string): ReadonlyArray<string> => {
   if (event.type !== "tool" || !textToolWrites.has(event.name)) return []
@@ -340,6 +366,16 @@ export function matches(nudge: ConfigNudge.Info, event: Event): boolean {
       )
     case "session-restarted":
       return event.type === "session-restarted"
+    case "model-substituted":
+    case "model-fit":
+    case "quality-unprovisioned":
+    case "textual-call":
+    case "goal-drive":
+    case "cut-reply":
+    case "unfinished-shell":
+    case "finish-audit":
+    case "quality-failed":
+      return event.type === hook.type
     case "scratch-cleanup":
       return event.type === "scratch-cleanup"
     case "working-folder":
@@ -349,7 +385,7 @@ export function matches(nudge: ConfigNudge.Info, event: Event): boolean {
     case "empty-turn":
       return event.type === "empty-turn" && (hook.count === undefined || event.count === hook.count)
     case "announced-tool":
-      return event.type === "announced-tool"
+      return event.type === "announced-tool" && announces(event.text, hook.phrases ?? DEFAULT_PHRASES) !== undefined
     case "markdown-budget":
       return false
     case "step-tokens":
@@ -358,7 +394,7 @@ export function matches(nudge: ConfigNudge.Info, event: Event): boolean {
     case "prompt":
       return event.type === "clock"
     case "introspection":
-    case "finish-audit":
+    case "carry-on":
       return false
   }
 }
@@ -375,6 +411,15 @@ export const occurrence = (event: Event): string => {
     event.type === "stuck" ||
     event.type === "empty-turn" ||
     event.type === "announced-tool" ||
+    event.type === "model-substituted" ||
+    event.type === "model-fit" ||
+    event.type === "quality-unprovisioned" ||
+    event.type === "textual-call" ||
+    event.type === "goal-drive" ||
+    event.type === "cut-reply" ||
+    event.type === "unfinished-shell" ||
+    event.type === "finish-audit" ||
+    event.type === "quality-failed" ||
     event.type === "step-tokens"
   )
     return `${event.type}:${event.id}`

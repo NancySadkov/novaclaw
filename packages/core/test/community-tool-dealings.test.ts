@@ -200,7 +200,7 @@ describe("the agent can keep its own record", () => {
       yield* contacts.add({ networkID: peer, petname: "my guru", trust: 5 })
 
       const out = (yield* invoke({ op: "dealings", peer })).structured.message
-      expect(out).toContain("Your user rated this peer 5 out of 5")
+      expect(out).toContain("Your operator rated this peer 5 out of 5")
     }),
   )
 

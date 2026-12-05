@@ -1,6 +1,7 @@
 export * as InstanceLock from "./instance-lock"
 
-import { closeSync, mkdirSync, openSync, readFileSync, rmSync, writeSync } from "node:fs"
+import { Directory } from "../util/directory"
+import { closeSync, openSync, readFileSync, rmSync, writeSync } from "node:fs"
 import { dirname } from "node:path"
 import { displayPath } from "../util/path"
 import { DatabasePath } from "./db-path"
@@ -46,7 +47,7 @@ const readOwner = (path: string): ProcessClaim.Claim | undefined => {
 
 export function claim(databaseFile: string = DatabasePath.path()): () => void {
   const path = lockFileFor(databaseFile)
-  mkdirSync(dirname(path), { recursive: true })
+  Directory.ensureSync(dirname(path))
   for (let attempt = 0; attempt < 3; attempt += 1) {
     try {
       const fd = openSync(path, "wx")

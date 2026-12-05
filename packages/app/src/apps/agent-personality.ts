@@ -34,14 +34,3 @@ export function parseOfficerPersonality(text: string): OfficerPersonality | unde
     return undefined
   }
 }
-
-export function downloadOfficerPersonality(filename: string, personality: OfficerPersonality): void {
-  const url = URL.createObjectURL(new Blob([JSON.stringify(personality, null, 2) + "\n"], { type: "application/json" }))
-  const anchor = document.createElement("a")
-  anchor.href = url
-  anchor.download = filename
-  document.body.appendChild(anchor)
-  anchor.click()
-  anchor.remove()
-  setTimeout(() => URL.revokeObjectURL(url), 0)
-}

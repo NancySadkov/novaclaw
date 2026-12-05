@@ -21,6 +21,7 @@ import { Avatar } from "./avatar"
 import { Credential } from "../credential"
 import { MessengerStore } from "../messenger/store"
 import { MessengerGatewayHandle } from "../messenger/gateway-handle"
+import { Diary } from "../diary"
 
 
 type Listener = { readonly notify: (agentID: string) => Effect.Effect<void> }
@@ -122,12 +123,11 @@ export const node = makeGlobalNode({
       )
       yield* AgentRetire.registerCleaner("workspace", (agentID) =>
         Effect.gen(function* () {
-          const [own, ...aliases] = Scratch.pathsFor(agentID)
-          for (const alias of aliases) if (yield* fs.exists(alias)) yield* fs.remove(alias)
-          if (own !== undefined && (yield* fs.exists(own))) yield* fs.remove(own, { recursive: true })
-          Scratch.forget(agentID)
+          const own = Scratch.forAgent(agentID)
+          if (yield* fs.exists(own)) yield* fs.remove(own, { recursive: true })
         }).pipe(Effect.orDie),
       )
+      yield* AgentRetire.registerCleaner("diary", (agentID) => Diary.store(db).clear(agentID).pipe(Effect.asVoid))
       yield* AgentRetire.registerCleaner("avatar", (agentID) =>
         Effect.tryPromise(() => Avatar.remove(agentID)).pipe(Effect.orDie),
       )

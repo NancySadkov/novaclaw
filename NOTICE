@@ -78,6 +78,23 @@ NovaClaw Windows distributions embed the ImageMagick image toolkit:
     packages/desktop/resources/third-party/imagemagick/ once the desktop prebuild
     has staged them.
 
+The NCM macro preprocessor is vendored as a C reference implementation
+(packages/core/vendor/ncm/) and ported to TypeScript (packages/core/src/ncm/),
+used under the terms of the MIT License (dual-licensed MIT OR Apache-2.0):
+
+    NCM ("New C Macroprocessor"), from the Symta repository
+    Copyright (c) 2022-2026 Nancy Sadkov
+    SPDX-License-Identifier: MIT OR Apache-2.0
+    Full license texts: licenses/ncm-LICENSE-MIT.txt, licenses/ncm-LICENSE-APACHE.txt
+
+The vendored NCM reference build uses stb_ds.h, used under the terms of the MIT
+License (it is also available as public domain):
+
+    stb_ds.h v0.65
+    Copyright (c) 2019 Sean Barrett
+    SPDX-License-Identifier: MIT OR Unlicense
+    Full license text: licenses/stb_ds-LICENSE.txt
+
 NovaClaw also depends on numerous third-party open-source packages, each
 distributed under its own license. Refer to the individual package licenses
 under node_modules and to the dependency manifests (package.json / bun.lock)

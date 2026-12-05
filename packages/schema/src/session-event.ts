@@ -217,6 +217,18 @@ export const Reacted = Event.define({
 })
 export type Reacted = typeof Reacted.Type
 
+export const Sounded = Event.define({
+  type: "session.next.sounded",
+  ...options,
+  schema: {
+    ...Base,
+    messageID: SessionMessage.ID,
+    sound: SessionMessage.Sound,
+    autoplay: Schema.Boolean,
+  },
+})
+export type Sounded = typeof Sounded.Type
+
 export const Prompted = Event.define({
   type: "session.next.prompted",
   ...options,
@@ -678,6 +690,7 @@ export const DurableDefinitions = Event.inventory(
   ExitAccepted,
   EmotionRead,
   Reacted,
+  Sounded,
   AgentSwitched,
   ModelSwitched,
   ResponderSwitched,
@@ -729,6 +742,7 @@ export const Definitions = Event.inventory(
   ExitAccepted,
   EmotionRead,
   Reacted,
+  Sounded,
   AgentSwitched,
   ModelSwitched,
   ResponderSwitched,

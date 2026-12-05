@@ -350,7 +350,7 @@ describe("MessengerGateway — ruling 7 at the read seam", () => {
       expect(outcome.ok).toBe(false)
       if (!outcome.ok) {
         expect(outcome.reason).toContain("the driver thinks it is public")
-        expect(outcome.reason).toContain("not the user's word")
+        expect(outcome.reason).toContain("not the operator's word")
       }
       expect(fake.state.historyCalls).toBe(0)
     }),

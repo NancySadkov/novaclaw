@@ -189,7 +189,7 @@ export function archiveDigest(input: {
     return (
       `[Archive${label} (${input.mime}, ${human(total)}) is attached. This kernel can only read ZIP ` +
       `containers, so its contents have NOT been shown to you. You have not seen inside it — do not ` +
-      `describe or guess its contents. Ask the user to re-attach it as a .zip, or to place it in your ` +
+      `describe or guess its contents. Ask the operator to re-attach it as a .zip, or to place it in your ` +
       `working folder so you can extract it with your own tools.]`
     )
   }

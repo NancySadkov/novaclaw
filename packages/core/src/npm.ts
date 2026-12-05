@@ -130,7 +130,12 @@ export const layer = Layer.effect(
         }
       })()
 
-      if (yield* afs.existsSafe(path.join(dir, "node_modules", name))) {
+      const finished = yield* afs
+        .readJson(path.join(dir, "node_modules", ".package-lock.json"))
+        .pipe(Effect.orElseSucceed(() => undefined))
+      const packages = (finished as { packages?: Record<string, unknown> } | undefined)?.packages
+      const settled = packages === undefined || `node_modules/${name}` in packages
+      if (settled && (yield* afs.existsSafe(path.join(dir, "node_modules", name)))) {
         return resolveEntryPoint(name, path.join(dir, "node_modules", name))
       }
 

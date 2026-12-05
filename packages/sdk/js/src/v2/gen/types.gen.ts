@@ -16,6 +16,7 @@ export type Event =
   | EventSessionNextExitAccepted
   | EventSessionNextEmotionRead
   | EventSessionNextReacted
+  | EventSessionNextSounded
   | EventSessionNextAgentSwitched
   | EventSessionNextModelSwitched
   | EventSessionNextResponderSwitched
@@ -85,6 +86,7 @@ export type Event =
   | EventSessionPresenceUpdated
   | EventSessionVisceralTouched
   | EventSessionVisceralActed
+  | EventSessionVisceralRestrained
   | EventMcpToolsChanged
   | EventMcpBrowserOpenFailed
   | EventNovagarbStatusChanged
@@ -377,6 +379,17 @@ export type GlobalEvent = {
           sessionID: string
           messageID: string
           reactions: Array<SessionMessageReaction>
+        }
+      }
+    | {
+        id: string
+        type: "session.next.sounded"
+        properties: {
+          timestamp: number
+          sessionID: string
+          messageID: string
+          sound: SessionMessageSound
+          autoplay: boolean
         }
       }
     | {
@@ -1142,7 +1155,7 @@ export type GlobalEvent = {
         properties: {
           sessionID: string
           touch: string
-          intensity: number
+          manner: string
           at: number
         }
       }
@@ -1153,6 +1166,16 @@ export type GlobalEvent = {
           sessionID: string
           verb: string
           target: string
+          at: number
+        }
+      }
+    | {
+        id: string
+        type: "session.visceral.restrained"
+        properties: {
+          sessionID: string
+          held: boolean
+          muted: boolean
           at: number
         }
       }
@@ -1258,6 +1281,7 @@ export type GlobalEvent = {
     | SyncEventSessionNextExitAccepted
     | SyncEventSessionNextEmotionRead
     | SyncEventSessionNextReacted
+    | SyncEventSessionNextSounded
     | SyncEventSessionNextAgentSwitched
     | SyncEventSessionNextModelSwitched
     | SyncEventSessionNextResponderSwitched
@@ -1667,6 +1691,7 @@ export type SessionDurableEvent =
   | SessionNextExitAccepted
   | SessionNextEmotionRead
   | SessionNextReacted
+  | SessionNextSounded
   | SessionNextAgentSwitched
   | SessionNextModelSwitched
   | SessionNextResponderSwitched
@@ -1827,6 +1852,7 @@ export type V2Event =
   | SessionNextExitAccepted
   | SessionNextEmotionRead
   | SessionNextReacted
+  | SessionNextSounded
   | SessionNextAgentSwitched
   | SessionNextModelSwitched
   | SessionNextResponderSwitched
@@ -1896,6 +1922,7 @@ export type V2Event =
   | SessionPresenceUpdated
   | SessionVisceralTouched
   | SessionVisceralActed
+  | SessionVisceralRestrained
   | McpToolsChanged
   | McpBrowserOpenFailed
   | NovagarbStatusChanged
@@ -2244,6 +2271,11 @@ export type PromptOrigin =
 export type SessionMessageReaction = {
   emoji: string
   by: "agent" | "owner"
+}
+
+export type SessionMessageSound = {
+  path: string
+  name: string
 }
 
 export type SessionMessageSyntheticRepair = {
@@ -2628,6 +2660,7 @@ export type SessionMessageAssistant = {
     emotion: string
   }>
   reactions?: Array<SessionMessageReaction>
+  sounds?: Array<SessionMessageSound>
   error?: SessionErrorUnknown
 }
 
@@ -2823,6 +2856,24 @@ export type SyncEventSessionNextReacted = {
       sessionID: string
       messageID: string
       reactions: Array<SessionMessageReaction>
+    }
+  }
+}
+
+export type SyncEventSessionNextSounded = {
+  type: "sync"
+  id: string
+  syncEvent: {
+    type: "session.next.sounded.1"
+    id: string
+    seq: number
+    aggregateID: string
+    data: {
+      timestamp: number
+      sessionID: string
+      messageID: string
+      sound: SessionMessageSound
+      autoplay: boolean
     }
   }
 }
@@ -3719,21 +3770,22 @@ export type ConfigV2Context = {
   profiles?: ConfigV2ContextProfiles
 }
 
-export type ConfigV2CompactionKeep = {
-  tokens?: number
-}
-
 export type ConfigV2Compaction = {
   auto?: boolean
   prune?: boolean
-  keep?: ConfigV2CompactionKeep
+  keep?: {
+    tokens?: number
+  }
   buffer?: number
   threshold?: number
+  everyToolCalls?: number
+  prompt?: string
 }
 
 export type ConfigV2Nudge = {
   id: string
   name: string
+  category?: "drive" | "recovery" | "guard" | "notice" | "team" | "custom"
   enabled?: boolean
   /**
    * A harness-owned event selector. Script hooks fire when their command exits successfully.
@@ -3814,6 +3866,25 @@ export type ConfigV2Nudge = {
       }
     | {
         type: "announced-tool"
+        phrases?: Array<string>
+      }
+    | {
+        type: "model-substituted"
+      }
+    | {
+        type: "model-fit"
+      }
+    | {
+        type: "quality-unprovisioned"
+      }
+    | {
+        type: "goal-drive"
+      }
+    | {
+        type: "carry-on"
+      }
+    | {
+        type: "textual-call"
       }
     | {
         type: "step-tokens"
@@ -3843,6 +3914,15 @@ export type ConfigV2Nudge = {
       }
     | {
         type: "finish-audit"
+      }
+    | {
+        type: "cut-reply"
+      }
+    | {
+        type: "unfinished-shell"
+      }
+    | {
+        type: "quality-failed"
       }
   text: string
   script?: string
@@ -3892,10 +3972,32 @@ export type ConfigV2Agent = {
   emojiReactions?: boolean
   touchDelivery?: boolean
   touchArrival?: "thought" | "tool"
+  emotions?: boolean
+  emotionVoice?: "text" | "caps"
+  emotionSynonyms?: {
+    [key: string]: string
+  }
+  sensitivity?: {
+    faint: number
+    clear: number
+    overwhelming: number
+  }
   visceralMode?: boolean
-  visceralSyntax?: "acting" | "bracket" | "tilde"
-  visceralMark?: string
   worldActions?: Array<string>
+  visceralDiary?: boolean
+  visceralReminders?: boolean
+  visceralMessenger?: boolean
+  visceralBlockOperator?: boolean
+  visceralSound?: boolean
+  visceralTools?: boolean
+  soundAutoplay?: boolean
+  outcomeWords?: {
+    done?: Array<string>
+    nothing?: Array<string>
+    failed?: Array<string>
+  }
+  diaryPageChars?: number
+  compactionDiaryLines?: number
   horizonDays?: number
   scratchCleanup?: boolean
   toolLabels?: boolean
@@ -3916,6 +4018,10 @@ export type ConfigV2Agent = {
   kind?: "agent" | "chat" | "human"
   operationMode?: "interactive" | "unattended"
   exitReminders?: boolean
+  waitForInput?: boolean
+  introspection?: boolean
+  waitReply?: string
+  waitReplyAs?: "note" | "user"
   goal?: string
   teamCoordination?: boolean
   contextBudget?: boolean
@@ -3976,9 +4082,9 @@ export type ConfigV2Watcher = {
 }
 
 export type ConfigComputerInfo = {
+  desktop?: boolean
   display?: string
   assist?: Array<string>
-  screenshotPath?: string
 }
 
 export type ConfigV2FormatterEntry = {
@@ -4101,6 +4207,32 @@ export type ConfigV2Mcp = {
   servers?: {
     [key: string]: ConfigV2McpLocal | ConfigV2McpRemote
   }
+}
+
+export type ConfigV2EmotionDictionary = {
+  overrides?: {
+    [key: string]: {
+      cap?: number
+      /**
+       * Seconds its lingering part takes to fade to half; null: it never fades
+       */
+      lifespan?: number | null
+      decay?: number
+    }
+  }
+  custom?: Array<{
+    /**
+     * The feeling in one word or a short phrase, as the classifier reads it
+     */
+    word: string
+    icon?: string
+    cap?: number
+    /**
+     * Seconds its lingering part takes to fade to half; null: it never fades
+     */
+    lifespan?: number | null
+    decay?: number
+  }>
 }
 
 export type ConfigV2NovaGarb = {
@@ -4264,6 +4396,11 @@ export type ConfigV2ModelRetry = {
   attempts: number
 }
 
+export type ModelLora = {
+  agent: string
+  fallback?: string
+}
+
 export type ConfigV2ModelLimit = {
   context?: number
   input?: number
@@ -4321,6 +4458,7 @@ export type ConfigV2ModelEntry = {
   taxonomy?: "smart" | "usual" | "fast" | "special"
   prefixCache?: ModelPrefixCache
   retry?: ConfigV2ModelRetry
+  lora?: ModelLora
   disabled?: boolean
   limit?: ConfigV2ModelLimit
 }
@@ -4332,7 +4470,6 @@ export type ConfigInfo = {
   officer_order?: Array<string>
   max_officers?: number
   default_agent?: string
-  username?: string
   expertise?: "normal" | "advanced" | "developer"
   server?: ConfigV2Server
   agents?: {
@@ -4357,13 +4494,10 @@ export type ConfigInfo = {
   tool_routing?: ConfigV2ToolRouting
   resource_pressure?: ResourcePressure
   mcp?: ConfigV2Mcp
+  compaction?: ConfigV2Compaction
+  emotionDictionary?: ConfigV2EmotionDictionary
   novagarb?: ConfigV2NovaGarb
   provider_connection?: ConfigV2ProviderConnection
-  user_profile?: {
-    enabled?: boolean
-    name?: string
-    about?: string
-  }
   harness_drives?: {
     children?: boolean
     imageShortcut?: boolean
@@ -4594,6 +4728,7 @@ export type ModelV2Info = {
   retry?: {
     attempts: number
   }
+  lora?: ModelLora
   name: string
   api: ModelApi
   apiKey?: string
@@ -4675,6 +4810,10 @@ export type AgentV2Info = {
   service?: boolean
   operationMode?: "interactive" | "unattended"
   exitReminders?: boolean
+  waitForInput?: boolean
+  introspection?: boolean
+  waitReply?: string
+  waitReplyAs?: "note" | "user"
   goal?: string
   teamCoordination?: boolean
   contextBudget?: boolean
@@ -4695,10 +4834,32 @@ export type AgentV2Info = {
   emojiReactions?: boolean
   touchDelivery?: boolean
   touchArrival?: "thought" | "tool"
+  emotions?: boolean
+  emotionVoice?: "text" | "caps"
+  emotionSynonyms?: {
+    [key: string]: string
+  }
+  sensitivity?: {
+    faint: number
+    clear: number
+    overwhelming: number
+  }
   visceralMode?: boolean
-  visceralSyntax?: "acting" | "bracket" | "tilde"
-  visceralMark?: string
   worldActions?: Array<string>
+  visceralDiary?: boolean
+  visceralReminders?: boolean
+  visceralMessenger?: boolean
+  visceralBlockOperator?: boolean
+  visceralSound?: boolean
+  visceralTools?: boolean
+  soundAutoplay?: boolean
+  outcomeWords?: {
+    done?: Array<string>
+    nothing?: Array<string>
+    failed?: Array<string>
+  }
+  diaryPageChars?: number
+  compactionDiaryLines?: number
   context?: {
     enabled?: boolean
     profiles?: {
@@ -4715,6 +4876,8 @@ export type AgentV2Info = {
     }
     buffer?: number
     threshold?: number
+    everyToolCalls?: number
+    prompt?: string
   }
   affective?:
     | boolean
@@ -4965,6 +5128,27 @@ export type SessionNextReacted = {
     sessionID: string
     messageID: string
     reactions: Array<SessionMessageReaction>
+  }
+}
+
+export type SessionNextSounded = {
+  id: string
+  metadata?: {
+    [key: string]: unknown
+  }
+  type: "session.next.sounded"
+  durable?: {
+    aggregateID: string
+    seq: number
+    version: number
+  }
+  location?: LocationRef
+  data: {
+    timestamp: number
+    sessionID: string
+    messageID: string
+    sound: SessionMessageSound
+    autoplay: boolean
   }
 }
 
@@ -7056,7 +7240,7 @@ export type SessionVisceralTouched = {
   data: {
     sessionID: string
     touch: string
-    intensity: number
+    manner: string
     at: number
   }
 }
@@ -7077,6 +7261,26 @@ export type SessionVisceralActed = {
     sessionID: string
     verb: string
     target: string
+    at: number
+  }
+}
+
+export type SessionVisceralRestrained = {
+  id: string
+  metadata?: {
+    [key: string]: unknown
+  }
+  type: "session.visceral.restrained"
+  durable?: {
+    aggregateID: string
+    seq: number
+    version: number
+  }
+  location?: LocationRef
+  data: {
+    sessionID: string
+    held: boolean
+    muted: boolean
     at: number
   }
 }
@@ -7406,6 +7610,18 @@ export type EventSessionNextReacted = {
     sessionID: string
     messageID: string
     reactions: Array<SessionMessageReaction>
+  }
+}
+
+export type EventSessionNextSounded = {
+  id: string
+  type: "session.next.sounded"
+  properties: {
+    timestamp: number
+    sessionID: string
+    messageID: string
+    sound: SessionMessageSound
+    autoplay: boolean
   }
 }
 
@@ -8232,7 +8448,7 @@ export type EventSessionVisceralTouched = {
   properties: {
     sessionID: string
     touch: string
-    intensity: number
+    manner: string
     at: number
   }
 }
@@ -8244,6 +8460,17 @@ export type EventSessionVisceralActed = {
     sessionID: string
     verb: string
     target: string
+    at: number
+  }
+}
+
+export type EventSessionVisceralRestrained = {
+  id: string
+  type: "session.visceral.restrained"
+  properties: {
+    sessionID: string
+    held: boolean
+    muted: boolean
     at: number
   }
 }
@@ -11138,8 +11365,8 @@ export type DeviceListResponses = {
     label: string
     platform: string
     connected: boolean
-    offered: Array<"shell" | "files" | "upload" | "download">
-    disabled: Array<"shell" | "files" | "upload" | "download">
+    offered: Array<"shell" | "files" | "upload" | "download" | "desktop">
+    disabled: Array<"shell" | "files" | "upload" | "download" | "desktop">
     disclosed: boolean
     seenAt: number | "NaN" | "Infinity" | "-Infinity" | "Infinity" | "-Infinity" | "NaN"
   }>
@@ -11149,7 +11376,7 @@ export type DeviceListResponse = DeviceListResponses[keyof DeviceListResponses]
 
 export type DeviceConsentData = {
   body: {
-    disabled?: Array<"shell" | "files" | "upload" | "download">
+    disabled?: Array<"shell" | "files" | "upload" | "download" | "desktop">
     disclosed?: boolean
   }
   path: {
@@ -11181,8 +11408,8 @@ export type DeviceConsentResponses = {
     label: string
     platform: string
     connected: boolean
-    offered: Array<"shell" | "files" | "upload" | "download">
-    disabled: Array<"shell" | "files" | "upload" | "download">
+    offered: Array<"shell" | "files" | "upload" | "download" | "desktop">
+    disabled: Array<"shell" | "files" | "upload" | "download" | "desktop">
     disclosed: boolean
     seenAt: number | "NaN" | "Infinity" | "-Infinity" | "Infinity" | "-Infinity" | "NaN"
   }
@@ -12860,6 +13087,2015 @@ export type V2HealthGetResponses = {
 
 export type V2HealthGetResponse = V2HealthGetResponses[keyof V2HealthGetResponses]
 
+export type V2ClockGetData = {
+  body?: never
+  path?: never
+  query?: never
+  url: "/api/clock"
+}
+
+export type V2ClockGetErrors = {
+  /**
+   * InvalidRequestError
+   */
+  400: InvalidRequestError
+  /**
+   * UnauthorizedError
+   */
+  401: UnauthorizedError
+}
+
+export type V2ClockGetError = V2ClockGetErrors[keyof V2ClockGetErrors]
+
+export type V2ClockGetResponses = {
+  /**
+   * Success
+   */
+  200: {
+    now: number | "NaN" | "Infinity" | "-Infinity" | "Infinity" | "-Infinity" | "NaN"
+    simulated: boolean
+  }
+}
+
+export type V2ClockGetResponse = V2ClockGetResponses[keyof V2ClockGetResponses]
+
+export type V2ClockSetData = {
+  body: {
+    at: number | "NaN" | "Infinity" | "-Infinity" | "Infinity" | "-Infinity" | "NaN" | null
+  }
+  path?: never
+  query?: never
+  url: "/api/clock"
+}
+
+export type V2ClockSetErrors = {
+  /**
+   * InvalidRequestError
+   */
+  400: InvalidRequestError
+  /**
+   * UnauthorizedError
+   */
+  401: UnauthorizedError
+}
+
+export type V2ClockSetError = V2ClockSetErrors[keyof V2ClockSetErrors]
+
+export type V2ClockSetResponses = {
+  /**
+   * Success
+   */
+  200: {
+    now: number | "NaN" | "Infinity" | "-Infinity" | "Infinity" | "-Infinity" | "NaN"
+    simulated: boolean
+  }
+}
+
+export type V2ClockSetResponse = V2ClockSetResponses[keyof V2ClockSetResponses]
+
+export type V2OperatorGetData = {
+  body?: never
+  path?: never
+  query?: never
+  url: "/api/operator"
+}
+
+export type V2OperatorGetErrors = {
+  /**
+   * InvalidRequestError
+   */
+  400: InvalidRequestError
+  /**
+   * UnauthorizedError
+   */
+  401: UnauthorizedError
+}
+
+export type V2OperatorGetError = V2OperatorGetErrors[keyof V2OperatorGetErrors]
+
+export type V2OperatorGetResponses = {
+  /**
+   * Success
+   */
+  200: {
+    name: string
+    birthdate?: string
+    about?: string
+    shared: boolean
+    secretQuestion?: string
+    hasSecretAnswer: boolean
+  }
+}
+
+export type V2OperatorGetResponse = V2OperatorGetResponses[keyof V2OperatorGetResponses]
+
+export type V2OperatorSetData = {
+  body: {
+    birthdate?: string | null
+    about?: string | null
+    shared?: boolean
+    accountName?: string | null
+  }
+  path?: never
+  query?: never
+  url: "/api/operator"
+}
+
+export type V2OperatorSetErrors = {
+  /**
+   * InvalidRequestError
+   */
+  400: InvalidRequestError
+  /**
+   * UnauthorizedError
+   */
+  401: UnauthorizedError
+}
+
+export type V2OperatorSetError = V2OperatorSetErrors[keyof V2OperatorSetErrors]
+
+export type V2OperatorSetResponses = {
+  /**
+   * Success
+   */
+  200: {
+    name: string
+    birthdate?: string
+    about?: string
+    shared: boolean
+    secretQuestion?: string
+    hasSecretAnswer: boolean
+  }
+}
+
+export type V2OperatorSetResponse = V2OperatorSetResponses[keyof V2OperatorSetResponses]
+
+export type V2OperatorSecretSetData = {
+  body: {
+    question: string
+    answer: string
+  }
+  path?: never
+  query?: never
+  url: "/api/operator/secret"
+}
+
+export type V2OperatorSecretSetErrors = {
+  /**
+   * InvalidRequestError
+   */
+  400: InvalidRequestError
+  /**
+   * UnauthorizedError
+   */
+  401: UnauthorizedError
+}
+
+export type V2OperatorSecretSetError = V2OperatorSecretSetErrors[keyof V2OperatorSecretSetErrors]
+
+export type V2OperatorSecretSetResponses = {
+  /**
+   * Success
+   */
+  200: {
+    name: string
+    birthdate?: string
+    about?: string
+    shared: boolean
+    secretQuestion?: string
+    hasSecretAnswer: boolean
+  }
+}
+
+export type V2OperatorSecretSetResponse = V2OperatorSecretSetResponses[keyof V2OperatorSecretSetResponses]
+
+export type V2OperatorSecretClearData = {
+  body?: never
+  path?: never
+  query?: never
+  url: "/api/operator/secret"
+}
+
+export type V2OperatorSecretClearErrors = {
+  /**
+   * InvalidRequestError
+   */
+  400: InvalidRequestError
+  /**
+   * UnauthorizedError
+   */
+  401: UnauthorizedError
+}
+
+export type V2OperatorSecretClearError = V2OperatorSecretClearErrors[keyof V2OperatorSecretClearErrors]
+
+export type V2OperatorSecretClearResponses = {
+  /**
+   * Success
+   */
+  200: {
+    name: string
+    birthdate?: string
+    about?: string
+    shared: boolean
+    secretQuestion?: string
+    hasSecretAnswer: boolean
+  }
+}
+
+export type V2OperatorSecretClearResponse = V2OperatorSecretClearResponses[keyof V2OperatorSecretClearResponses]
+
+export type V2TouchListData = {
+  body?: never
+  path?: never
+  query?: never
+  url: "/api/touch"
+}
+
+export type V2TouchListErrors = {
+  /**
+   * InvalidRequestError
+   */
+  400: InvalidRequestError
+  /**
+   * UnauthorizedError
+   */
+  401: UnauthorizedError
+}
+
+export type V2TouchListError = V2TouchListErrors[keyof V2TouchListErrors]
+
+export type V2TouchListResponses = {
+  /**
+   * Success
+   */
+  200: {
+    kinds: Array<{
+      id: string
+      emoji: string
+      image?: string
+      label: string
+      given: string
+      felt: string
+      manner: string
+      action?: string
+      builtin: boolean
+      changed: boolean
+    }>
+  }
+}
+
+export type V2TouchListResponse = V2TouchListResponses[keyof V2TouchListResponses]
+
+export type V2TouchPutData = {
+  body: {
+    emoji?: string
+    image?: string
+    label?: string
+    given?: string
+    felt?: string
+    manner?: string
+    action?: string
+  }
+  path: {
+    id: string
+  }
+  query?: never
+  url: "/api/touch/{id}"
+}
+
+export type V2TouchPutErrors = {
+  /**
+   * InvalidRequestError
+   */
+  400: InvalidRequestError
+  /**
+   * UnauthorizedError
+   */
+  401: UnauthorizedError
+}
+
+export type V2TouchPutError = V2TouchPutErrors[keyof V2TouchPutErrors]
+
+export type V2TouchPutResponses = {
+  /**
+   * Success
+   */
+  200: {
+    id: string
+    emoji: string
+    image?: string
+    label: string
+    given: string
+    felt: string
+    manner: string
+    action?: string
+    builtin: boolean
+    changed: boolean
+  }
+}
+
+export type V2TouchPutResponse = V2TouchPutResponses[keyof V2TouchPutResponses]
+
+export type V2TouchRemoveData = {
+  body?: never
+  path: {
+    id: string
+  }
+  query?: never
+  url: "/api/touch/{id}"
+}
+
+export type V2TouchRemoveErrors = {
+  /**
+   * InvalidRequestError
+   */
+  400: InvalidRequestError
+  /**
+   * UnauthorizedError
+   */
+  401: UnauthorizedError
+}
+
+export type V2TouchRemoveError = V2TouchRemoveErrors[keyof V2TouchRemoveErrors]
+
+export type V2TouchRemoveResponses = {
+  /**
+   * Success
+   */
+  200: {
+    removed: boolean
+  }
+}
+
+export type V2TouchRemoveResponse = V2TouchRemoveResponses[keyof V2TouchRemoveResponses]
+
+export type V2TrainGetData = {
+  body?: never
+  path?: never
+  query?: never
+  url: "/api/train"
+}
+
+export type V2TrainGetErrors = {
+  /**
+   * InvalidRequestError
+   */
+  400: InvalidRequestError
+  /**
+   * UnauthorizedError
+   */
+  401: UnauthorizedError
+}
+
+export type V2TrainGetError = V2TrainGetErrors[keyof V2TrainGetErrors]
+
+export type V2TrainGetResponses = {
+  /**
+   * Success
+   */
+  200: {
+    pipelines: Array<{
+      model: string
+      about: string
+      setup: string
+      template: string
+      steps: {
+        [key: string]: string
+      }
+      values: {
+        [key: string]: string
+      }
+      servedModel: string
+      stepMinutes: {
+        [key: string]: number
+      }
+      health?: {
+        checked: number
+        alive: boolean
+        detail: string
+      }
+    }>
+    templates: Array<{
+      id: string
+      title: string
+      about: string
+      setup: string
+      values: {
+        [key: string]: string
+      }
+    }>
+    plans: Array<{
+      agent: string
+      model: string
+      sleepAt?: string
+      enabled: boolean
+      adapter?: string
+      servedModel?: string
+      trainedThrough?: string
+      lastSleepDay?: string
+      experiencedUntil?: number
+      identity?: {
+        relation?: string
+        addressOperatorAs?: string
+        born?: string
+        goal?: string
+        reasoningStyle?: string
+        answerStyle?: string
+      }
+      memoryBudget?: number
+      noThinkShare?: number
+      epochs?: number
+      eraseIdentity?: boolean
+      testAfter?: boolean
+      unlearn?: boolean
+      unlearnPhrases?: Array<string>
+      datasetFile?: string
+      hold?: boolean
+      candidate?: string
+      selfAccess?: boolean
+      baked?: string
+      persona?: {
+        file: string
+        at: number
+      }
+      agentName: string
+      datasetCheck?:
+        | {
+            conversations: number
+            thinking: number
+            toolCalls: number
+            code: number
+            math: number
+            epochs: number
+            passes: number
+            memory?: {
+              longest: number
+              needGb: number
+              gpuGb: number
+              fitTokens: number
+              over: number
+            }
+            warnings: Array<{
+              level: "info" | "weak" | "strong"
+              text: string
+            }>
+          }
+        | {
+            error: string
+          }
+    }>
+    active?: {
+      id: string
+      agent: string
+      model: string
+      kind: "priming" | "nightly" | "continue" | "restore" | "bake" | "write" | "test" | "import"
+      state: "queued" | "running" | "succeeded" | "failed" | "cancelled"
+      step?: string
+      progress?: number
+      loss?: number
+      validationLoss?: number
+      epochs?: number
+      continues?: string
+      message?: string
+      dataset?: string
+      examples?: number
+      adapter?: string
+      adapterRemoved?: boolean
+      testTarget?: string
+      benchmark?: string
+      score?: number
+      scoreOf?: number
+      previousAdapter?: string
+      coversFrom?: string
+      coversTo?: string
+      cancelRequested: boolean
+      attempt: number
+      started: number
+      finished?: number
+    }
+    queued: Array<{
+      id: string
+      agent: string
+      model: string
+      kind: "priming" | "nightly" | "continue" | "restore" | "bake" | "write" | "test" | "import"
+      state: "queued" | "running" | "succeeded" | "failed" | "cancelled"
+      step?: string
+      progress?: number
+      loss?: number
+      validationLoss?: number
+      epochs?: number
+      continues?: string
+      message?: string
+      dataset?: string
+      examples?: number
+      adapter?: string
+      adapterRemoved?: boolean
+      testTarget?: string
+      benchmark?: string
+      score?: number
+      scoreOf?: number
+      previousAdapter?: string
+      coversFrom?: string
+      coversTo?: string
+      cancelRequested: boolean
+      attempt: number
+      started: number
+      finished?: number
+    }>
+    recent: Array<{
+      id: string
+      agent: string
+      model: string
+      kind: "priming" | "nightly" | "continue" | "restore" | "bake" | "write" | "test" | "import"
+      state: "queued" | "running" | "succeeded" | "failed" | "cancelled"
+      step?: string
+      progress?: number
+      loss?: number
+      validationLoss?: number
+      epochs?: number
+      continues?: string
+      message?: string
+      dataset?: string
+      examples?: number
+      adapter?: string
+      adapterRemoved?: boolean
+      testTarget?: string
+      benchmark?: string
+      score?: number
+      scoreOf?: number
+      previousAdapter?: string
+      coversFrom?: string
+      coversTo?: string
+      cancelRequested: boolean
+      attempt: number
+      started: number
+      finished?: number
+    }>
+  }
+}
+
+export type V2TrainGetResponse = V2TrainGetResponses[keyof V2TrainGetResponses]
+
+export type V2TrainPipelineSaveData = {
+  body: {
+    model: string
+    definition: unknown
+  }
+  path?: never
+  query?: never
+  url: "/api/train/pipeline"
+}
+
+export type V2TrainPipelineSaveErrors = {
+  /**
+   * InvalidRequestError
+   */
+  400: InvalidRequestError
+  /**
+   * UnauthorizedError
+   */
+  401: UnauthorizedError
+}
+
+export type V2TrainPipelineSaveError = V2TrainPipelineSaveErrors[keyof V2TrainPipelineSaveErrors]
+
+export type V2TrainPipelineSaveResponses = {
+  /**
+   * Success
+   */
+  200: {
+    ok: boolean
+    error?: string
+  }
+}
+
+export type V2TrainPipelineSaveResponse = V2TrainPipelineSaveResponses[keyof V2TrainPipelineSaveResponses]
+
+export type V2TrainPipelineTemplateData = {
+  body: {
+    template: string
+    model: string
+    values?: {
+      [key: string]: string
+    }
+  }
+  path?: never
+  query?: never
+  url: "/api/train/pipeline/template"
+}
+
+export type V2TrainPipelineTemplateErrors = {
+  /**
+   * InvalidRequestError
+   */
+  400: InvalidRequestError
+  /**
+   * UnauthorizedError
+   */
+  401: UnauthorizedError
+}
+
+export type V2TrainPipelineTemplateError = V2TrainPipelineTemplateErrors[keyof V2TrainPipelineTemplateErrors]
+
+export type V2TrainPipelineTemplateResponses = {
+  /**
+   * Success
+   */
+  200: {
+    ok: boolean
+    error?: string
+  }
+}
+
+export type V2TrainPipelineTemplateResponse = V2TrainPipelineTemplateResponses[keyof V2TrainPipelineTemplateResponses]
+
+export type V2TrainPipelineRemoveData = {
+  body: {
+    model: string
+  }
+  path?: never
+  query?: never
+  url: "/api/train/pipeline/remove"
+}
+
+export type V2TrainPipelineRemoveErrors = {
+  /**
+   * InvalidRequestError
+   */
+  400: InvalidRequestError
+  /**
+   * UnauthorizedError
+   */
+  401: UnauthorizedError
+}
+
+export type V2TrainPipelineRemoveError = V2TrainPipelineRemoveErrors[keyof V2TrainPipelineRemoveErrors]
+
+export type V2TrainPipelineRemoveResponses = {
+  /**
+   * Success
+   */
+  200: {
+    ok: boolean
+    removed?: boolean
+    error?: string
+  }
+}
+
+export type V2TrainPipelineRemoveResponse = V2TrainPipelineRemoveResponses[keyof V2TrainPipelineRemoveResponses]
+
+export type V2TrainPipelineCheckData = {
+  body: {
+    model: string
+  }
+  path?: never
+  query?: never
+  url: "/api/train/pipeline/check"
+}
+
+export type V2TrainPipelineCheckErrors = {
+  /**
+   * InvalidRequestError
+   */
+  400: InvalidRequestError
+  /**
+   * UnauthorizedError
+   */
+  401: UnauthorizedError
+}
+
+export type V2TrainPipelineCheckError = V2TrainPipelineCheckErrors[keyof V2TrainPipelineCheckErrors]
+
+export type V2TrainPipelineCheckResponses = {
+  /**
+   * Success
+   */
+  200: {
+    health?: {
+      checked: number
+      alive: boolean
+      detail: string
+    }
+  }
+}
+
+export type V2TrainPipelineCheckResponse = V2TrainPipelineCheckResponses[keyof V2TrainPipelineCheckResponses]
+
+export type V2TrainPipelineBoxData = {
+  body: {
+    model: string
+    step: "install" | "stop" | "serve"
+  }
+  path?: never
+  query?: never
+  url: "/api/train/pipeline/box"
+}
+
+export type V2TrainPipelineBoxErrors = {
+  /**
+   * InvalidRequestError
+   */
+  400: InvalidRequestError
+  /**
+   * UnauthorizedError
+   */
+  401: UnauthorizedError
+}
+
+export type V2TrainPipelineBoxError = V2TrainPipelineBoxErrors[keyof V2TrainPipelineBoxErrors]
+
+export type V2TrainPipelineBoxResponses = {
+  /**
+   * Success
+   */
+  200: {
+    ok: boolean
+    lines: Array<string>
+  }
+}
+
+export type V2TrainPipelineBoxResponse = V2TrainPipelineBoxResponses[keyof V2TrainPipelineBoxResponses]
+
+export type V2TrainRunsOnGetData = {
+  body: {
+    agentID: string
+    model: string
+  }
+  path?: never
+  query?: never
+  url: "/api/train/runs-on/get"
+}
+
+export type V2TrainRunsOnGetErrors = {
+  /**
+   * InvalidRequestError
+   */
+  400: InvalidRequestError
+  /**
+   * UnauthorizedError
+   */
+  401: UnauthorizedError
+}
+
+export type V2TrainRunsOnGetError = V2TrainRunsOnGetErrors[keyof V2TrainRunsOnGetErrors]
+
+export type V2TrainRunsOnGetResponses = {
+  /**
+   * Success
+   */
+  200: {
+    ok: boolean
+    error?: string
+    current?: string
+    base?: string
+    own?: string
+    served?: Array<{
+      model: string
+      name: string
+      owner?: string
+      ownerName?: string
+    }>
+    kept?: Array<{
+      adapter: string
+      trained?: number
+      owner?: string
+      ownerName?: string
+    }>
+    canAssign?: boolean
+  }
+}
+
+export type V2TrainRunsOnGetResponse = V2TrainRunsOnGetResponses[keyof V2TrainRunsOnGetResponses]
+
+export type V2TrainRunsOnSetData = {
+  body: {
+    agentID: string
+    model: string
+    use:
+      | {
+          kind: "base"
+        }
+      | {
+          kind: "served"
+          name: string
+        }
+      | {
+          kind: "adapter"
+          adapter: string
+        }
+  }
+  path?: never
+  query?: never
+  url: "/api/train/runs-on"
+}
+
+export type V2TrainRunsOnSetErrors = {
+  /**
+   * InvalidRequestError
+   */
+  400: InvalidRequestError
+  /**
+   * UnauthorizedError
+   */
+  401: UnauthorizedError
+}
+
+export type V2TrainRunsOnSetError = V2TrainRunsOnSetErrors[keyof V2TrainRunsOnSetErrors]
+
+export type V2TrainRunsOnSetResponses = {
+  /**
+   * Success
+   */
+  200: {
+    ok: boolean
+    message?: string
+    error?: string
+  }
+}
+
+export type V2TrainRunsOnSetResponse = V2TrainRunsOnSetResponses[keyof V2TrainRunsOnSetResponses]
+
+export type V2TrainPipelineAdaptersData = {
+  body: {
+    model: string
+  }
+  path?: never
+  query?: never
+  url: "/api/train/pipeline/adapters"
+}
+
+export type V2TrainPipelineAdaptersErrors = {
+  /**
+   * InvalidRequestError
+   */
+  400: InvalidRequestError
+  /**
+   * UnauthorizedError
+   */
+  401: UnauthorizedError
+}
+
+export type V2TrainPipelineAdaptersError = V2TrainPipelineAdaptersErrors[keyof V2TrainPipelineAdaptersErrors]
+
+export type V2TrainPipelineAdaptersResponses = {
+  /**
+   * Success
+   */
+  200: {
+    ok: boolean
+    adapters?: Array<{
+      name: string
+      served?: string
+      trained?: number
+      mb?: number
+      agent?: string
+      agentName?: string
+      role: "live" | "candidate" | "earlier" | "unknown"
+    }>
+    error?: string
+  }
+}
+
+export type V2TrainPipelineAdaptersResponse = V2TrainPipelineAdaptersResponses[keyof V2TrainPipelineAdaptersResponses]
+
+export type V2TrainPipelinePackData = {
+  body?: never
+  path?: never
+  query: {
+    model: string
+    adapter: string
+  }
+  url: "/api/train/pipeline/pack"
+}
+
+export type V2TrainPipelinePackErrors = {
+  /**
+   * InvalidRequestError
+   */
+  400: InvalidRequestError
+  /**
+   * UnauthorizedError
+   */
+  401: UnauthorizedError
+}
+
+export type V2TrainPipelinePackError = V2TrainPipelinePackErrors[keyof V2TrainPipelinePackErrors]
+
+export type V2TrainPipelinePackResponses = {
+  /**
+   * Success
+   */
+  200: Blob | File
+}
+
+export type V2TrainPipelinePackResponse = V2TrainPipelinePackResponses[keyof V2TrainPipelinePackResponses]
+
+export type V2TrainLoraExportData = {
+  body?: never
+  path: {
+    agentID: string
+  }
+  query: {
+    adapter: string
+  }
+  url: "/api/train/lora/{agentID}/export"
+}
+
+export type V2TrainLoraExportErrors = {
+  /**
+   * InvalidRequestError
+   */
+  400: InvalidRequestError
+  /**
+   * UnauthorizedError
+   */
+  401: UnauthorizedError
+}
+
+export type V2TrainLoraExportError = V2TrainLoraExportErrors[keyof V2TrainLoraExportErrors]
+
+export type V2TrainLoraExportResponses = {
+  /**
+   * Success
+   */
+  200: Blob | File
+}
+
+export type V2TrainLoraExportResponse = V2TrainLoraExportResponses[keyof V2TrainLoraExportResponses]
+
+export type V2TrainLoraImportData = {
+  body: Blob | File
+  path: {
+    agentID: string
+  }
+  query?: never
+  url: "/api/train/lora/{agentID}/import"
+}
+
+export type V2TrainLoraImportErrors = {
+  /**
+   * InvalidRequestError
+   */
+  400: InvalidRequestError
+  /**
+   * UnauthorizedError
+   */
+  401: UnauthorizedError
+}
+
+export type V2TrainLoraImportError = V2TrainLoraImportErrors[keyof V2TrainLoraImportErrors]
+
+export type V2TrainLoraImportResponses = {
+  /**
+   * Success
+   */
+  200: {
+    ok: boolean
+    message?: string
+    error?: string
+    run?: {
+      id: string
+      agent: string
+      model: string
+      kind: "priming" | "nightly" | "continue" | "restore" | "bake" | "write" | "test" | "import"
+      state: "queued" | "running" | "succeeded" | "failed" | "cancelled"
+      step?: string
+      progress?: number
+      loss?: number
+      validationLoss?: number
+      epochs?: number
+      continues?: string
+      message?: string
+      dataset?: string
+      examples?: number
+      adapter?: string
+      adapterRemoved?: boolean
+      testTarget?: string
+      benchmark?: string
+      score?: number
+      scoreOf?: number
+      previousAdapter?: string
+      coversFrom?: string
+      coversTo?: string
+      cancelRequested: boolean
+      attempt: number
+      started: number
+      finished?: number
+    }
+  }
+}
+
+export type V2TrainLoraImportResponse = V2TrainLoraImportResponses[keyof V2TrainLoraImportResponses]
+
+export type V2TrainPipelineForgetData = {
+  body: {
+    model: string
+    adapter: string
+  }
+  path?: never
+  query?: never
+  url: "/api/train/pipeline/forget"
+}
+
+export type V2TrainPipelineForgetErrors = {
+  /**
+   * InvalidRequestError
+   */
+  400: InvalidRequestError
+  /**
+   * UnauthorizedError
+   */
+  401: UnauthorizedError
+}
+
+export type V2TrainPipelineForgetError = V2TrainPipelineForgetErrors[keyof V2TrainPipelineForgetErrors]
+
+export type V2TrainPipelineForgetResponses = {
+  /**
+   * Success
+   */
+  200: {
+    ok: boolean
+    message?: string
+    error?: string
+  }
+}
+
+export type V2TrainPipelineForgetResponse = V2TrainPipelineForgetResponses[keyof V2TrainPipelineForgetResponses]
+
+export type V2TrainPipelineDiscoverData = {
+  body: {
+    host: string
+    user?: string
+  }
+  path?: never
+  query?: never
+  url: "/api/train/pipeline/discover"
+}
+
+export type V2TrainPipelineDiscoverErrors = {
+  /**
+   * InvalidRequestError
+   */
+  400: InvalidRequestError
+  /**
+   * UnauthorizedError
+   */
+  401: UnauthorizedError
+}
+
+export type V2TrainPipelineDiscoverError = V2TrainPipelineDiscoverErrors[keyof V2TrainPipelineDiscoverErrors]
+
+export type V2TrainPipelineDiscoverResponses = {
+  /**
+   * Success
+   */
+  200: {
+    ok: boolean
+    pipeline?: {
+      model: string
+      about: string
+      setup: string
+      template: string
+      steps: {
+        [key: string]: string
+      }
+      values: {
+        [key: string]: string
+      }
+      servedModel: string
+      stepMinutes: {
+        [key: string]: number
+      }
+      health?: {
+        checked: number
+        alive: boolean
+        detail: string
+      }
+    }
+    entry?: unknown
+    error?: string
+    hosts?: Array<string>
+  }
+}
+
+export type V2TrainPipelineDiscoverResponse = V2TrainPipelineDiscoverResponses[keyof V2TrainPipelineDiscoverResponses]
+
+export type V2TrainPipelineTrustData = {
+  body: {
+    host: string
+    user?: string
+    password: string
+  }
+  path?: never
+  query?: never
+  url: "/api/train/pipeline/trust"
+}
+
+export type V2TrainPipelineTrustErrors = {
+  /**
+   * InvalidRequestError
+   */
+  400: InvalidRequestError
+  /**
+   * UnauthorizedError
+   */
+  401: UnauthorizedError
+}
+
+export type V2TrainPipelineTrustError = V2TrainPipelineTrustErrors[keyof V2TrainPipelineTrustErrors]
+
+export type V2TrainPipelineTrustResponses = {
+  /**
+   * Success
+   */
+  200: {
+    ok: boolean
+    lines: Array<string>
+  }
+}
+
+export type V2TrainPipelineTrustResponse = V2TrainPipelineTrustResponses[keyof V2TrainPipelineTrustResponses]
+
+export type V2TrainPipelineSetupData = {
+  body: {
+    model?: string
+    agent?: string
+  }
+  path?: never
+  query?: never
+  url: "/api/train/pipeline/setup"
+}
+
+export type V2TrainPipelineSetupErrors = {
+  /**
+   * InvalidRequestError
+   */
+  400: InvalidRequestError
+  /**
+   * UnauthorizedError
+   */
+  401: UnauthorizedError
+}
+
+export type V2TrainPipelineSetupError = V2TrainPipelineSetupErrors[keyof V2TrainPipelineSetupErrors]
+
+export type V2TrainPipelineSetupResponses = {
+  /**
+   * Success
+   */
+  200: {
+    ok: boolean
+    error?: string
+  }
+}
+
+export type V2TrainPipelineSetupResponse = V2TrainPipelineSetupResponses[keyof V2TrainPipelineSetupResponses]
+
+export type V2TrainRunsGetData = {
+  body?: never
+  path: {
+    agentID: string
+  }
+  query?: never
+  url: "/api/train/runs/{agentID}"
+}
+
+export type V2TrainRunsGetErrors = {
+  /**
+   * InvalidRequestError
+   */
+  400: InvalidRequestError
+  /**
+   * UnauthorizedError
+   */
+  401: UnauthorizedError
+}
+
+export type V2TrainRunsGetError = V2TrainRunsGetErrors[keyof V2TrainRunsGetErrors]
+
+export type V2TrainRunsGetResponses = {
+  /**
+   * Success
+   */
+  200: {
+    runs: Array<{
+      id: string
+      agent: string
+      model: string
+      kind: "priming" | "nightly" | "continue" | "restore" | "bake" | "write" | "test" | "import"
+      state: "queued" | "running" | "succeeded" | "failed" | "cancelled"
+      step?: string
+      progress?: number
+      loss?: number
+      validationLoss?: number
+      epochs?: number
+      continues?: string
+      message?: string
+      dataset?: string
+      examples?: number
+      adapter?: string
+      adapterRemoved?: boolean
+      testTarget?: string
+      benchmark?: string
+      score?: number
+      scoreOf?: number
+      previousAdapter?: string
+      coversFrom?: string
+      coversTo?: string
+      cancelRequested: boolean
+      attempt: number
+      started: number
+      finished?: number
+    }>
+  }
+}
+
+export type V2TrainRunsGetResponse = V2TrainRunsGetResponses[keyof V2TrainRunsGetResponses]
+
+export type V2TrainPlanSetData = {
+  body: {
+    model?: string
+    sleepAt?: string | null
+    enabled?: boolean
+    identity?: {
+      relation?: string
+      addressOperatorAs?: string
+      born?: string
+      goal?: string
+      reasoningStyle?: string
+      answerStyle?: string
+    }
+    memoryBudget?: number | null
+    noThinkShare?: number | null
+    epochs?: number | null
+    eraseIdentity?: boolean
+    testAfter?: boolean
+    unlearn?: boolean
+    unlearnPhrases?: Array<string>
+  }
+  path: {
+    agentID: string
+  }
+  query?: never
+  url: "/api/train/plan/{agentID}"
+}
+
+export type V2TrainPlanSetErrors = {
+  /**
+   * InvalidRequestError
+   */
+  400: InvalidRequestError
+  /**
+   * UnauthorizedError
+   */
+  401: UnauthorizedError
+}
+
+export type V2TrainPlanSetError = V2TrainPlanSetErrors[keyof V2TrainPlanSetErrors]
+
+export type V2TrainPlanSetResponses = {
+  /**
+   * Success
+   */
+  200: {
+    ok: boolean
+    plan?: {
+      agent: string
+      model: string
+      sleepAt?: string
+      enabled: boolean
+      adapter?: string
+      servedModel?: string
+      trainedThrough?: string
+      lastSleepDay?: string
+      experiencedUntil?: number
+      identity?: {
+        relation?: string
+        addressOperatorAs?: string
+        born?: string
+        goal?: string
+        reasoningStyle?: string
+        answerStyle?: string
+      }
+      memoryBudget?: number
+      noThinkShare?: number
+      epochs?: number
+      eraseIdentity?: boolean
+      testAfter?: boolean
+      unlearn?: boolean
+      unlearnPhrases?: Array<string>
+      datasetFile?: string
+      hold?: boolean
+      candidate?: string
+      selfAccess?: boolean
+      baked?: string
+      persona?: {
+        file: string
+        at: number
+      }
+    }
+    error?: string
+  }
+}
+
+export type V2TrainPlanSetResponse = V2TrainPlanSetResponses[keyof V2TrainPlanSetResponses]
+
+export type V2TrainPlanRemoveData = {
+  body?: never
+  path: {
+    agentID: string
+  }
+  query?: never
+  url: "/api/train/plan/{agentID}"
+}
+
+export type V2TrainPlanRemoveErrors = {
+  /**
+   * InvalidRequestError
+   */
+  400: InvalidRequestError
+  /**
+   * UnauthorizedError
+   */
+  401: UnauthorizedError
+}
+
+export type V2TrainPlanRemoveError = V2TrainPlanRemoveErrors[keyof V2TrainPlanRemoveErrors]
+
+export type V2TrainPlanRemoveResponses = {
+  /**
+   * Success
+   */
+  200: {
+    removed: boolean
+  }
+}
+
+export type V2TrainPlanRemoveResponse = V2TrainPlanRemoveResponses[keyof V2TrainPlanRemoveResponses]
+
+export type V2TrainRunStartData = {
+  body: {
+    agent: string
+    kind: "priming" | "nightly" | "continue" | "restore" | "bake" | "write" | "test" | "import"
+    materials?: Array<{
+      topic: string
+      text: string
+    }>
+    adapter?: string
+    epochs?: number
+  }
+  path?: never
+  query?: never
+  url: "/api/train/run"
+}
+
+export type V2TrainRunStartErrors = {
+  /**
+   * InvalidRequestError
+   */
+  400: InvalidRequestError
+  /**
+   * UnauthorizedError
+   */
+  401: UnauthorizedError
+}
+
+export type V2TrainRunStartError = V2TrainRunStartErrors[keyof V2TrainRunStartErrors]
+
+export type V2TrainRunStartResponses = {
+  /**
+   * Success
+   */
+  200: {
+    run?: {
+      id: string
+      agent: string
+      model: string
+      kind: "priming" | "nightly" | "continue" | "restore" | "bake" | "write" | "test" | "import"
+      state: "queued" | "running" | "succeeded" | "failed" | "cancelled"
+      step?: string
+      progress?: number
+      loss?: number
+      validationLoss?: number
+      epochs?: number
+      continues?: string
+      message?: string
+      dataset?: string
+      examples?: number
+      adapter?: string
+      adapterRemoved?: boolean
+      testTarget?: string
+      benchmark?: string
+      score?: number
+      scoreOf?: number
+      previousAdapter?: string
+      coversFrom?: string
+      coversTo?: string
+      cancelRequested: boolean
+      attempt: number
+      started: number
+      finished?: number
+    }
+    refused?: string
+  }
+}
+
+export type V2TrainRunStartResponse = V2TrainRunStartResponses[keyof V2TrainRunStartResponses]
+
+export type V2TrainRunCancelData = {
+  body?: never
+  path: {
+    runID: string
+  }
+  query?: never
+  url: "/api/train/run/{runID}/cancel"
+}
+
+export type V2TrainRunCancelErrors = {
+  /**
+   * InvalidRequestError
+   */
+  400: InvalidRequestError
+  /**
+   * UnauthorizedError
+   */
+  401: UnauthorizedError
+}
+
+export type V2TrainRunCancelError = V2TrainRunCancelErrors[keyof V2TrainRunCancelErrors]
+
+export type V2TrainRunCancelResponses = {
+  /**
+   * Success
+   */
+  200: {
+    cancelled: boolean
+  }
+}
+
+export type V2TrainRunCancelResponse = V2TrainRunCancelResponses[keyof V2TrainRunCancelResponses]
+
+export type V2TrainLoraGetData = {
+  body?: never
+  path: {
+    agentID: string
+  }
+  query?: never
+  url: "/api/train/lora/{agentID}"
+}
+
+export type V2TrainLoraGetErrors = {
+  /**
+   * InvalidRequestError
+   */
+  400: InvalidRequestError
+  /**
+   * UnauthorizedError
+   */
+  401: UnauthorizedError
+}
+
+export type V2TrainLoraGetError = V2TrainLoraGetErrors[keyof V2TrainLoraGetErrors]
+
+export type V2TrainLoraGetResponses = {
+  /**
+   * Success
+   */
+  200: {
+    lora?: {
+      agent: string
+      base: string
+      onBase: boolean
+      servedModel?: string
+      onLora: boolean
+      live?: string
+      candidate?: string
+      baked?: string
+      fallback?: string
+      training: boolean
+      forked: boolean
+      selfAccess: boolean
+      canRestore: boolean
+      canBake: boolean
+      adapters: Array<{
+        name: string
+        run: string
+        trained: number
+        coversTo?: string
+      }>
+    }
+  }
+}
+
+export type V2TrainLoraGetResponse = V2TrainLoraGetResponses[keyof V2TrainLoraGetResponses]
+
+export type V2TrainLoraLeverData = {
+  body: {
+    lever:
+      | {
+          kind: "use"
+          adapter: string
+        }
+      | {
+          kind: "promote"
+        }
+      | {
+          kind: "bake"
+          adapter?: string
+        }
+      | {
+          kind: "reset"
+        }
+      | {
+          kind: "base"
+        }
+      | {
+          kind: "lora"
+        }
+      | {
+          kind: "undo"
+        }
+      | {
+          kind: "clear"
+        }
+      | {
+          kind: "load"
+          adapter: string
+        }
+      | {
+          kind: "fork" | "training" | "selfAccess"
+          on: boolean
+        }
+  }
+  path: {
+    agentID: string
+  }
+  query?: never
+  url: "/api/train/lora/{agentID}"
+}
+
+export type V2TrainLoraLeverErrors = {
+  /**
+   * InvalidRequestError
+   */
+  400: InvalidRequestError
+  /**
+   * UnauthorizedError
+   */
+  401: UnauthorizedError
+}
+
+export type V2TrainLoraLeverError = V2TrainLoraLeverErrors[keyof V2TrainLoraLeverErrors]
+
+export type V2TrainLoraLeverResponses = {
+  /**
+   * Success
+   */
+  200: {
+    ok: boolean
+    message?: string
+    error?: string
+    run?: {
+      id: string
+      agent: string
+      model: string
+      kind: "priming" | "nightly" | "continue" | "restore" | "bake" | "write" | "test" | "import"
+      state: "queued" | "running" | "succeeded" | "failed" | "cancelled"
+      step?: string
+      progress?: number
+      loss?: number
+      validationLoss?: number
+      epochs?: number
+      continues?: string
+      message?: string
+      dataset?: string
+      examples?: number
+      adapter?: string
+      adapterRemoved?: boolean
+      testTarget?: string
+      benchmark?: string
+      score?: number
+      scoreOf?: number
+      previousAdapter?: string
+      coversFrom?: string
+      coversTo?: string
+      cancelRequested: boolean
+      attempt: number
+      started: number
+      finished?: number
+    }
+  }
+}
+
+export type V2TrainLoraLeverResponse = V2TrainLoraLeverResponses[keyof V2TrainLoraLeverResponses]
+
+export type V2TrainPersonaExportData = {
+  body?: never
+  path: {
+    agentID: string
+  }
+  query?: never
+  url: "/api/train/persona/{agentID}"
+}
+
+export type V2TrainPersonaExportErrors = {
+  /**
+   * InvalidRequestError
+   */
+  400: InvalidRequestError
+  /**
+   * UnauthorizedError
+   */
+  401: UnauthorizedError
+}
+
+export type V2TrainPersonaExportError = V2TrainPersonaExportErrors[keyof V2TrainPersonaExportErrors]
+
+export type V2TrainPersonaExportResponses = {
+  /**
+   * Success
+   */
+  200: {
+    persona?: {
+      format: string
+      name: string
+      exported: number
+      description?: string
+      system_prompt?: string
+      identity?: {
+        relation?: string
+        addressOperatorAs?: string
+        born?: string
+        goal?: string
+        reasoningStyle?: string
+        answerStyle?: string
+      }
+      memoryBudget?: number
+      tools?: Array<{
+        type: "function"
+        function: {
+          name: string
+          description?: string
+          parameters: {
+            [key: string]: unknown
+          }
+        }
+      }>
+      conversations: Array<{
+        system?: string
+        messages: Array<{
+          role: "user" | "assistant" | "tool"
+          content: string
+          reasoning_content?: string
+          tool_calls?: Array<{
+            type: "function"
+            function: {
+              name: string
+              arguments: {
+                [key: string]: unknown
+              }
+            }
+          }>
+          learn?: false
+        }>
+        tools?: Array<{
+          type: "function"
+          function: {
+            name: string
+            description?: string
+            parameters: {
+              [key: string]: unknown
+            }
+          }
+        }>
+      }>
+      memories: Array<{
+        kind: "night" | "folded"
+        fromDay: string
+        toDay: string
+        examples: Array<{
+          system?: string
+          messages: Array<{
+            role: "user" | "assistant" | "tool"
+            content: string
+            reasoning_content?: string
+            tool_calls?: Array<{
+              type: "function"
+              function: {
+                name: string
+                arguments: {
+                  [key: string]: unknown
+                }
+              }
+            }>
+            learn?: false
+          }>
+          tools?: Array<{
+            type: "function"
+            function: {
+              name: string
+              description?: string
+              parameters: {
+                [key: string]: unknown
+              }
+            }
+          }>
+        }>
+        edits?: Array<{
+          key: string
+          text?: string
+          drop?: boolean
+        }>
+      }>
+      dataset?: Array<{
+        system?: string
+        messages: Array<{
+          role: "user" | "assistant" | "tool"
+          content: string
+          reasoning_content?: string
+          tool_calls?: Array<{
+            type: "function"
+            function: {
+              name: string
+              arguments: {
+                [key: string]: unknown
+              }
+            }
+          }>
+          learn?: false
+        }>
+        tools?: Array<{
+          type: "function"
+          function: {
+            name: string
+            description?: string
+            parameters: {
+              [key: string]: unknown
+            }
+          }
+        }>
+      }>
+    }
+  }
+}
+
+export type V2TrainPersonaExportResponse = V2TrainPersonaExportResponses[keyof V2TrainPersonaExportResponses]
+
+export type V2TrainPersonaImportData = {
+  body: {
+    persona: unknown
+    file?: string
+  }
+  path: {
+    agentID: string
+  }
+  query?: never
+  url: "/api/train/persona/{agentID}"
+}
+
+export type V2TrainPersonaImportErrors = {
+  /**
+   * InvalidRequestError
+   */
+  400: InvalidRequestError
+  /**
+   * UnauthorizedError
+   */
+  401: UnauthorizedError
+}
+
+export type V2TrainPersonaImportError = V2TrainPersonaImportErrors[keyof V2TrainPersonaImportErrors]
+
+export type V2TrainPersonaImportResponses = {
+  /**
+   * Success
+   */
+  200: {
+    ok: boolean
+    conversations?: number
+    memories?: number
+    error?: string
+  }
+}
+
+export type V2TrainPersonaImportResponse = V2TrainPersonaImportResponses[keyof V2TrainPersonaImportResponses]
+
+export type V2TrainDatasetChooseData = {
+  body: {
+    file: string
+  }
+  path: {
+    agentID: string
+  }
+  query?: never
+  url: "/api/train/dataset/{agentID}"
+}
+
+export type V2TrainDatasetChooseErrors = {
+  /**
+   * InvalidRequestError
+   */
+  400: InvalidRequestError
+  /**
+   * UnauthorizedError
+   */
+  401: UnauthorizedError
+}
+
+export type V2TrainDatasetChooseError = V2TrainDatasetChooseErrors[keyof V2TrainDatasetChooseErrors]
+
+export type V2TrainDatasetChooseResponses = {
+  /**
+   * Success
+   */
+  200: {
+    ok: boolean
+    file?: string
+    examples?: number
+    name?: string
+    error?: string
+  }
+}
+
+export type V2TrainDatasetChooseResponse = V2TrainDatasetChooseResponses[keyof V2TrainDatasetChooseResponses]
+
+export type V2TrainDatasetDocumentData = {
+  body?: never
+  path: {
+    agentID: string
+  }
+  query?: never
+  url: "/api/train/dataset/{agentID}/document"
+}
+
+export type V2TrainDatasetDocumentErrors = {
+  /**
+   * InvalidRequestError
+   */
+  400: InvalidRequestError
+  /**
+   * UnauthorizedError
+   */
+  401: UnauthorizedError
+}
+
+export type V2TrainDatasetDocumentError = V2TrainDatasetDocumentErrors[keyof V2TrainDatasetDocumentErrors]
+
+export type V2TrainDatasetDocumentResponses = {
+  /**
+   * Success
+   */
+  200: {
+    ok: boolean
+    file?: string
+    convertedFrom?: string
+    document?: unknown
+    agentName?: string
+    userName?: string
+    error?: string
+  }
+}
+
+export type V2TrainDatasetDocumentResponse = V2TrainDatasetDocumentResponses[keyof V2TrainDatasetDocumentResponses]
+
+export type V2TrainDatasetSaveData = {
+  body: {
+    document: unknown
+  }
+  path: {
+    agentID: string
+  }
+  query?: never
+  url: "/api/train/dataset/{agentID}/document"
+}
+
+export type V2TrainDatasetSaveErrors = {
+  /**
+   * InvalidRequestError
+   */
+  400: InvalidRequestError
+  /**
+   * UnauthorizedError
+   */
+  401: UnauthorizedError
+}
+
+export type V2TrainDatasetSaveError = V2TrainDatasetSaveErrors[keyof V2TrainDatasetSaveErrors]
+
+export type V2TrainDatasetSaveResponses = {
+  /**
+   * Success
+   */
+  200: {
+    ok: boolean
+    file?: string
+    examples?: number
+    problem?: string
+    error?: string
+  }
+}
+
+export type V2TrainDatasetSaveResponse = V2TrainDatasetSaveResponses[keyof V2TrainDatasetSaveResponses]
+
+export type V2TrainDatasetExampleData = {
+  body?: never
+  path: {
+    agentID: string
+  }
+  query?: never
+  url: "/api/train/dataset/{agentID}/example"
+}
+
+export type V2TrainDatasetExampleErrors = {
+  /**
+   * InvalidRequestError
+   */
+  400: InvalidRequestError
+  /**
+   * UnauthorizedError
+   */
+  401: UnauthorizedError
+}
+
+export type V2TrainDatasetExampleError = V2TrainDatasetExampleErrors[keyof V2TrainDatasetExampleErrors]
+
+export type V2TrainDatasetExampleResponses = {
+  /**
+   * Success
+   */
+  200: {
+    ok: boolean
+    file?: string
+    error?: string
+  }
+}
+
+export type V2TrainDatasetExampleResponse = V2TrainDatasetExampleResponses[keyof V2TrainDatasetExampleResponses]
+
+export type V2TrainRunGetData = {
+  body?: never
+  path: {
+    runID: string
+  }
+  query?: never
+  url: "/api/train/run/{runID}"
+}
+
+export type V2TrainRunGetErrors = {
+  /**
+   * InvalidRequestError
+   */
+  400: InvalidRequestError
+  /**
+   * UnauthorizedError
+   */
+  401: UnauthorizedError
+}
+
+export type V2TrainRunGetError = V2TrainRunGetErrors[keyof V2TrainRunGetErrors]
+
+export type V2TrainRunGetResponses = {
+  /**
+   * Success
+   */
+  200: {
+    run?: {
+      id: string
+      agent: string
+      model: string
+      kind: "priming" | "nightly" | "continue" | "restore" | "bake" | "write" | "test" | "import"
+      state: "queued" | "running" | "succeeded" | "failed" | "cancelled"
+      step?: string
+      progress?: number
+      loss?: number
+      validationLoss?: number
+      epochs?: number
+      continues?: string
+      message?: string
+      dataset?: string
+      examples?: number
+      adapter?: string
+      adapterRemoved?: boolean
+      testTarget?: string
+      benchmark?: string
+      score?: number
+      scoreOf?: number
+      previousAdapter?: string
+      coversFrom?: string
+      coversTo?: string
+      cancelRequested: boolean
+      attempt: number
+      started: number
+      finished?: number
+      log: string
+    }
+  }
+}
+
+export type V2TrainRunGetResponse = V2TrainRunGetResponses[keyof V2TrainRunGetResponses]
+
 export type V2LocationGetData = {
   body?: never
   path?: never
@@ -13094,6 +15330,140 @@ export type V2AgentChatsResponses = {
 }
 
 export type V2AgentChatsResponse = V2AgentChatsResponses[keyof V2AgentChatsResponses]
+
+export type V2AgentDiaryExportData = {
+  body?: never
+  path: {
+    agentID: string
+  }
+  query?: {
+    location?: {
+      directory?: string
+      workspace?: string
+    }
+  }
+  url: "/api/agent/{agentID}/diary"
+}
+
+export type V2AgentDiaryExportErrors = {
+  /**
+   * InvalidRequestError
+   */
+  400: InvalidRequestError
+  /**
+   * UnauthorizedError
+   */
+  401: UnauthorizedError
+}
+
+export type V2AgentDiaryExportError = V2AgentDiaryExportErrors[keyof V2AgentDiaryExportErrors]
+
+export type V2AgentDiaryExportResponses = {
+  /**
+   * Success
+   */
+  200: {
+    location: LocationInfo
+    data: {
+      format: string
+      pages: Array<{
+        day: string
+        text: string
+      }>
+    }
+  }
+}
+
+export type V2AgentDiaryExportResponse = V2AgentDiaryExportResponses[keyof V2AgentDiaryExportResponses]
+
+export type V2AgentDiaryImportData = {
+  body: {
+    format: string
+    pages: Array<{
+      day: string
+      text: string
+    }>
+  }
+  path: {
+    agentID: string
+  }
+  query?: {
+    location?: {
+      directory?: string
+      workspace?: string
+    }
+  }
+  url: "/api/agent/{agentID}/diary"
+}
+
+export type V2AgentDiaryImportErrors = {
+  /**
+   * InvalidRequestError
+   */
+  400: InvalidRequestError
+  /**
+   * UnauthorizedError
+   */
+  401: UnauthorizedError
+}
+
+export type V2AgentDiaryImportError = V2AgentDiaryImportErrors[keyof V2AgentDiaryImportErrors]
+
+export type V2AgentDiaryImportResponses = {
+  /**
+   * Success
+   */
+  200: {
+    location: LocationInfo
+    data: {
+      imported: number
+      skipped: number
+    }
+  }
+}
+
+export type V2AgentDiaryImportResponse = V2AgentDiaryImportResponses[keyof V2AgentDiaryImportResponses]
+
+export type V2AgentDiaryEraseData = {
+  body?: never
+  path: {
+    agentID: string
+  }
+  query?: {
+    location?: {
+      directory?: string
+      workspace?: string
+    }
+  }
+  url: "/api/agent/{agentID}/diary"
+}
+
+export type V2AgentDiaryEraseErrors = {
+  /**
+   * InvalidRequestError
+   */
+  400: InvalidRequestError
+  /**
+   * UnauthorizedError
+   */
+  401: UnauthorizedError
+}
+
+export type V2AgentDiaryEraseError = V2AgentDiaryEraseErrors[keyof V2AgentDiaryEraseErrors]
+
+export type V2AgentDiaryEraseResponses = {
+  /**
+   * Success
+   */
+  200: {
+    location: LocationInfo
+    data: {
+      erased: number
+    }
+  }
+}
+
+export type V2AgentDiaryEraseResponse = V2AgentDiaryEraseResponses[keyof V2AgentDiaryEraseResponses]
 
 export type V2AgentAvatarGetData = {
   body?: never
@@ -14936,7 +17306,7 @@ export type V2SessionSenseResponse = V2SessionSenseResponses[keyof V2SessionSens
 export type V2SessionTouchData = {
   body: {
     touch: string
-    intensity?: number
+    manner?: string
   }
   path: {
     sessionID: string
@@ -14968,10 +17338,175 @@ export type V2SessionTouchResponses = {
    */
   200: {
     felt: boolean
+    held?: boolean
+    muted?: boolean
   }
 }
 
 export type V2SessionTouchResponse = V2SessionTouchResponses[keyof V2SessionTouchResponses]
+
+export type V2SessionRestraintData = {
+  body?: never
+  path: {
+    sessionID: string
+  }
+  query?: never
+  url: "/api/session/{sessionID}/restraint"
+}
+
+export type V2SessionRestraintErrors = {
+  /**
+   * InvalidRequestError
+   */
+  400: InvalidRequestError
+  /**
+   * UnauthorizedError
+   */
+  401: UnauthorizedError
+  /**
+   * SessionNotFoundError
+   */
+  404: SessionNotFoundError
+}
+
+export type V2SessionRestraintError = V2SessionRestraintErrors[keyof V2SessionRestraintErrors]
+
+export type V2SessionRestraintResponses = {
+  /**
+   * Success
+   */
+  200: {
+    held: boolean
+    muted: boolean
+  }
+}
+
+export type V2SessionRestraintResponse = V2SessionRestraintResponses[keyof V2SessionRestraintResponses]
+
+export type V2SessionExciteData = {
+  body: {
+    emotion?: string
+    strength?: number
+    subject?: string
+    template?: string
+    pulse?: string
+    reflex?: string
+    reflexAt?: number
+    dynamics?: unknown
+    set?: number
+    lock?: boolean
+    part?: "sharp" | "lingering" | "cap" | "floor"
+    fade?: number
+    closed?: boolean
+    scale?: number
+    realTime?: boolean
+    forget?: boolean
+    every?: number
+    halfLife?: number | "never"
+    grade?: "faint" | "mild" | "clear" | "strong" | "overwhelming"
+    cap?: number
+  }
+  path: {
+    sessionID: string
+  }
+  query?: never
+  url: "/api/session/{sessionID}/excite"
+}
+
+export type V2SessionExciteErrors = {
+  /**
+   * InvalidRequestError
+   */
+  400: InvalidRequestError
+  /**
+   * UnauthorizedError
+   */
+  401: UnauthorizedError
+  /**
+   * SessionNotFoundError
+   */
+  404: SessionNotFoundError
+}
+
+export type V2SessionExciteError = V2SessionExciteErrors[keyof V2SessionExciteErrors]
+
+export type V2SessionExciteResponses = {
+  /**
+   * Success
+   */
+  200: {
+    felt: boolean
+  }
+}
+
+export type V2SessionExciteResponse = V2SessionExciteResponses[keyof V2SessionExciteResponses]
+
+export type V2SessionAffectData = {
+  body?: never
+  path: {
+    sessionID: string
+  }
+  query?: never
+  url: "/api/session/{sessionID}/affect"
+}
+
+export type V2SessionAffectErrors = {
+  /**
+   * InvalidRequestError
+   */
+  400: InvalidRequestError
+  /**
+   * UnauthorizedError
+   */
+  401: UnauthorizedError
+  /**
+   * SessionNotFoundError
+   */
+  404: SessionNotFoundError
+}
+
+export type V2SessionAffectError = V2SessionAffectErrors[keyof V2SessionAffectErrors]
+
+export type V2SessionAffectResponses = {
+  /**
+   * Success
+   */
+  200: {
+    on: boolean
+    closed: boolean
+    mood: string
+    face: string
+    felt: Array<{
+      emotion: string
+      name: string
+      icon: string
+      subject: string
+      intensity: number
+      phasic: number
+      tonic: number
+      fires: number
+      latched: boolean
+      locked: boolean
+      sharpLocked: boolean
+      lingeringLocked: boolean
+      stings: boolean
+      lingers: boolean
+      tokens: number
+      cap: number
+      floor: number
+      fade: number
+      scale: number
+      realTime: boolean
+      perTrigger: number
+      every: number
+      interval: number | null
+      halfLife?: number | null
+      grade: "faint" | "mild" | "clear" | "strong" | "overwhelming"
+    }>
+  }
+}
+
+export type V2SessionAffectResponse = V2SessionAffectResponses[keyof V2SessionAffectResponses]
 
 export type V2SessionVoiceHoldData = {
   body: {
@@ -15201,6 +17736,47 @@ export type V2SessionPromptCaptureResponses = {
 }
 
 export type V2SessionPromptCaptureResponse = V2SessionPromptCaptureResponses[keyof V2SessionPromptCaptureResponses]
+
+export type V2SessionTrainingConversationData = {
+  body?: never
+  path: {
+    sessionID: string
+  }
+  query?: never
+  url: "/api/session/{sessionID}/training-conversation"
+}
+
+export type V2SessionTrainingConversationErrors = {
+  /**
+   * InvalidRequestError
+   */
+  400: InvalidRequestError
+  /**
+   * UnauthorizedError
+   */
+  401: UnauthorizedError
+  /**
+   * SessionNotFoundError
+   */
+  404: SessionNotFoundError
+}
+
+export type V2SessionTrainingConversationError =
+  V2SessionTrainingConversationErrors[keyof V2SessionTrainingConversationErrors]
+
+export type V2SessionTrainingConversationResponses = {
+  /**
+   * Success
+   */
+  200: {
+    data: {
+      document: unknown
+    }
+  }
+}
+
+export type V2SessionTrainingConversationResponse =
+  V2SessionTrainingConversationResponses[keyof V2SessionTrainingConversationResponses]
 
 export type V2SessionExecutionRetryData = {
   body?: never

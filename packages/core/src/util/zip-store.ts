@@ -34,11 +34,13 @@ const CRC_TABLE = (() => {
   return table
 })()
 
-export const crc32 = (bytes: Uint8Array): number => {
-  let crc = 0xffffffff
+const crcUpdate = (running: number, bytes: Uint8Array): number => {
+  let crc = running
   for (let index = 0; index < bytes.length; index++) crc = CRC_TABLE[(crc ^ bytes[index]!) & 0xff]! ^ (crc >>> 8)
-  return (crc ^ 0xffffffff) >>> 0
+  return crc
 }
+
+export const crc32 = (bytes: Uint8Array): number => (crcUpdate(0xffffffff, bytes) ^ 0xffffffff) >>> 0
 
 const slice = async (handle: fs.FileHandle, offset: number, length: number): Promise<Buffer> => {
   const buffer = Buffer.alloc(length)
@@ -112,10 +114,22 @@ export const read = async (file: string, entry: Entry, maxBytes: number): Promis
   }
 }
 
-export interface Item {
-  readonly name: string
-  readonly bytes: Uint8Array
+export const storedRange = async (file: string, entry: Entry): Promise<{ readonly start: number; readonly end: number }> => {
+  if (entry.method !== STORED) throw new Error(`${entry.name} is compressed; only a stored entry can be read as a stream.`)
+  const handle = await fs.open(file, "r")
+  try {
+    const header = await slice(handle, entry.headerOffset, LOCAL_BYTES)
+    if (header.readUInt32LE(0) !== LOCAL_SIGNATURE) throw new Error("The zip file is damaged.")
+    const start = entry.headerOffset + LOCAL_BYTES + header.readUInt16LE(26) + header.readUInt16LE(28)
+    return { start, end: start + entry.size }
+  } finally {
+    await handle.close()
+  }
 }
+
+export type Item =
+  | { readonly name: string; readonly bytes: Uint8Array }
+  | { readonly name: string; readonly chunks: AsyncIterable<Uint8Array> }
 
 export const write = async (file: string, items: AsyncIterable<Item> | Iterable<Item>): Promise<number> => {
   const handle = await fs.open(file, "w")
@@ -125,18 +139,28 @@ export const write = async (file: string, items: AsyncIterable<Item> | Iterable<
     let count = 0
     for await (const item of items) {
       const name = Buffer.from(item.name, "utf8")
-      const crc = crc32(item.bytes)
       const local = Buffer.alloc(LOCAL_BYTES)
       local.writeUInt32LE(LOCAL_SIGNATURE, 0)
       local.writeUInt16LE(20, 4)
       local.writeUInt16LE(0x0800, 6)
       local.writeUInt16LE(STORED, 8)
-      local.writeUInt32LE(crc, 14)
-      local.writeUInt32LE(item.bytes.length, 18)
-      local.writeUInt32LE(item.bytes.length, 22)
       local.writeUInt16LE(name.length, 26)
-      await handle.write(Buffer.concat([local, name]))
-      await handle.write(item.bytes)
+      await handle.write(Buffer.concat([local, name]), 0, LOCAL_BYTES + name.length, offset)
+      let running = 0xffffffff
+      let size = 0
+      const chunks = "bytes" in item ? [item.bytes] : item.chunks
+      for await (const chunk of chunks) {
+        if (offset + LOCAL_BYTES + name.length + size + chunk.length >= UNSIZED) throw new Error("The zip file would be larger than 4 GB.")
+        running = crcUpdate(running, chunk)
+        await handle.write(chunk, 0, chunk.length, offset + LOCAL_BYTES + name.length + size)
+        size += chunk.length
+      }
+      const crc = (running ^ 0xffffffff) >>> 0
+      const sizes = Buffer.alloc(12)
+      sizes.writeUInt32LE(crc, 0)
+      sizes.writeUInt32LE(size, 4)
+      sizes.writeUInt32LE(size, 8)
+      await handle.write(sizes, 0, 12, offset + 14)
       const record = Buffer.alloc(CENTRAL_BYTES)
       record.writeUInt32LE(CENTRAL_SIGNATURE, 0)
       record.writeUInt16LE(20, 4)
@@ -144,14 +168,13 @@ export const write = async (file: string, items: AsyncIterable<Item> | Iterable<
       record.writeUInt16LE(0x0800, 8)
       record.writeUInt16LE(STORED, 10)
       record.writeUInt32LE(crc, 16)
-      record.writeUInt32LE(item.bytes.length, 20)
-      record.writeUInt32LE(item.bytes.length, 24)
+      record.writeUInt32LE(size, 20)
+      record.writeUInt32LE(size, 24)
       record.writeUInt16LE(name.length, 28)
       record.writeUInt32LE(offset, 42)
       central.push(record, name)
-      offset += LOCAL_BYTES + name.length + item.bytes.length
+      offset += LOCAL_BYTES + name.length + size
       count++
-      if (offset >= UNSIZED) throw new Error("The zip file would be larger than 4 GB.")
     }
     const directory = Buffer.concat(central)
     const end = Buffer.alloc(END_BYTES)
@@ -160,7 +183,8 @@ export const write = async (file: string, items: AsyncIterable<Item> | Iterable<
     end.writeUInt16LE(count, 10)
     end.writeUInt32LE(directory.length, 12)
     end.writeUInt32LE(offset, 16)
-    await handle.write(Buffer.concat([directory, end]))
+    const tail = Buffer.concat([directory, end])
+    await handle.write(tail, 0, tail.length, offset)
     return count
   } finally {
     await handle.close()

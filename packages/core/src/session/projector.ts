@@ -445,6 +445,7 @@ export const layer = Layer.effectDiscard(
     yield* events.project(SessionEvent.ExitAccepted, (event) => run(db, event))
     yield* events.project(SessionEvent.EmotionRead, (event) => run(db, event))
     yield* events.project(SessionEvent.Reacted, (event) => run(db, event))
+    yield* events.project(SessionEvent.Sounded, (event) => run(db, event))
     yield* events.project(SessionEvent.Moved, (event) =>
       Effect.gen(function* () {
         yield* db

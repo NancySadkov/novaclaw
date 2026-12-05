@@ -143,6 +143,6 @@ describe("the composed table runs every guard once, beside every slice", () => {
 
   test("a unit name nobody has is still refused, though the guards ran", () => {
     expect(selectUnits(units, { only: "no-such-unit", full: false }).named).toBe(0)
-    expect(selectUnits(units, { only: "llm", full: false }).named).toBe(1)
+    expect(selectUnits(units, { only: "schema", full: false }).named).toBe(1)
   })
 })

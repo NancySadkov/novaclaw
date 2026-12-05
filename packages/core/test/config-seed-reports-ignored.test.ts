@@ -47,7 +47,7 @@ const configDirWith = (root: string) =>
     await fs.writeFile(
       path.join(configDir, "novaclaw.jsonc"),
       JSON.stringify({
-        username: "authored",
+        folder_bookmarks: ["authored"],
         agent: { scribe: { description: "authored agent", mode: "subagent" } },
       }),
     )
@@ -84,7 +84,7 @@ describe("a config file that did not apply says so", () => {
 
       expect(linesOf(info.records).filter((line) => line.includes("config.seed.ignored"))).toEqual([])
       const settings = yield* (yield* SettingsConfigStore.Service).all()
-      expect(settings.username).toBe("authored")
+      expect(settings.folder_bookmarks).toEqual(["authored"])
     }),
   )
 

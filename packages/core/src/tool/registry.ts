@@ -43,13 +43,14 @@ export const nativeDefinitions = (definitions: ReadonlyArray<ToolDefinition>, bu
     !definitions.some((tool) => tool.name === "tool_call")
   )
     return [...definitions]
-  const always = new Set(["tool_search", "tool_call", "colleague", "coordination"])
+  const always = new Set(["tool_search", "tool_call", "colleague", "coordination", "todowrite", "memo_set", "memo_clear", "exit"])
   const priority = [
     "tool_search",
     "tool_call",
     "colleague",
     "coordination",
     "projects",
+    "todowrite",
     "memo_set",
     "memo_clear",
     "exit",
@@ -126,6 +127,34 @@ const boundedNameList = (names: ReadonlyArray<string>): string => {
 }
 
 export type Availability = boolean | { readonly unavailable: string }
+
+export const MAX_SAME_CALLS = 16
+
+export const repeatGuard = (limit = MAX_SAME_CALLS) => {
+  const seen = new Map<string, number>()
+  return <E, R>(
+    call: { readonly name: string; readonly input: unknown },
+    run: () => Effect.Effect<Settlement, E, R>,
+  ): Effect.Effect<Settlement, E, R> => {
+    const key = `${call.name}\x00${JSON.stringify(call.input) ?? ""}`
+    const count = seen.get(key) ?? 0
+    if (count >= limit)
+      return Effect.succeed({
+        result: {
+          type: "error",
+          value: `Not run: this exact ${call.name} call already ran ${limit} times in this reply. Repeating it changes nothing; do something different or answer.`,
+        },
+      })
+    seen.set(key, count + 1)
+    return run().pipe(
+      Effect.tap((settled) =>
+        Effect.sync(() => {
+          if (settled.result.type === "error") seen.set(key, (seen.get(key) ?? 1) - 1)
+        }),
+      ),
+    )
+  }
+}
 
 export type Redirect = (
   name: string,
@@ -423,6 +452,7 @@ const registryLayer = Layer.effect(
           deferred.map((source) => [source.definition.name, registrations.get(source.definition.name)!]),
         )
         const callableNames = [...resident.keys(), ...deferredByName.keys()]
+        const repeated = repeatGuard()
         const residentNames = [...resident.keys()]
         const deferredNames = [...deferredByName.keys()]
         return {
@@ -433,7 +463,9 @@ const registryLayer = Layer.effect(
             [...resident, ...deferredByName].map(([name, registration]) => [name, sideEffect(registration.tool)]),
           ),
           deferred,
-          settle: (input) => {
+          settle: (input) => repeated(input.call, () => settleOnce(input)),
+        }
+        function settleOnce(input: ExecuteInput): Effect.Effect<Settlement, ToolOutputStore.Error> {
             const registration = resident.get(input.call.name) ?? deferredByName.get(input.call.name)
             const halt = { halted: false }
             const invokeDeferred: NonNullable<ToolContext["invokeDeferred"]> = (name, targetInput) => {
@@ -499,7 +531,6 @@ const registryLayer = Layer.effect(
                   ToolRuntime.unknownToolMessage(input.call.name, callableNames),
               },
             })
-          },
         }
       }),
     })

@@ -226,6 +226,21 @@ export const subtreeOf = <
   return out
 }
 
+export const governs = <
+  T extends {
+    readonly id: string
+    readonly superior?: string | undefined
+    readonly mode?: string
+    readonly hidden?: boolean
+    readonly service?: boolean | undefined
+    readonly kind?: Kind | undefined
+  },
+>(
+  self: string,
+  target: string,
+  roster: ReadonlyArray<T>,
+): boolean => subtreeOf(self, roster).has(target)
+
 export const reportsToOwner = (
   id: string,
   roster: readonly Info[],

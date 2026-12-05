@@ -34,19 +34,19 @@ export function denialMessage(error: unknown): string | undefined {
     return (
       `Not allowed: ${subjects} is inside this instance's plugin folder. Anything there runs at the next start ` +
       `with the owner's privileges, so no agent may write there, with or without full access. If a plugin is what ` +
-      `the task needs, write it in your project folder and tell the user where it is so they can install it.`
+      `the task needs, write it in your project folder and tell the operator where it is so they can install it.`
     )
   if (error.reason === "unchecked")
     return `Not done: the access check for ${subjects} could not be completed just now, so nothing ran. Try again.`
   if (error.reason === "full-access-required")
     return (
       `Not allowed: ${subjects} changes how this instance is run, which only an officer with full access may do. ` +
-      `Ask your superior to do it, or ask the user to grant you full access. ${SETTING_HINT}`
+      `Ask your superior to do it, or ask the operator to grant you full access. ${SETTING_HINT}`
     )
   return (
     `Not allowed: ${subjects} is outside the folders you may ${error.need === "read" ? "read" : "change"}. ` +
     `You work inside ${error.folders.join(" and ")}. Retrying will not change this. Do the work there, or ask the ` +
-    `user to grant you full access if the task truly needs more. ${SETTING_HINT}`
+    `operator to grant you full access if the task truly needs more. ${SETTING_HINT}`
   )
 }
 
@@ -124,7 +124,7 @@ export const layer = Layer.effect(
         })
       const { own, owner } = yield* officers(request.sessionID, request.agent)
       const scratch = [...new Set([own, owner].flatMap((id) => (id === undefined ? [] : [String(id)])))].flatMap((id) =>
-        Scratch.pathsFor(id),
+        [Scratch.forAgent(id)],
       )
       const folders = [project, ...scratch]
       const roots = [...folders, ...harnessScratch()]

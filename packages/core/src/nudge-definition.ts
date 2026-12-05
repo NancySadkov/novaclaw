@@ -1,6 +1,8 @@
 export * as NudgeDefinition from "./nudge-definition"
 
 import type { ConfigNudge } from "./config/nudge"
+import { SHIPPED_TEXTS } from "./nudge-shipped"
+import { DEFAULT_PHRASES } from "./announced-tool"
 
 export const LOW_RESOURCE_ID = "builtin-low-resources"
 export const JAVASCRIPT_TIME_ID = "builtin-javascript-time-safety"
@@ -21,8 +23,58 @@ export const STEP_ANSWER_ID = "builtin-step-answer"
 export const MARKDOWN_BUDGET_ID = "builtin-markdown-budget"
 export const SCRATCH_CLEANUP_ID = "builtin-scratch-cleanup"
 export const WORKING_FOLDER_ID = "builtin-working-folder"
+export const MODEL_SUBSTITUTED_ID = "builtin-model-substituted"
+export const MODEL_FIT_ID = "builtin-model-fit"
+export const QUALITY_UNPROVISIONED_ID = "builtin-quality-unprovisioned"
+export const TEXTUAL_CALL_ID = "builtin-textual-call"
+export const GOAL_DRIVE_ID = "builtin-goal-drive"
+export const CUT_REPLY_ID = "builtin-cut-reply"
+export const UNFINISHED_SHELL_ID = "builtin-unfinished-shell"
+export const FINISH_AUDIT_ID = "builtin-finish-audit"
+export const QUALITY_FAILED_ID = "builtin-quality-failed"
+export const EMPTY_TURN_WARNING_ID = "builtin-empty-turn-warning"
 
-export const defaults = (): ReadonlyArray<ConfigNudge.Info> => [
+const CATEGORY: Readonly<Record<string, ConfigNudge.Category>> = {
+  [LOW_RESOURCE_ID]: "notice",
+  [JAVASCRIPT_TIME_ID]: "guard",
+  [BLOATED_TODO_ID]: "guard",
+  [NEW_DAY_ID]: "notice",
+  [STUCK_ID]: "recovery",
+  [DOOM_LOOP_ID]: "recovery",
+  [FAILURE_STREAK_ID]: "recovery",
+  [SESSION_RESTART_ID]: "recovery",
+  [EMPTY_TURN_ID]: "recovery",
+  [EMPTY_TURN_WARNING_ID]: "notice",
+  [TEXTUAL_CALL_ID]: "recovery",
+  [ANNOUNCED_TOOL_ID]: "recovery",
+  [CUT_REPLY_ID]: "recovery",
+  [UNFINISHED_SHELL_ID]: "recovery",
+  [QUALITY_FAILED_ID]: "recovery",
+  [GOAL_DRIVE_ID]: "drive",
+  [FINISH_AUDIT_ID]: "drive",
+  [MODEL_SUBSTITUTED_ID]: "notice",
+  [MODEL_FIT_ID]: "notice",
+  [QUALITY_UNPROVISIONED_ID]: "notice",
+  [WORKING_FOLDER_ID]: "notice",
+  [DELEGATE_CHECK_ID]: "team",
+  [PROJECT_OPTIMIZATION_ID]: "team",
+  [PROJECT_CLEANUP_ID]: "team",
+  [SCRATCH_CLEANUP_ID]: "guard",
+  [STEP_REASONING_ID]: "guard",
+  [STEP_TOOL_ID]: "guard",
+  [STEP_ANSWER_ID]: "guard",
+  [MARKDOWN_BUDGET_ID]: "guard",
+}
+
+export const shippedCategory = (id: string): ConfigNudge.Category | undefined => CATEGORY[id]
+
+export const categoryOf = (nudge: Pick<ConfigNudge.Info, "id" | "category">): ConfigNudge.Category =>
+  nudge.category ?? CATEGORY[nudge.id] ?? "custom"
+
+export const defaults = (): ReadonlyArray<ConfigNudge.Info> =>
+  shipped().map((nudge) => ({ ...nudge, category: CATEGORY[nudge.id] ?? "custom" }))
+
+const shipped = (): ReadonlyArray<ConfigNudge.Info> => [
   {
     id: LOW_RESOURCE_ID,
     name: "Resources Monitor",
@@ -52,7 +104,7 @@ export const defaults = (): ReadonlyArray<ConfigNudge.Info> => [
       type: "javascript",
       code: 'file.sizeBytes > 50 * 1024 && (file.path.toLowerCase().includes("todo") || file.path.toLowerCase().endsWith(".md"))',
     },
-    text: "Bloated - reduce $(absolute_file_path) to 40kb, remove completed items and cruft, use simple direct concise language.",
+    text: "Bloated - reduce #<ABSOLUTE_FILE_PATH> to 40kb, remove completed items and cruft, use simple direct concise language.",
     spammable: true,
   },
   {
@@ -61,7 +113,7 @@ export const defaults = (): ReadonlyArray<ConfigNudge.Info> => [
     enabled: true,
     default: true,
     hook: { type: "new-day" },
-    text: "Today is $(date '+%Y-%m-%d %A').",
+    text: "Today is #<DATE>, #<WEEKDAY>.",
   },
   {
     id: STUCK_ID,
@@ -70,7 +122,7 @@ export const defaults = (): ReadonlyArray<ConfigNudge.Info> => [
     default: true,
     hook: { type: "stuck" },
     stuckDetected: true,
-    text: "This did not change the result. Use other tool / command / rethink. Now is $(date '+%Y-%m-%d %A %H:%M:%S').",
+    text: "This did not change the result. Use other tool / command / rethink. Now is #<DATE>, #<WEEKDAY> #<TIME>.",
   },
   {
     id: DOOM_LOOP_ID,
@@ -79,7 +131,7 @@ export const defaults = (): ReadonlyArray<ConfigNudge.Info> => [
     default: true,
     hook: { type: "repeated-tool", count: 3, kind: "identical" },
     stuckDetected: true,
-    text: "Last 3 tool calls were the same call. Don't loop - do better. Now is $(date '+%Y-%m-%d %A %H:%M:%S').",
+    text: "Last 3 tool calls were the same call. Don't loop - do better. Now is #<DATE>, #<WEEKDAY> #<TIME>.",
   },
   {
     id: FAILURE_STREAK_ID,
@@ -90,7 +142,7 @@ export const defaults = (): ReadonlyArray<ConfigNudge.Info> => [
     stuckDetected: true,
     text:
       "The last few tool calls to the same target failed the same way. Stop repeating it — read the " +
-      "error, change your approach, or tell the user what's blocking you.",
+      "error, change your approach, or tell #<OPERATOR_NAME> what's blocking you.",
   },
   {
     id: SESSION_RESTART_ID,
@@ -107,18 +159,101 @@ export const defaults = (): ReadonlyArray<ConfigNudge.Info> => [
     default: true,
     hook: { type: "empty-turn", count: 1 },
     text:
-      "Your last turn ended with no reply and no tool call. If you meant to call a tool and it did not " +
-      "run, issue it again now as a proper tool call. Otherwise finish with a short, verified summary.",
+      "Your last turn ended with no reply and nothing ran. If you meant to call a tool, " +
+      "make that call again now. Otherwise finish with a short, verified summary.",
+  },
+  {
+    id: EMPTY_TURN_WARNING_ID,
+    name: "Warn me about repeated empty turns",
+    enabled: true,
+    default: true,
+    hook: { type: "empty-turn", count: 2 },
+    text:
+      "The model produced two turns in a row with no reply and no tool call. This usually means the model " +
+      "server is dropping tool calls emitted on the reasoning channel — enable a reasoning parser (e.g. " +
+      "vLLM `--reasoning-parser`) or disable thinking for tool turns.",
+  },
+  {
+    id: TEXTUAL_CALL_ID,
+    name: "Recover a tool call written as text",
+    enabled: true,
+    default: true,
+    hook: { type: "textual-call" },
+    text: "#<TEXTUAL_CALL>",
+  },
+  {
+    id: GOAL_DRIVE_ID,
+    name: "Keep an unattended colleague working",
+    enabled: true,
+    default: true,
+    hook: { type: "goal-drive" },
+    text: "#<GOAL_DRIVE>",
+  },
+  {
+    id: CUT_REPLY_ID,
+    name: "Finish a reply that was cut off",
+    enabled: true,
+    default: true,
+    hook: { type: "cut-reply" },
+    text: "#<CUT_REPLY>",
+  },
+  {
+    id: UNFINISHED_SHELL_ID,
+    name: "Finish running commands before exiting",
+    enabled: true,
+    default: true,
+    hook: { type: "unfinished-shell" },
+    text: "#<UNFINISHED_SHELLS>",
+  },
+  {
+    id: FINISH_AUDIT_ID,
+    name: "Keep working when the exit is not accepted",
+    enabled: true,
+    default: true,
+    hook: { type: "finish-audit" },
+    text: "#<FINISH_AUDIT>",
+  },
+  {
+    id: QUALITY_FAILED_ID,
+    name: "Report a failed quality check",
+    enabled: true,
+    default: true,
+    hook: { type: "quality-failed" },
+    text: "#<QUALITY_FAILURE>",
+  },
+  {
+    id: MODEL_SUBSTITUTED_ID,
+    name: "Say when a substitute model ran",
+    enabled: false,
+    default: true,
+    hook: { type: "model-substituted" },
+    text: "#<SUBSTITUTION>",
+  },
+  {
+    id: MODEL_FIT_ID,
+    name: "Say when the model is below the role",
+    enabled: true,
+    default: true,
+    hook: { type: "model-fit" },
+    text: "#<MODEL_FIT>",
+  },
+  {
+    id: QUALITY_UNPROVISIONED_ID,
+    name: "Set up quality checks",
+    enabled: true,
+    default: true,
+    hook: { type: "quality-unprovisioned" },
+    text: "#<QUALITY_PROVISION>",
   },
   {
     id: ANNOUNCED_TOOL_ID,
     name: "Recover an announced tool call",
     enabled: true,
     default: true,
-    hook: { type: "announced-tool" },
+    hook: { type: "announced-tool", phrases: [...DEFAULT_PHRASES] },
     text:
-      "Your last turn said what you were about to do but did not actually call a tool, so nothing ran. " +
-      "Issue that tool call now as a real tool call — do not describe it, and do not restate the plan.",
+      "Your last turn said what you were about to do, but saying it runs nothing. " +
+      "Make that call now — the call itself, not a description of it — and do not restate the plan.",
   },
   {
     id: DELEGATE_CHECK_ID,
@@ -161,7 +296,7 @@ export const defaults = (): ReadonlyArray<ConfigNudge.Info> => [
     default: true,
     hook: { type: "working-folder" },
     spammable: true,
-    text: "<WORKING_FOLDER>\nKeep project writes inside the working folder unless the user explicitly approves a different location.",
+    text: "#<WORKING_FOLDER_LISTING>\nKeep project writes inside the working folder unless #<OPERATOR_NAME> explicitly approves a different location.",
   },
   {
     id: SCRATCH_CLEANUP_ID,
@@ -212,7 +347,7 @@ export const defaults = (): ReadonlyArray<ConfigNudge.Info> => [
     enabled: true,
     default: true,
     hook: { type: "markdown-budget", count: 20 },
-    text: "Project already has <COUNT> .md files. Either create under ./tmp or prune the existing ones.",
+    text: "Project already has #<COUNT> .md files. Either create under ./tmp or prune the existing ones.",
   },
 ]
 
@@ -303,14 +438,18 @@ export const refreshStoredDefault = (nudge: ConfigNudge.Info): ConfigNudge.Info 
     const { default: _staleBuildStamp, ...rest } = refreshed
     return rest
   }
-  return { ...shipped, ...statedFields(refreshed), default: true }
+  const untouched = refreshed.text !== undefined && (SHIPPED_TEXTS[refreshed.id] ?? []).includes(refreshed.text)
+  return { ...shipped, ...statedFields(refreshed), ...(untouched ? { text: shipped.text } : {}), default: true }
 }
+
+export const RETIRED_HOOKS: ReadonlySet<ConfigNudge.Hook["type"]> = new Set(["introspection", "carry-on"])
 
 export const withDefaults = (stored: ReadonlyArray<ConfigNudge.Info> | undefined): ReadonlyArray<ConfigNudge.Info> => {
   if (stored === undefined) return defaults()
   if (stored.length === 0) return stored
-  const present = new Set(stored.map((item) => item.id))
-  return [...stored.map(refreshStoredDefault), ...defaults().filter((item) => !present.has(item.id))]
+  const live = stored.filter((item) => !RETIRED_HOOKS.has(item.hook.type))
+  const present = new Set(live.map((item) => item.id))
+  return [...live.map(refreshStoredDefault), ...defaults().filter((item) => !present.has(item.id))]
 }
 
 export const validPattern = (pattern: string): boolean => {

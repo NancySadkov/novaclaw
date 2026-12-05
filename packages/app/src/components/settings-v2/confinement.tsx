@@ -120,6 +120,7 @@ export const ConfinementRows: Component<{
               <span class="text-v2-text-text-faint">{enclosureEvidence()}</span>
             </>
           }
+          info={language.t("settings.confinement.enclosure.description.more")}
         >
           <span data-slot="settings-confinement-enclosure" class="text-[13px] text-v2-text-text-muted">
             {language.t(`settings.confinement.enclosure.${enclosureKind()}`)}

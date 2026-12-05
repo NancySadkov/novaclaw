@@ -1,7 +1,6 @@
-import { afterEach, describe, expect, test } from "bun:test"
+import { describe, expect, test } from "bun:test"
 import type { SessionMessage } from "@novaclaw/sdk/v2/client"
 import {
-  downloadPlainText,
   serializeContextSegment,
   serializeSessionTranscript,
   sessionExportFilename,
@@ -23,17 +22,6 @@ const messages = [
     time: { created: 3 },
   },
 ] as unknown as SessionMessage[]
-
-const nativeCreateObjectURL = URL.createObjectURL
-const nativeRevokeObjectURL = URL.revokeObjectURL
-const nativeAnchorClick = HTMLAnchorElement.prototype.click
-
-afterEach(() => {
-  URL.createObjectURL = nativeCreateObjectURL
-  URL.revokeObjectURL = nativeRevokeObjectURL
-  HTMLAnchorElement.prototype.click = nativeAnchorClick
-  document.body.innerHTML = ""
-})
 
 describe("session context exports", () => {
   test("exports the complete native transcript as text", () => {
@@ -63,24 +51,5 @@ describe("session context exports", () => {
   test("creates portable text filenames", () => {
     expect(sessionExportFilename("Nóva / Research", "transcript")).toBe("nova-research-transcript.txt")
     expect(sessionExportFilename("???", "system-context")).toBe("session-system-context.txt")
-  })
-
-  test("downloads a text blob under the requested filename", () => {
-    let blob: Blob | MediaSource | undefined
-    let clicked: { href: string; download: string } | undefined
-    URL.createObjectURL = (value) => {
-      blob = value
-      return "blob:context-export"
-    }
-    URL.revokeObjectURL = () => {}
-    HTMLAnchorElement.prototype.click = function () {
-      clicked = { href: this.href, download: this.download }
-    }
-
-    downloadPlainText("nova-transcript.txt", "raw session log")
-
-    expect(clicked).toEqual({ href: "blob:context-export", download: "nova-transcript.txt" })
-    expect(blob instanceof Blob ? blob.type : undefined).toBe("text/plain;charset=utf-8")
-    expect(document.querySelector("a")).toBeNull()
   })
 })

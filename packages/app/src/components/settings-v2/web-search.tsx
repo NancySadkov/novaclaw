@@ -7,6 +7,7 @@ import { useLanguage, type TranslationKey } from "@/context/language"
 import { useServerSync } from "@/context/server-sync"
 import { SettingsListV2 } from "./parts/list"
 import { SettingsRowV2 } from "./parts/row"
+import { SettingsExplainV2 } from "./explain"
 import { SettingsNumberFieldV2 } from "./parts/number-field"
 
 
@@ -138,81 +139,88 @@ export const SettingsWebSearchV2: Component = () => {
         <p class="settings-v2-tab-description">{language.t("settings.webSearch.description")}</p>
       </div>
 
-      <p class="settings-v2-field-description" classList={{ "settings-v2-server-dialog-error": airgapped() }}>
-        {language.t("settings.webSearch.status")}: {statusLine()}
-      </p>
-
-      <SettingsListV2>
-        <SettingsRowV2
-          title={language.t("settings.webSearch.row.searxng.title")}
-          description={language.t("settings.webSearch.row.searxng.description")}
-        >
-          <TextInputV2
-            type="text"
-            appearance="large"
-            class="!w-full self-stretch"
-            value={current().searxngUrl ?? ""}
-            placeholder="http://localhost:8080"
-            spellcheck={false}
-            autocomplete="off"
-            onChange={(event) => void persist({ searxngUrl: event.currentTarget.value.trim() })}
-          />
-        </SettingsRowV2>
-      </SettingsListV2>
-
-      <div class="settings-v2-section">
-        <h3 class="settings-v2-section-title">{language.t("settings.webSearch.builtin.title")}</h3>
-        <p class="settings-v2-field-description">
-          {usingSearxng()
-            ? language.t("settings.webSearch.builtin.overridden")
-            : language.t("settings.webSearch.builtin.description")}
+      <div class="settings-v2-tab-body">
+        <p class="settings-v2-field-description" classList={{ "settings-v2-server-dialog-error": airgapped() }}>
+          {language.t("settings.webSearch.status")}: {statusLine()}
         </p>
+
         <SettingsListV2>
-          <Show when={!usingSearxng()} fallback={null}>
-            {BUILTIN_ENGINES.map((engine) => (
-              <SettingsRowV2 title={engine.label} description={language.t("settings.webSearch.builtin.engineHint")}>
-                <Switch
-                  checked={!(current().disabledEngines ?? []).includes(engine.id)}
-                  onChange={(checked) => void toggleEngine(engine.id, checked)}
-                  aria-label={engine.label}
+          <SettingsRowV2
+            title={language.t("settings.webSearch.row.searxng.title")}
+            description={language.t("settings.webSearch.row.searxng.description")}
+          >
+            <TextInputV2
+              type="text"
+              appearance="large"
+              class="!w-full self-stretch"
+              value={current().searxngUrl ?? ""}
+              placeholder="http://localhost:8080"
+              spellcheck={false}
+              autocomplete="off"
+              onChange={(event) => void persist({ searxngUrl: event.currentTarget.value.trim() })}
+            />
+          </SettingsRowV2>
+        </SettingsListV2>
+
+        <div class="settings-v2-section">
+          <h3 class="settings-v2-section-title">{language.t("settings.webSearch.builtin.title")}</h3>
+          <p class="settings-v2-field-description">
+            {usingSearxng()
+              ? language.t("settings.webSearch.builtin.overridden")
+              : language.t("settings.webSearch.builtin.description")}
+          </p>
+          <SettingsListV2>
+            <Show when={!usingSearxng()} fallback={null}>
+              {BUILTIN_ENGINES.map((engine) => (
+                <SettingsRowV2 title={engine.label} description={language.t("settings.webSearch.builtin.engineHint")}>
+                  <Switch
+                    checked={!(current().disabledEngines ?? []).includes(engine.id)}
+                    onChange={(checked) => void toggleEngine(engine.id, checked)}
+                    aria-label={engine.label}
+                  />
+                </SettingsRowV2>
+              ))}
+            </Show>
+          </SettingsListV2>
+        </div>
+
+        {/* The traffic governor. Whole tab is Advanced+ (TAB_LEVELS "web-search": "advanced"), so these
+            are already hidden from a normal user — but they are the one surface here that can cause real
+            harm, so the warning is explicit rather than implied. */}
+        <div class="settings-v2-section">
+          <h3 class="settings-v2-section-title">
+            {language.t("settings.webSearch.throttle.title")}
+            <SettingsExplainV2 label={language.t("settings.webSearch.throttle.title")}>
+              {language.t("settings.webSearch.throttle.description.more")}
+            </SettingsExplainV2>
+          </h3>
+          <p class="settings-v2-field-description">{language.t("settings.webSearch.throttle.description")}</p>
+          <p class="settings-v2-field-description settings-v2-server-dialog-error">
+            {language.t("settings.webSearch.throttle.warning")}
+          </p>
+          <SettingsListV2>
+            {THROTTLE_FIELDS.map((field) => (
+              <SettingsRowV2 title={language.t(field.label)} description={language.t(field.hint)}>
+                <SettingsNumberFieldV2
+                  class="!w-32 self-stretch"
+                  value={() => {
+                    const raw = Number(fieldValue(field.key)) || undefined
+                    if (raw === undefined) return undefined
+                    return field.unitMs ? raw / field.unitMs : raw
+                  }}
+                  min={field.min}
+                  max={field.max}
+                  placeholder={field.unitMs ? fromMs(field.fallback, field.unitMs) : String(field.fallback)}
+                  ariaLabel={language.t(field.label)}
+                  onCommit={(shown) =>
+                    void persistThrottle(field.key, String(field.unitMs ? shown * field.unitMs : shown))
+                  }
+                  onClear={() => void persistThrottle(field.key, "")}
                 />
               </SettingsRowV2>
             ))}
-          </Show>
-        </SettingsListV2>
-      </div>
-
-      {/* The traffic governor. Whole tab is Advanced+ (TAB_LEVELS "web-search": "advanced"), so these
-          are already hidden from a normal user — but they are the one surface here that can cause real
-          harm, so the warning is explicit rather than implied. */}
-      <div class="settings-v2-section">
-        <h3 class="settings-v2-section-title">{language.t("settings.webSearch.throttle.title")}</h3>
-        <p class="settings-v2-field-description">{language.t("settings.webSearch.throttle.description")}</p>
-        <p class="settings-v2-field-description settings-v2-server-dialog-error">
-          {language.t("settings.webSearch.throttle.warning")}
-        </p>
-        <SettingsListV2>
-          {THROTTLE_FIELDS.map((field) => (
-            <SettingsRowV2 title={language.t(field.label)} description={language.t(field.hint)}>
-              <SettingsNumberFieldV2
-                class="!w-32 self-stretch"
-                value={() => {
-                  const raw = Number(fieldValue(field.key)) || undefined
-                  if (raw === undefined) return undefined
-                  return field.unitMs ? raw / field.unitMs : raw
-                }}
-                min={field.min}
-                max={field.max}
-                placeholder={field.unitMs ? fromMs(field.fallback, field.unitMs) : String(field.fallback)}
-                ariaLabel={language.t(field.label)}
-                onCommit={(shown) =>
-                  void persistThrottle(field.key, String(field.unitMs ? shown * field.unitMs : shown))
-                }
-                onClear={() => void persistThrottle(field.key, "")}
-              />
-            </SettingsRowV2>
-          ))}
-        </SettingsListV2>
+          </SettingsListV2>
+        </div>
       </div>
     </>
   )

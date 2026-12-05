@@ -10,7 +10,7 @@ const Touched = define({
   schema: {
     sessionID: SessionID,
     touch: Schema.String,
-    intensity: Schema.Finite,
+    manner: Schema.String,
     at: NonNegativeInt,
   },
 })
@@ -25,4 +25,14 @@ const Acted = define({
   },
 })
 
-export const Event = { Touched, Acted, Definitions: inventory(Touched, Acted) }
+const Restrained = define({
+  type: "session.visceral.restrained",
+  schema: {
+    sessionID: SessionID,
+    held: Schema.Boolean,
+    muted: Schema.Boolean,
+    at: NonNegativeInt,
+  },
+})
+
+export const Event = { Touched, Acted, Restrained, Definitions: inventory(Touched, Acted, Restrained) }

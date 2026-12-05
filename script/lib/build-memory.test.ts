@@ -10,10 +10,10 @@ import {
 } from "./build-memory"
 
 test("the heap budget leaves memory for native allocations, tools and supervisors", () => {
-  expect(BUILD_MEMORY_LIMIT_BYTES).toBe(1280 * 1024 ** 2)
+  expect(BUILD_MEMORY_LIMIT_BYTES).toBe(2048 * 1024 ** 2)
   expect(BUILD_NODE_HEAP_MB * 1024 ** 2).toBeLessThan(BUILD_MEMORY_LIMIT_BYTES)
   expect(buildEnvironment({ NODE_OPTIONS: "--max-old-space-size=8192" }).NODE_OPTIONS).toBe(
-    "--max-old-space-size=576 --max-semi-space-size=8",
+    "--max-old-space-size=640 --max-semi-space-size=8",
   )
   expect(buildEnvironment({ UV_THREADPOOL_SIZE: "64" }).UV_THREADPOOL_SIZE).toBe("2")
 })

@@ -26,33 +26,31 @@ const PlaneSchema = Schema.Literals(["local", "maintenance"])
 
 const Filters = {
   level: Schema.optional(LevelSchema).annotate({
-    description: "Minimum severity — a floor. 'warn' returns warnings and errors.",
+    description: "Minimum; warn includes errors",
   }),
   key: Schema.optional(Schema.String).annotate({
-    description: "An event key or a dotted prefix of one, e.g. 'session.' or 'mcp.server.spawn.failed'",
+    description: "Event key or dotted prefix, e.g. 'session.'",
   }),
   subsystem: Schema.optional(Schema.String).annotate({
-    description: "One subsystem name — the first segment of a key. See {op:'keys'}.",
+    description: "First key segment",
   }),
   correlator: Schema.optional(Schema.String).annotate({
-    description: "An exact id to follow across lines: a session id, a pty id, a workspace id.",
+    description: "Exact session, pty or workspace id",
   }),
   match: Schema.optional(Schema.String).annotate({
-    description: "Case-insensitive substring anywhere on the line. Use it to search error text.",
+    description: "Case-insensitive substring",
   }),
   since: Schema.optional(Schema.String).annotate({
-    description: "Only lines newer than this age: '30m', '4h', '2d'.",
+    description: "Max age: '30m', '4h', '2d'",
   }),
 }
 
 const ReadOp = Schema.Struct({
   op: Schema.Literal("read"),
   ...Filters,
-  limit: Schema.optional(Schema.Finite).annotate({ description: `Newest matching lines (default ${DEFAULT_LIMIT})` }),
+  limit: Schema.optional(Schema.Finite).annotate({ description: `Newest lines, default ${DEFAULT_LIMIT}` }),
   plane: Schema.optional(PlaneSchema).annotate({
-    description:
-      "'local' (default) returns the lines in full — this instance's own log, for repairing it. " +
-      "'maintenance' withholds every column that may not leave this machine, for a report you send onward.",
+    description: "local (default): full lines. maintenance: strips columns that must not leave machine, for outbound reports",
   }),
 })
 
@@ -60,15 +58,15 @@ const CountOp = Schema.Struct({
   op: Schema.Literal("count"),
   ...Filters,
   by: Schema.optional(Schema.Literals(["event", "level", "subsystem"])).annotate({
-    description: "Group by (default 'event')",
+    description: "Default event",
   }),
 })
 
 const KeysOp = Schema.Struct({
   op: Schema.Literal("keys"),
-  subsystem: Schema.optional(Schema.String).annotate({ description: "Only this subsystem's events" }),
-  level: Schema.optional(LevelSchema).annotate({ description: "Only events declared at this level or above" }),
-  match: Schema.optional(Schema.String).annotate({ description: "Substring over the key and its message" }),
+  subsystem: Schema.optional(Schema.String).annotate({ description: "Subsystem filter" }),
+  level: Schema.optional(LevelSchema).annotate({ description: "Minimum declared level" }),
+  match: Schema.optional(Schema.String).annotate({ description: "Substring of key or message" }),
 })
 
 export const Input = Schema.Union([ReadOp, CountOp, KeysOp])
@@ -77,13 +75,9 @@ export const Output = Schema.Struct({ ok: Schema.Boolean, message: Schema.String
 export type Output = typeof Output.Type
 
 export const description = [
-  "Read THIS instance's own log — the record of what the OS actually did. Use it whenever something",
-  "failed, hung, or behaved unexpectedly and you need the real cause rather than a guess, and before",
-  "reporting that something is broken.",
-  "Ops: {op:'keys',subsystem?,level?,match?} — the declared event vocabulary (start here);",
-  "{op:'read',level?,key?,subsystem?,correlator?,match?,since?,limit?,plane?} — matching lines;",
-  "{op:'count',by?,...same filters} — how often each event fired.",
-  "Lines are logfmt: event=<subsystem.object.action> names the event, and values are named columns.",
+  "Read this instance's own log for real cause of failure, hang or oddity; check before reporting breakage.",
+  "keys: event vocabulary, start here. read: matching lines. count: event frequency.",
+  "Lines logfmt: event=<subsystem.object.action> plus named columns",
 ].join("\n")
 
 

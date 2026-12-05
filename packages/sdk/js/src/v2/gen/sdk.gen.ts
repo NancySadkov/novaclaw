@@ -433,6 +433,1037 @@ class ApiV2Health extends NovaClawApiClient {
   }
 }
 
+class ApiV2Clock extends NovaClawApiClient {
+  /**
+   * The instance's time
+   *
+   * The time this instance's colleagues live by, in milliseconds since 1970, and whether it is simulated. It is the real time unless a developer instance was started with --simulated-clock and set.
+   */
+  public get<ThrowOnError extends boolean = false>(options?: Options<never, ThrowOnError>) {
+    return (options?.client ?? this.client).get<T.V2ClockGetResponses, T.V2ClockGetErrors, ThrowOnError>({
+      url: "/api/clock",
+      ...options,
+    })
+  }
+
+  /**
+   * Move a developer instance's clock
+   *
+   * Sets the time colleagues live by to `at` (milliseconds since 1970), from their next turn on; null returns to the real time. Only an instance started with --simulated-clock accepts it, so a long test can live months in an afternoon; every other instance refuses, and clears any simulated time when it starts.
+   */
+  public set<ThrowOnError extends boolean = false>(
+    parameters: {
+      at: number | "NaN" | "Infinity" | "-Infinity" | "Infinity" | "-Infinity" | "NaN" | null
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const body = { at: parameters?.["at"] }
+    return (options?.client ?? this.client).put<T.V2ClockSetResponses, T.V2ClockSetErrors, ThrowOnError>({
+      url: "/api/clock",
+      ...options,
+      body,
+      headers: { "Content-Type": "application/json", ...options?.headers },
+    })
+  }
+}
+
+class ApiV2OperatorSecret extends NovaClawApiClient {
+  /**
+   * Set the operator's secret question
+   *
+   * Stores the question and a salted hash of the answer, compared without case or extra spaces. The answer is never stored, returned or shown to a model.
+   */
+  public set<ThrowOnError extends boolean = false>(
+    parameters: {
+      question: string
+      answer: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const body = { question: parameters?.["question"], answer: parameters?.["answer"] }
+    return (options?.client ?? this.client).put<
+      T.V2OperatorSecretSetResponses,
+      T.V2OperatorSecretSetErrors,
+      ThrowOnError
+    >({
+      url: "/api/operator/secret",
+      ...options,
+      body,
+      headers: { "Content-Type": "application/json", ...options?.headers },
+    })
+  }
+
+  /**
+   * Remove the operator's secret question
+   *
+   * Forgets the secret question and its answer.
+   */
+  public clear<ThrowOnError extends boolean = false>(options?: Options<never, ThrowOnError>) {
+    return (options?.client ?? this.client).delete<
+      T.V2OperatorSecretClearResponses,
+      T.V2OperatorSecretClearErrors,
+      ThrowOnError
+    >({
+      url: "/api/operator/secret",
+      ...options,
+    })
+  }
+}
+
+class ApiV2Operator extends NovaClawApiClient {
+  /**
+   * The instance's operator
+   *
+   * Who runs this instance: the name colleagues call them by, and what they chose to share. The name is the one the operator entered; without one, the full name on the account of the desktop client on this computer; then the server's login name; then User. The secret answer is never returned, only whether one is set.
+   */
+  public get<ThrowOnError extends boolean = false>(options?: Options<never, ThrowOnError>) {
+    return (options?.client ?? this.client).get<T.V2OperatorGetResponses, T.V2OperatorGetErrors, ThrowOnError>({
+      url: "/api/operator",
+      ...options,
+    })
+  }
+
+  /**
+   * Change what the operator shares
+   *
+   * Sets the birthdate (yyyy-mm-dd), the about text, and whether colleagues may read them with the profile tool. An empty or null value clears a fact. accountName is the full name on the operating-system account of the desktop client running on this server's computer, reported by that client; it names the operator only until they enter a name. Rename the operator through the owner colleague's config.
+   */
+  public set<ThrowOnError extends boolean = false>(
+    parameters?: {
+      birthdate?: string | null
+      about?: string | null
+      shared?: boolean
+      accountName?: string | null
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const body = {
+      birthdate: parameters?.["birthdate"],
+      about: parameters?.["about"],
+      shared: parameters?.["shared"],
+      accountName: parameters?.["accountName"],
+    }
+    return (options?.client ?? this.client).put<T.V2OperatorSetResponses, T.V2OperatorSetErrors, ThrowOnError>({
+      url: "/api/operator",
+      ...options,
+      body,
+      headers: { "Content-Type": "application/json", ...options?.headers },
+    })
+  }
+
+  private _secret?: ApiV2OperatorSecret
+  get secret(): ApiV2OperatorSecret {
+    return (this._secret ??= new ApiV2OperatorSecret({ client: this.client }))
+  }
+}
+
+class ApiV2Touch extends NovaClawApiClient {
+  /**
+   * The touch palette
+   *
+   * Every touch the operator can give a colleague: the built-in ones, with any changes made to them, then the ones the operator made, each with how it is worded. What a touch makes the colleague feel is not fixed: NovaGarb's classifier picks it each time from the emotion dictionary, with a strength from faint to overwhelming.
+   */
+  public list<ThrowOnError extends boolean = false>(options?: Options<never, ThrowOnError>) {
+    return (options?.client ?? this.client).get<T.V2TouchListResponses, T.V2TouchListErrors, ThrowOnError>({
+      url: "/api/touch",
+      ...options,
+    })
+  }
+
+  /**
+   * Make or change a touch
+   *
+   * Saves a touch under this id: its emoji or a small picture (a png, jpeg, webp or gif data URL up to 128 KB), its label, how it is worded given ("waves at you") and felt ("waved at you") and its usual manner (gently, casually, sensually, intensely or roughly), and an optional action: hold, release, mute or unmute (empty for none). Changing a built-in touch keeps it on the palette with the changes; at most 64 touches of your own.
+   */
+  public put<ThrowOnError extends boolean = false>(
+    parameters: {
+      id: string
+      emoji?: string
+      image?: string
+      label?: string
+      given?: string
+      felt?: string
+      manner?: string
+      action?: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const path = { id: parameters?.["id"] }
+    const body = {
+      emoji: parameters?.["emoji"],
+      image: parameters?.["image"],
+      label: parameters?.["label"],
+      given: parameters?.["given"],
+      felt: parameters?.["felt"],
+      manner: parameters?.["manner"],
+      action: parameters?.["action"],
+    }
+    return (options?.client ?? this.client).put<T.V2TouchPutResponses, T.V2TouchPutErrors, ThrowOnError>({
+      url: "/api/touch/{id}",
+      ...options,
+      path,
+      body,
+      headers: { "Content-Type": "application/json", ...options?.headers },
+    })
+  }
+
+  /**
+   * Remove a touch, or reset a built-in one
+   *
+   * Removes a touch the operator made; for a built-in touch, takes back the changes made to it.
+   */
+  public remove<ThrowOnError extends boolean = false>(
+    parameters: {
+      id: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const path = { id: parameters?.["id"] }
+    return (options?.client ?? this.client).delete<T.V2TouchRemoveResponses, T.V2TouchRemoveErrors, ThrowOnError>({
+      url: "/api/touch/{id}",
+      ...options,
+      path,
+    })
+  }
+}
+
+class ApiV2TrainPipeline extends NovaClawApiClient {
+  /**
+   * Make a model trainable
+   *
+   * Creates or replaces the training pipeline of a model (provider/model) from its definition: about, setup, steps (install, check, stop, serve, prepare, sleep, train, wake, rollback, bake; train is required), values, servedModel and stepMinutes. A definition that does not parse is refused with the reason.
+   */
+  public save<ThrowOnError extends boolean = false>(
+    parameters: {
+      model: string
+      definition: unknown
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const body = { model: parameters?.["model"], definition: parameters?.["definition"] }
+    return (options?.client ?? this.client).put<
+      T.V2TrainPipelineSaveResponses,
+      T.V2TrainPipelineSaveErrors,
+      ThrowOnError
+    >({
+      url: "/api/train/pipeline",
+      ...options,
+      body,
+      headers: { "Content-Type": "application/json", ...options?.headers },
+    })
+  }
+
+  /**
+   * Make a model trainable from a template
+   *
+   * Gives the model a copy of a built-in pipeline template, with the values given replacing the template's.
+   */
+  public template<ThrowOnError extends boolean = false>(
+    parameters: {
+      template: string
+      model: string
+      values?: {
+        [key: string]: string
+      }
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const body = { template: parameters?.["template"], model: parameters?.["model"], values: parameters?.["values"] }
+    return (options?.client ?? this.client).post<
+      T.V2TrainPipelineTemplateResponses,
+      T.V2TrainPipelineTemplateErrors,
+      ThrowOnError
+    >({
+      url: "/api/train/pipeline/template",
+      ...options,
+      body,
+      headers: { "Content-Type": "application/json", ...options?.headers },
+    })
+  }
+
+  /**
+   * Make a model untrainable
+   *
+   * Forgets the model's training pipeline. Refused while a colleague trains with it.
+   */
+  public remove<ThrowOnError extends boolean = false>(
+    parameters: {
+      model: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const body = { model: parameters?.["model"] }
+    return (options?.client ?? this.client).post<
+      T.V2TrainPipelineRemoveResponses,
+      T.V2TrainPipelineRemoveErrors,
+      ThrowOnError
+    >({
+      url: "/api/train/pipeline/remove",
+      ...options,
+      body,
+      headers: { "Content-Type": "application/json", ...options?.headers },
+    })
+  }
+
+  /**
+   * Check a trainable model's GPU box
+   *
+   * Runs the pipeline's check step and keeps its answer: whether the box can train, and what it serves.
+   */
+  public check<ThrowOnError extends boolean = false>(
+    parameters: {
+      model: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const body = { model: parameters?.["model"] }
+    return (options?.client ?? this.client).post<
+      T.V2TrainPipelineCheckResponses,
+      T.V2TrainPipelineCheckErrors,
+      ThrowOnError
+    >({
+      url: "/api/train/pipeline/check",
+      ...options,
+      body,
+      headers: { "Content-Type": "application/json", ...options?.headers },
+    })
+  }
+
+  /**
+   * Act on a trainable model's GPU box
+   *
+   * install copies the pipeline's files and pipeline.json onto the box; stop stops serving, freeing the GPU; serve starts serving again. Refused while a run uses the pipeline. Returns the step's last output lines.
+   */
+  public box<ThrowOnError extends boolean = false>(
+    parameters: {
+      model: string
+      step: "install" | "stop" | "serve"
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const body = { model: parameters?.["model"], step: parameters?.["step"] }
+    return (options?.client ?? this.client).post<
+      T.V2TrainPipelineBoxResponses,
+      T.V2TrainPipelineBoxErrors,
+      ThrowOnError
+    >({
+      url: "/api/train/pipeline/box",
+      ...options,
+      body,
+      headers: { "Content-Type": "application/json", ...options?.headers },
+    })
+  }
+
+  /**
+   * List the LoRA adapters a GPU box keeps
+   *
+   * Runs the pipeline's adapters step: every adapter on the box, the model name it is served as (if any), when it was trained, its size, and whose it is on this instance: live, candidate, earlier, or unknown (trained by another instance).
+   */
+  public adapters<ThrowOnError extends boolean = false>(
+    parameters: {
+      model: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const body = { model: parameters?.["model"] }
+    return (options?.client ?? this.client).post<
+      T.V2TrainPipelineAdaptersResponses,
+      T.V2TrainPipelineAdaptersErrors,
+      ThrowOnError
+    >({
+      url: "/api/train/pipeline/adapters",
+      ...options,
+      body,
+      headers: { "Content-Type": "application/json", ...options?.headers },
+    })
+  }
+
+  /**
+   * Download a LoRA adapter
+   *
+   * Streams the adapter's files from the GPU box as one tar archive: train/<adapter> (the PEFT adapter as trained) and serve-files/<adapter> (the copy the serving engine loads), whichever the box keeps.
+   */
+  public pack<ThrowOnError extends boolean = false>(
+    parameters: {
+      model: string
+      adapter: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const query = { model: parameters?.["model"], adapter: parameters?.["adapter"] }
+    return (options?.client ?? this.client).get<
+      T.V2TrainPipelinePackResponses,
+      T.V2TrainPipelinePackErrors,
+      ThrowOnError
+    >({
+      url: "/api/train/pipeline/pack",
+      ...options,
+      query,
+    })
+  }
+
+  /**
+   * Delete a LoRA adapter from a GPU box
+   *
+   * Deletes the adapter's files on the box. Refused for a colleague's live adapter or candidate, and while a run uses the pipeline. If the adapter was being served, the box serves the rest again and colleagues on it go back to the model from before the LoRA.
+   */
+  public forget<ThrowOnError extends boolean = false>(
+    parameters: {
+      model: string
+      adapter: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const body = { model: parameters?.["model"], adapter: parameters?.["adapter"] }
+    return (options?.client ?? this.client).post<
+      T.V2TrainPipelineForgetResponses,
+      T.V2TrainPipelineForgetErrors,
+      ThrowOnError
+    >({
+      url: "/api/train/pipeline/forget",
+      ...options,
+      body,
+      headers: { "Content-Type": "application/json", ...options?.headers },
+    })
+  }
+
+  /**
+   * Discover the pipeline a GPU box carries
+   *
+   * Reads ~/train/rig/pipeline.json on the box over ssh: the pipeline an instance installed there, with the model entry it serves. host is an address or user@address; user, when given, logs in as that user. Nothing is saved; save it with train.pipeline.save. An empty host lists the hosts named in this computer's ssh config instead.
+   */
+  public discover<ThrowOnError extends boolean = false>(
+    parameters: {
+      host: string
+      user?: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const body = { host: parameters?.["host"], user: parameters?.["user"] }
+    return (options?.client ?? this.client).post<
+      T.V2TrainPipelineDiscoverResponses,
+      T.V2TrainPipelineDiscoverErrors,
+      ThrowOnError
+    >({
+      url: "/api/train/pipeline/discover",
+      ...options,
+      body,
+      headers: { "Content-Type": "application/json", ...options?.headers },
+    })
+  }
+
+  /**
+   * Let NovaClaw into a GPU box
+   *
+   * Logs in once with the password given and adds NovaClaw's own SSH key to the box's ~/.ssh/authorized_keys, so every later pipeline step logs in with the key. The password is never stored or logged.
+   */
+  public trust<ThrowOnError extends boolean = false>(
+    parameters: {
+      host: string
+      user?: string
+      password: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const body = { host: parameters?.["host"], user: parameters?.["user"], password: parameters?.["password"] }
+    return (options?.client ?? this.client).post<
+      T.V2TrainPipelineTrustResponses,
+      T.V2TrainPipelineTrustErrors,
+      ThrowOnError
+    >({
+      url: "/api/train/pipeline/trust",
+      ...options,
+      body,
+      headers: { "Content-Type": "application/json", ...options?.headers },
+    })
+  }
+
+  /**
+   * Ask Nova to set up a training pipeline
+   *
+   * Sends Nova a message in its chat, from the operator, asking it to make a model trainable or bring a dead pipeline back, with the pipeline's setup notes and last health check.
+   */
+  public setup<ThrowOnError extends boolean = false>(
+    parameters?: {
+      model?: string
+      agent?: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const body = { model: parameters?.["model"], agent: parameters?.["agent"] }
+    return (options?.client ?? this.client).post<
+      T.V2TrainPipelineSetupResponses,
+      T.V2TrainPipelineSetupErrors,
+      ThrowOnError
+    >({
+      url: "/api/train/pipeline/setup",
+      ...options,
+      body,
+      headers: { "Content-Type": "application/json", ...options?.headers },
+    })
+  }
+}
+
+class ApiV2TrainRunsOn extends NovaClawApiClient {
+  /**
+   * What a colleague runs on, and what it may run on
+   *
+   * Asks the GPU box: the colleague's current model, the base model (no LoRA), the LoRA names the box serves with whose each is, and the adapters it keeps unserved, which can be served under the colleague's own name.
+   */
+  public get<ThrowOnError extends boolean = false>(
+    parameters: {
+      agentID: string
+      model: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const body = { agentID: parameters?.["agentID"], model: parameters?.["model"] }
+    return (options?.client ?? this.client).post<T.V2TrainRunsOnGetResponses, T.V2TrainRunsOnGetErrors, ThrowOnError>({
+      url: "/api/train/runs-on/get",
+      ...options,
+      body,
+      headers: { "Content-Type": "application/json", ...options?.headers },
+    })
+  }
+
+  /**
+   * Assign the base model or a LoRA to a colleague
+   *
+   * use: base (the trainable model itself, no LoRA), served (a LoRA name the box serves, whoever trained it), or adapter (a kept adapter, served under the colleague's own name; restarts serving; refused for a colleague that trains its own LoRA). Sleep training is unaffected.
+   */
+  public set<ThrowOnError extends boolean = false>(
+    parameters: {
+      agentID: string
+      model: string
+      use:
+        | {
+            kind: "base"
+          }
+        | {
+            kind: "served"
+            name: string
+          }
+        | {
+            kind: "adapter"
+            adapter: string
+          }
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const body = { agentID: parameters?.["agentID"], model: parameters?.["model"], use: parameters?.["use"] }
+    return (options?.client ?? this.client).post<T.V2TrainRunsOnSetResponses, T.V2TrainRunsOnSetErrors, ThrowOnError>({
+      url: "/api/train/runs-on",
+      ...options,
+      body,
+      headers: { "Content-Type": "application/json", ...options?.headers },
+    })
+  }
+}
+
+class ApiV2TrainLora extends NovaClawApiClient {
+  /**
+   * Save a colleague's LoRA as a file
+   *
+   * One of the colleague's adapters as a .nova-lora.zip: nova-lora.json (base model, adapter, who trained it, epochs, losses), dataset.jsonl (the exact training set its run sent to the GPU box, when it is still on this computer) and adapter.tar (the adapter's files from the GPU box). A backup, or a LoRA to load onto another colleague on the same base model.
+   */
+  public export<ThrowOnError extends boolean = false>(
+    parameters: {
+      agentID: string
+      adapter: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const path = { agentID: parameters?.["agentID"] }
+    const query = { adapter: parameters?.["adapter"] }
+    return (options?.client ?? this.client).get<T.V2TrainLoraExportResponses, T.V2TrainLoraExportErrors, ThrowOnError>({
+      url: "/api/train/lora/{agentID}/export",
+      ...options,
+      path,
+      query,
+    })
+  }
+
+  /**
+   * Load a LoRA file onto a colleague
+   *
+   * Takes a .nova-lora.zip, as saved from any colleague trained on the same base model, stores its adapter on the GPU box under a new name, keeps its training set as that adapter's dataset, and serves it for this colleague. The adapter it replaces stays, so Undo puts it back.
+   */
+  public import<ThrowOnError extends boolean = false>(
+    parameters: {
+      agentID: string
+      body: Blob | File
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const path = { agentID: parameters?.["agentID"] }
+    const body = parameters?.["body"]
+    return (options?.client ?? this.client).put<T.V2TrainLoraImportResponses, T.V2TrainLoraImportErrors, ThrowOnError>({
+      url: "/api/train/lora/{agentID}/import",
+      ...options,
+      path,
+      body,
+      bodySerializer: null,
+      headers: { "Content-Type": "application/octet-stream", ...options?.headers },
+    })
+  }
+
+  /**
+   * A colleague's LoRA model and its levers
+   *
+   * The adapter it is served with, the candidate a forked night kept, the adapter made permanent, the model it used before its LoRA (its fallback), whether sleep training is on, whether it is forked, whether it may manage its own training, and every adapter it trained. Absent when the colleague has no plan.
+   */
+  public get<ThrowOnError extends boolean = false>(
+    parameters: {
+      agentID: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const path = { agentID: parameters?.["agentID"] }
+    return (options?.client ?? this.client).get<T.V2TrainLoraGetResponses, T.V2TrainLoraGetErrors, ThrowOnError>({
+      url: "/api/train/lora/{agentID}",
+      ...options,
+      path,
+    })
+  }
+
+  /**
+   * Pull a lever on a colleague's LoRA model
+   *
+   * use serves an earlier adapter again; promote makes a forked night's candidate live; bake makes an adapter permanent through the pipeline's bake step; reset puts the colleague back on the model it used before its LoRA and pauses training; fork keeps the stable adapter live while nights train candidates; training switches sleep training on or off; selfAccess says whether the colleague may manage its own training.
+   */
+  public lever<ThrowOnError extends boolean = false>(
+    parameters: {
+      agentID: string
+      lever:
+        | {
+            kind: "use"
+            adapter: string
+          }
+        | {
+            kind: "promote"
+          }
+        | {
+            kind: "bake"
+            adapter?: string
+          }
+        | {
+            kind: "reset"
+          }
+        | {
+            kind: "base"
+          }
+        | {
+            kind: "lora"
+          }
+        | {
+            kind: "undo"
+          }
+        | {
+            kind: "clear"
+          }
+        | {
+            kind: "load"
+            adapter: string
+          }
+        | {
+            kind: "fork" | "training" | "selfAccess"
+            on: boolean
+          }
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const path = { agentID: parameters?.["agentID"] }
+    const body = { lever: parameters?.["lever"] }
+    return (options?.client ?? this.client).post<T.V2TrainLoraLeverResponses, T.V2TrainLoraLeverErrors, ThrowOnError>({
+      url: "/api/train/lora/{agentID}",
+      ...options,
+      path,
+      body,
+      headers: { "Content-Type": "application/json", ...options?.headers },
+    })
+  }
+}
+
+class ApiV2TrainRuns extends NovaClawApiClient {
+  /**
+   * A colleague's recent training runs
+   *
+   * Its last twelve runs, newest first, without logs.
+   */
+  public get<ThrowOnError extends boolean = false>(
+    parameters: {
+      agentID: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const path = { agentID: parameters?.["agentID"] }
+    return (options?.client ?? this.client).get<T.V2TrainRunsGetResponses, T.V2TrainRunsGetErrors, ThrowOnError>({
+      url: "/api/train/runs/{agentID}",
+      ...options,
+      path,
+    })
+  }
+}
+
+class ApiV2TrainPlan extends NovaClawApiClient {
+  /**
+   * Set a colleague's training plan
+   *
+   * Creates or changes one colleague's plan: the trainable model it trains on, the time of night it sleep-trains (like 03:00; null clears it), whether the plan is on, the identity facts its priming uses, and the memory budget: how many diary-memory examples a night may train on before the oldest are folded into summaries (null returns to the default). Fields left out keep their value.
+   */
+  public set<ThrowOnError extends boolean = false>(
+    parameters: {
+      agentID: string
+      model?: string
+      sleepAt?: string | null
+      enabled?: boolean
+      identity?: {
+        relation?: string
+        addressOperatorAs?: string
+        born?: string
+        goal?: string
+        reasoningStyle?: string
+        answerStyle?: string
+      }
+      memoryBudget?: number | null
+      noThinkShare?: number | null
+      epochs?: number | null
+      eraseIdentity?: boolean
+      testAfter?: boolean
+      unlearn?: boolean
+      unlearnPhrases?: Array<string>
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const path = { agentID: parameters?.["agentID"] }
+    const body = {
+      model: parameters?.["model"],
+      sleepAt: parameters?.["sleepAt"],
+      enabled: parameters?.["enabled"],
+      identity: parameters?.["identity"],
+      memoryBudget: parameters?.["memoryBudget"],
+      noThinkShare: parameters?.["noThinkShare"],
+      epochs: parameters?.["epochs"],
+      eraseIdentity: parameters?.["eraseIdentity"],
+      testAfter: parameters?.["testAfter"],
+      unlearn: parameters?.["unlearn"],
+      unlearnPhrases: parameters?.["unlearnPhrases"],
+    }
+    return (options?.client ?? this.client).put<T.V2TrainPlanSetResponses, T.V2TrainPlanSetErrors, ThrowOnError>({
+      url: "/api/train/plan/{agentID}",
+      ...options,
+      path,
+      body,
+      headers: { "Content-Type": "application/json", ...options?.headers },
+    })
+  }
+
+  /**
+   * Remove a colleague's training plan
+   *
+   * The colleague stops sleep training. Adapters it already has stay on the GPU box.
+   */
+  public remove<ThrowOnError extends boolean = false>(
+    parameters: {
+      agentID: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const path = { agentID: parameters?.["agentID"] }
+    return (options?.client ?? this.client).delete<
+      T.V2TrainPlanRemoveResponses,
+      T.V2TrainPlanRemoveErrors,
+      ThrowOnError
+    >({
+      url: "/api/train/plan/{agentID}",
+      ...options,
+      path,
+    })
+  }
+}
+
+class ApiV2TrainRun extends NovaClawApiClient {
+  /**
+   * Train a colleague now
+   *
+   * Starts a priming run (personality) or a nightly run (the diary since the last one) for a colleague with a plan, or a continue run: adapter names an earlier run's adapter, which trains `epochs` more epochs on the chosen dataset. epochs (1 to 50) overrides the plan's for this run. Only one run happens at a time; a start that cannot happen is refused with the reason.
+   */
+  public start<ThrowOnError extends boolean = false>(
+    parameters: {
+      agent: string
+      kind: "priming" | "nightly" | "continue" | "restore" | "bake" | "write" | "test" | "import"
+      materials?: Array<{
+        topic: string
+        text: string
+      }>
+      adapter?: string
+      epochs?: number
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const body = {
+      agent: parameters?.["agent"],
+      kind: parameters?.["kind"],
+      materials: parameters?.["materials"],
+      adapter: parameters?.["adapter"],
+      epochs: parameters?.["epochs"],
+    }
+    return (options?.client ?? this.client).post<T.V2TrainRunStartResponses, T.V2TrainRunStartErrors, ThrowOnError>({
+      url: "/api/train/run",
+      ...options,
+      body,
+      headers: { "Content-Type": "application/json", ...options?.headers },
+    })
+  }
+
+  /**
+   * Cancel a training run
+   *
+   * Stops the run in progress; its pipeline's rollback serves the previous adapter again.
+   */
+  public cancel<ThrowOnError extends boolean = false>(
+    parameters: {
+      runID: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const path = { runID: parameters?.["runID"] }
+    return (options?.client ?? this.client).post<T.V2TrainRunCancelResponses, T.V2TrainRunCancelErrors, ThrowOnError>({
+      url: "/api/train/run/{runID}/cancel",
+      ...options,
+      path,
+    })
+  }
+
+  /**
+   * One training run with its log
+   *
+   * The run, including the tail of its log. Absent when no such run exists.
+   */
+  public get<ThrowOnError extends boolean = false>(
+    parameters: {
+      runID: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const path = { runID: parameters?.["runID"] }
+    return (options?.client ?? this.client).get<T.V2TrainRunGetResponses, T.V2TrainRunGetErrors, ThrowOnError>({
+      url: "/api/train/run/{runID}",
+      ...options,
+      path,
+    })
+  }
+}
+
+class ApiV2TrainPersona extends NovaClawApiClient {
+  /**
+   * Export a colleague's persona
+   *
+   * Everything this colleague is trained on, as a file to archive or share: its identity and styles, its conversations, every memory set, and the exact training set of its last successful run. Training sets work with any base model; trained adapters do not. Absent when the colleague has no plan.
+   */
+  public export<ThrowOnError extends boolean = false>(
+    parameters: {
+      agentID: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const path = { agentID: parameters?.["agentID"] }
+    return (options?.client ?? this.client).get<
+      T.V2TrainPersonaExportResponses,
+      T.V2TrainPersonaExportErrors,
+      ThrowOnError
+    >({
+      url: "/api/train/persona/{agentID}",
+      ...options,
+      path,
+    })
+  }
+
+  /**
+   * Import a persona into a colleague
+   *
+   * Replaces this colleague's conversations and memory sets with the ones in a persona file (the old ones are kept as history); its identity and styles are merged into the plan. The next run trains on them from the pipeline's base model. A file holding only a training set is taken as the conversations. file is the name of the file it came from; the plan keeps it and the time of import, so the owner can see that the imported conversations, not the written ones, are what the next run trains.
+   */
+  public import<ThrowOnError extends boolean = false>(
+    parameters: {
+      agentID: string
+      persona: unknown
+      file?: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const path = { agentID: parameters?.["agentID"] }
+    const body = { persona: parameters?.["persona"], file: parameters?.["file"] }
+    return (options?.client ?? this.client).put<
+      T.V2TrainPersonaImportResponses,
+      T.V2TrainPersonaImportErrors,
+      ThrowOnError
+    >({
+      url: "/api/train/persona/{agentID}",
+      ...options,
+      path,
+      body,
+      headers: { "Content-Type": "application/json", ...options?.headers },
+    })
+  }
+}
+
+class ApiV2TrainDataset extends NovaClawApiClient {
+  /**
+   * Choose the dataset file a colleague trains from
+   *
+   * Names a file on the machine running NovaClaw. Every training run sends this file to the GPU box, with its variables expanded. Only the dataset editor writes it; if it disappears training refuses until another is chosen.
+   */
+  public choose<ThrowOnError extends boolean = false>(
+    parameters: {
+      agentID: string
+      file: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const path = { agentID: parameters?.["agentID"] }
+    const body = { file: parameters?.["file"] }
+    return (options?.client ?? this.client).put<
+      T.V2TrainDatasetChooseResponses,
+      T.V2TrainDatasetChooseErrors,
+      ThrowOnError
+    >({
+      url: "/api/train/dataset/{agentID}",
+      ...options,
+      path,
+      body,
+      headers: { "Content-Type": "application/json", ...options?.headers },
+    })
+  }
+
+  /**
+   * Open a colleague's dataset for editing
+   *
+   * The chosen persona file exactly as stored, unknown fields included. With no file chosen it is a new, empty dataset named after the colleague and the operator; a JSONL or list file comes back converted, with convertedFrom naming it, and is saved as a new persona file.
+   */
+  public document<ThrowOnError extends boolean = false>(
+    parameters: {
+      agentID: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const path = { agentID: parameters?.["agentID"] }
+    return (options?.client ?? this.client).get<
+      T.V2TrainDatasetDocumentResponses,
+      T.V2TrainDatasetDocumentErrors,
+      ThrowOnError
+    >({
+      url: "/api/train/dataset/{agentID}/document",
+      ...options,
+      path,
+    })
+  }
+
+  /**
+   * Save a colleague's edited dataset
+   *
+   * Writes the dataset to the chosen persona file, or to a new persona file in NovaClaw's data folder that becomes the chosen one. It is saved even when it cannot train yet; problem then says why, after its variables are expanded the way training expands them.
+   */
+  public save<ThrowOnError extends boolean = false>(
+    parameters: {
+      agentID: string
+      document: unknown
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const path = { agentID: parameters?.["agentID"] }
+    const body = { document: parameters?.["document"] }
+    return (options?.client ?? this.client).put<
+      T.V2TrainDatasetSaveResponses,
+      T.V2TrainDatasetSaveErrors,
+      ThrowOnError
+    >({
+      url: "/api/train/dataset/{agentID}/document",
+      ...options,
+      path,
+      body,
+      headers: { "Content-Type": "application/json", ...options?.headers },
+    })
+  }
+
+  /**
+   * Save an example dataset to edit
+   *
+   * Writes a starter persona file with one conversation, so the operator has something to edit. Never overwrites an example that already exists.
+   */
+  public example<ThrowOnError extends boolean = false>(
+    parameters: {
+      agentID: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const path = { agentID: parameters?.["agentID"] }
+    return (options?.client ?? this.client).post<
+      T.V2TrainDatasetExampleResponses,
+      T.V2TrainDatasetExampleErrors,
+      ThrowOnError
+    >({
+      url: "/api/train/dataset/{agentID}/example",
+      ...options,
+      path,
+    })
+  }
+}
+
+class ApiV2Train extends NovaClawApiClient {
+  /**
+   * Sleep training status
+   *
+   * The trainable models (each a model with a training pipeline, the recipe for its GPU box) with their last health check, the built-in pipeline templates, each colleague's plan, the run in progress and the recent runs. Runs here carry no log; read one run for its log.
+   */
+  public get<ThrowOnError extends boolean = false>(options?: Options<never, ThrowOnError>) {
+    return (options?.client ?? this.client).get<T.V2TrainGetResponses, T.V2TrainGetErrors, ThrowOnError>({
+      url: "/api/train",
+      ...options,
+    })
+  }
+
+  private _pipeline?: ApiV2TrainPipeline
+  get pipeline(): ApiV2TrainPipeline {
+    return (this._pipeline ??= new ApiV2TrainPipeline({ client: this.client }))
+  }
+
+  private _runsOn?: ApiV2TrainRunsOn
+  get runsOn(): ApiV2TrainRunsOn {
+    return (this._runsOn ??= new ApiV2TrainRunsOn({ client: this.client }))
+  }
+
+  private _lora?: ApiV2TrainLora
+  get lora(): ApiV2TrainLora {
+    return (this._lora ??= new ApiV2TrainLora({ client: this.client }))
+  }
+
+  private _runs?: ApiV2TrainRuns
+  get runs(): ApiV2TrainRuns {
+    return (this._runs ??= new ApiV2TrainRuns({ client: this.client }))
+  }
+
+  private _plan?: ApiV2TrainPlan
+  get plan(): ApiV2TrainPlan {
+    return (this._plan ??= new ApiV2TrainPlan({ client: this.client }))
+  }
+
+  private _run?: ApiV2TrainRun
+  get run(): ApiV2TrainRun {
+    return (this._run ??= new ApiV2TrainRun({ client: this.client }))
+  }
+
+  private _persona?: ApiV2TrainPersona
+  get persona(): ApiV2TrainPersona {
+    return (this._persona ??= new ApiV2TrainPersona({ client: this.client }))
+  }
+
+  private _dataset?: ApiV2TrainDataset
+  get dataset(): ApiV2TrainDataset {
+    return (this._dataset ??= new ApiV2TrainDataset({ client: this.client }))
+  }
+}
+
 class ApiV2Location extends NovaClawApiClient {
   /**
    * Get location
@@ -452,6 +1483,103 @@ class ApiV2Location extends NovaClawApiClient {
     return (options?.client ?? this.client).get<T.V2LocationGetResponses, T.V2LocationGetErrors, ThrowOnError>({
       url: "/api/location",
       ...options,
+      query,
+    })
+  }
+}
+
+class ApiV2AgentDiary extends NovaClawApiClient {
+  /**
+   * A colleague's whole diary
+   *
+   * Every page of this colleague's diary, oldest day first: one page per day, each line written with ~remember~ or by compaction and kept with its time of day, as one json document that agent.diary.import takes back. The diary belongs to the colleague, not to a chat: it outlasts Clear chat and compaction, and goes only when the colleague is retired or it is erased.
+   */
+  public export<ThrowOnError extends boolean = false>(
+    parameters: {
+      agentID: string
+      location?: {
+        directory?: string
+        workspace?: string
+      }
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const path = { agentID: parameters?.["agentID"] }
+    const query = { location: parameters?.["location"] }
+    return (options?.client ?? this.client).get<
+      T.V2AgentDiaryExportResponses,
+      T.V2AgentDiaryExportErrors,
+      ThrowOnError
+    >({
+      url: "/api/agent/{agentID}/diary",
+      ...options,
+      path,
+      query,
+    })
+  }
+
+  /**
+   * Replace a colleague's diary
+   *
+   * Replaces this colleague's whole diary with the pages of an exported file. A page that is not a real date, is empty, is longer than the colleague's page length, or repeats a day is skipped and counted.
+   */
+  public import<ThrowOnError extends boolean = false>(
+    parameters: {
+      agentID: string
+      location?: {
+        directory?: string
+        workspace?: string
+      }
+      format: string
+      pages: Array<{
+        day: string
+        text: string
+      }>
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const path = { agentID: parameters?.["agentID"] }
+    const query = { location: parameters?.["location"] }
+    const body = { format: parameters?.["format"], pages: parameters?.["pages"] }
+    return (options?.client ?? this.client).put<
+      T.V2AgentDiaryImportResponses,
+      T.V2AgentDiaryImportErrors,
+      ThrowOnError
+    >({
+      url: "/api/agent/{agentID}/diary",
+      ...options,
+      path,
+      query,
+      body,
+      headers: { "Content-Type": "application/json", ...options?.headers },
+    })
+  }
+
+  /**
+   * Erase a colleague's whole diary
+   *
+   * Permanently erases every page of this colleague's diary and answers how many pages there were. It cannot be undone.
+   */
+  public erase<ThrowOnError extends boolean = false>(
+    parameters: {
+      agentID: string
+      location?: {
+        directory?: string
+        workspace?: string
+      }
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const path = { agentID: parameters?.["agentID"] }
+    const query = { location: parameters?.["location"] }
+    return (options?.client ?? this.client).delete<
+      T.V2AgentDiaryEraseResponses,
+      T.V2AgentDiaryEraseErrors,
+      ThrowOnError
+    >({
+      url: "/api/agent/{agentID}/diary",
+      ...options,
+      path,
       query,
     })
   }
@@ -770,6 +1898,11 @@ class ApiV2Agent extends NovaClawApiClient {
       path,
       query,
     })
+  }
+
+  private _diary?: ApiV2AgentDiary
+  get diary(): ApiV2AgentDiary {
+    return (this._diary ??= new ApiV2AgentDiary({ client: this.client }))
   }
 
   private _avatar?: ApiV2AgentAvatar
@@ -1858,24 +2991,129 @@ class ApiV2Session extends NovaClawApiClient {
   /**
    * Touch a colleague
    *
-   * The owner touches the colleague of this session with one touch from the touch palette, at an intensity from 0 to 1. The colleague feels it inside its thinking at once, mid-thought or mid-reply, and an idle colleague wakes to it. Answers felt false when the colleague has touch switched off or the touch is not on the palette.
+   * The owner touches the colleague of this session with one touch from the touch palette, given in one manner: gently, casually, sensually, intensely or roughly (without one, the touch's usual manner). The colleague feels it inside its thinking at once, mid-thought or mid-reply, and an idle colleague wakes to it. A touch with an action also restrains or frees the colleague: hold stops it acting (no shell, files, computer or web, while talking, thinking, remembering and scheduling still work), release lets it act again, mute keeps what it says from reaching anyone (it still thinks and uses every tool), unmute lets it speak again. Answers felt false when the colleague has touch switched off or the touch is not on the palette; held and muted are the colleague's state after the touch.
    */
   public touch<ThrowOnError extends boolean = false>(
     parameters: {
       sessionID: string
       touch: string
-      intensity?: number
+      manner?: string
     },
     options?: Options<never, ThrowOnError>,
   ) {
     const path = { sessionID: parameters?.["sessionID"] }
-    const body = { touch: parameters?.["touch"], intensity: parameters?.["intensity"] }
+    const body = { touch: parameters?.["touch"], manner: parameters?.["manner"] }
     return (options?.client ?? this.client).post<T.V2SessionTouchResponses, T.V2SessionTouchErrors, ThrowOnError>({
       url: "/api/session/{sessionID}/touch",
       ...options,
       path,
       body,
       headers: { "Content-Type": "application/json", ...options?.headers },
+    })
+  }
+
+  /**
+   * Whether a colleague is held or muted
+   *
+   * Held: the colleague cannot act (no shell, files, computer or web) until a release touch. Muted: nothing it says reaches anyone until an unmute touch; it still thinks and uses every tool. Both are set by touches with a hold, release, mute or unmute action and last until changed or the chat is cleared.
+   */
+  public restraint<ThrowOnError extends boolean = false>(
+    parameters: {
+      sessionID: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const path = { sessionID: parameters?.["sessionID"] }
+    return (options?.client ?? this.client).get<
+      T.V2SessionRestraintResponses,
+      T.V2SessionRestraintErrors,
+      ThrowOnError
+    >({
+      url: "/api/session/{sessionID}/restraint",
+      ...options,
+      path,
+    })
+  }
+
+  /**
+   * Stir a feeling in a colleague
+   *
+   * Excites one emotion (pain, love, surprise, grief, or a name of your own) in the colleague of this session, at a strength from 0 to 1; a negative strength soothes it instead. The feeling then lives on its own: it is injected into the colleague's thinking as it generates, often at first and more rarely as it fades, worded by the template (first time) and the pulse (later), with %E%, %LEVEL%, %EMOTION%, %FEELING%, %SUBJECT%, %ABOUT%, %SOURCE%, %ELAPSED%, %COUNT% and %URGE% filled in. A reflex is added once when the feeling is at least reflexAt. dynamics tunes its layers (half-lives on the token or wall clock, phasic or lingering), threshold, curve, habituation, trigger gain, refractory gap, model or real time, and steady, jittered or Poisson timing. set puts the feeling straight at a level from 0 to 1 instead, and lock true holds it there (no fading, no stirring, no soothing) until lock false lets it live again. part narrows set and lock to the sharp part (its strength E: what is still written into its thinking), the lingering part (its mood), or the ends of the strength segment: cap (the most strength can reach; 0.20 for every new feeling) and floor (the least it falls to; 0); strength always stays between them, and they never limit the lingering part; without part they apply to the whole feeling, and lock true freezes it. every is N, the tokens between its lines at full strength (at least 1): at strength E a line comes every N/E tokens, never at 0, and no more often than the injection budget (a fifth of what the colleague writes) allows. halfLife is the half-life of its lingering part in seconds, from 1 second to 100 years, or never. fade is how much of its strength the feeling loses each time it is felt, from 0 to 0.95. scale is how many tokens one of its lines may take at full strength (a line takes strength x scale). realTime true lets its strength fade with the clock while the colleague is stopped; otherwise it fades only with the tokens the colleague writes. closed true stops the colleague's own feelings from starting (its thinking, touch, rebounds); feelings you add or change here still work; closed false opens them again; emotion is not needed for it. forget true removes the feeling for good: nothing else ever removes one, a feeling at 0 stays, asleep, with its settings. A feeling never wakes a stopped or waiting colleague; it waits until the colleague next works. Answers felt false when the colleague has Visceral mode or Emotions off.
+   */
+  public excite<ThrowOnError extends boolean = false>(
+    parameters: {
+      sessionID: string
+      emotion?: string
+      strength?: number
+      subject?: string
+      template?: string
+      pulse?: string
+      reflex?: string
+      reflexAt?: number
+      dynamics?: unknown
+      set?: number
+      lock?: boolean
+      part?: "sharp" | "lingering" | "cap" | "floor"
+      fade?: number
+      closed?: boolean
+      scale?: number
+      realTime?: boolean
+      forget?: boolean
+      every?: number
+      halfLife?: number | "never"
+      grade?: "faint" | "mild" | "clear" | "strong" | "overwhelming"
+      cap?: number
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const path = { sessionID: parameters?.["sessionID"] }
+    const body = {
+      emotion: parameters?.["emotion"],
+      strength: parameters?.["strength"],
+      subject: parameters?.["subject"],
+      template: parameters?.["template"],
+      pulse: parameters?.["pulse"],
+      reflex: parameters?.["reflex"],
+      reflexAt: parameters?.["reflexAt"],
+      dynamics: parameters?.["dynamics"],
+      set: parameters?.["set"],
+      lock: parameters?.["lock"],
+      part: parameters?.["part"],
+      fade: parameters?.["fade"],
+      closed: parameters?.["closed"],
+      scale: parameters?.["scale"],
+      realTime: parameters?.["realTime"],
+      forget: parameters?.["forget"],
+      every: parameters?.["every"],
+      halfLife: parameters?.["halfLife"],
+      grade: parameters?.["grade"],
+      cap: parameters?.["cap"],
+    }
+    return (options?.client ?? this.client).post<T.V2SessionExciteResponses, T.V2SessionExciteErrors, ThrowOnError>({
+      url: "/api/session/{sessionID}/excite",
+      ...options,
+      path,
+      body,
+      headers: { "Content-Type": "application/json", ...options?.headers },
+    })
+  }
+
+  /**
+   * What a colleague feels
+   *
+   * Every feeling alive in the colleague of this session: how strong it is now, its sharp part (what is still injected) and its lingering part (its mood), how often it has been felt, whether it stays until something resolves it, and whether the owner has locked it or its sharp or lingering part, whether it has a sharp and a lingering part at all, and how many tokens of it have been written into the colleague's thinking. warmth is the colleague's warmth right now, cooled by pain and fear.
+   */
+  public affect<ThrowOnError extends boolean = false>(
+    parameters: {
+      sessionID: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const path = { sessionID: parameters?.["sessionID"] }
+    return (options?.client ?? this.client).get<T.V2SessionAffectResponses, T.V2SessionAffectErrors, ThrowOnError>({
+      url: "/api/session/{sessionID}/affect",
+      ...options,
+      path,
     })
   }
 
@@ -1967,6 +3205,29 @@ class ApiV2Session extends NovaClawApiClient {
       ThrowOnError
     >({
       url: "/api/session/{sessionID}/prompt-capture",
+      ...options,
+      path,
+    })
+  }
+
+  /**
+   * Export this chat as a training conversation
+   *
+   * The whole chat as one conversation of a persona file, in the shape a training set holds: what the colleague saw, as it saw it, with its reasoning apart from its words and each visceral's outcome in the turn the harness wrote it. Tool calls the harness made, such as a sensation, are kept as context and not learned. The file opens in the dataset editor and imports like any persona.
+   */
+  public trainingConversation<ThrowOnError extends boolean = false>(
+    parameters: {
+      sessionID: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const path = { sessionID: parameters?.["sessionID"] }
+    return (options?.client ?? this.client).get<
+      T.V2SessionTrainingConversationResponses,
+      T.V2SessionTrainingConversationErrors,
+      ThrowOnError
+    >({
+      url: "/api/session/{sessionID}/training-conversation",
       ...options,
       path,
     })
@@ -4690,6 +5951,26 @@ class ApiV2 extends NovaClawApiClient {
     return (this._health ??= new ApiV2Health({ client: this.client }))
   }
 
+  private _clock?: ApiV2Clock
+  get clock(): ApiV2Clock {
+    return (this._clock ??= new ApiV2Clock({ client: this.client }))
+  }
+
+  private _operator?: ApiV2Operator
+  get operator(): ApiV2Operator {
+    return (this._operator ??= new ApiV2Operator({ client: this.client }))
+  }
+
+  private _touch?: ApiV2Touch
+  get touch(): ApiV2Touch {
+    return (this._touch ??= new ApiV2Touch({ client: this.client }))
+  }
+
+  private _train?: ApiV2Train
+  get train(): ApiV2Train {
+    return (this._train ??= new ApiV2Train({ client: this.client }))
+  }
+
   private _location?: ApiV2Location
   get location(): ApiV2Location {
     return (this._location ??= new ApiV2Location({ client: this.client }))
@@ -6235,7 +7516,7 @@ class ApiDevice extends NovaClawApiClient {
   public consent<ThrowOnError extends boolean = false>(
     parameters: {
       deviceID: string
-      disabled?: Array<"shell" | "files" | "upload" | "download">
+      disabled?: Array<"shell" | "files" | "upload" | "download" | "desktop">
       disclosed?: boolean
     },
     options?: Options<never, ThrowOnError>,

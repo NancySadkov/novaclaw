@@ -1,5 +1,5 @@
+import { Directory } from "./util/directory"
 import path from "path"
-import fsSync from "fs"
 import os from "os"
 import { Context, Effect, Layer } from "effect"
 import { Flock } from "./util/flock"
@@ -53,7 +53,7 @@ export const ensureDirectories = (directories: readonly string[]): readonly Dire
       continue
     }
     try {
-      fsSync.mkdirSync(directory, { recursive: true })
+      Directory.ensureSync(directory)
     } catch (cause) {
       failures.push({ directory, message: cause instanceof Error ? cause.message : String(cause) })
     }

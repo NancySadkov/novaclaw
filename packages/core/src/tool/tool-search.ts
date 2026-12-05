@@ -1,8 +1,11 @@
 export * as ToolSearchTool from "./tool-search"
 
-import { Effect, Layer, Schema } from "effect"
+import { Effect, Layer, Option, Schema } from "effect"
 import { makeLocationNode } from "../effect/app-node"
+import { AgentV2 } from "../agent"
 import { Location } from "../location"
+import { Operator } from "../operator"
+import { Template } from "../template"
 import { SessionOrigin } from "../session/origin"
 import { ToolCatalogue } from "../tool-catalogue"
 import { ToolCatalogueStore } from "../tool-catalogue-store"
@@ -13,10 +16,7 @@ import { Tool } from "./tool"
 import { Tools } from "./tools"
 
 export const DESCRIPTION =
-  "Search ALL installed tools, including ones whose schemas are not in this request. Give a " +
-  "plain-language capability (for example: read a sqlite database) and it returns their " +
-  "complete callable schemas; call one by name. Use it whenever you are asked what you can " +
-  "do — the tools listed here are not all the tools you have."
+  "Find installed tools beyond those listed; returns callable schemas. Use when asked what you can do"
 
 export const name = "tool_search"
 
@@ -24,10 +24,10 @@ export const DEFAULT_LIMIT = 5
 
 export const Input = Schema.Struct({
   query: Schema.String.annotate({
-    description: "What capability you need, in plain language (for example: file a repository bug)",
+    description: "Capability in plain words",
   }),
   limit: Schema.optional(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 20 }))).annotate({
-    description: `Maximum schemas to return (default ${DEFAULT_LIMIT}, maximum 20)`,
+    description: `Default ${DEFAULT_LIMIT}`,
   }),
 })
 
@@ -60,6 +60,7 @@ export const layer = Layer.effectDiscard(
     const store = yield* ToolCatalogueStore.Service
     const outputStore = yield* ToolOutputStore.Service
     const location = yield* Location.Service
+    const agents = Option.getOrUndefined(yield* Effect.serviceOption(AgentV2.Service))
     yield* tools
       .register({
         [name]: Tool.make({
@@ -73,7 +74,8 @@ export const layer = Layer.effectDiscard(
             const allowed = new Set(deferred.map((source) => source.definition.name))
             return Effect.gen(function* () {
               const limits = yield* outputStore.limits()
-              return yield* Effect.gen(function* () {
+              const operatorName = Operator.nameIn(agents === undefined ? [] : yield* agents.all())
+              const found = yield* Effect.gen(function* () {
                 const catalogue = yield* registry.catalogue()
                 yield* store.replace(location.directory, ToolCatalogue.rows(location.directory, catalogue))
                 return yield* store.search(location.directory, input.query, input.limit ?? DEFAULT_LIMIT, allowed)
@@ -90,6 +92,7 @@ export const layer = Layer.effectDiscard(
                   })
                 }),
               )
+              return Template.fillDeep(found, { OPERATOR_NAME: operatorName })
             })
           },
         }),
@@ -101,7 +104,7 @@ export const layer = Layer.effectDiscard(
 export const node = makeLocationNode({
   name: "tool/tool-search",
   layer,
-  deps: [ToolRegistry.node, ToolCatalogueStore.node, ToolOutputStore.node, Location.node],
+  deps: [ToolRegistry.node, ToolCatalogueStore.node, ToolOutputStore.node, Location.node, AgentV2.node],
 })
 
 function resultWithin(

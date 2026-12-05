@@ -1,5 +1,5 @@
 import type { ContentPart, Prompt } from "@/context/prompt"
-import { createTextFragment, getCursorPosition, setCursorPosition } from "./editor-dom"
+import { createTextFragment, getCursorPosition, selectionBelongsElsewhere, setCursorPosition } from "./editor-dom"
 
 export type EditorCaretState = { collapsed: boolean; cursorPosition: number; textLength: number }
 
@@ -126,6 +126,7 @@ export function createEditorCore(input: { editor: () => HTMLElement; empty: () =
   }
 
   const placeCursorAtEnd = () => {
+    if (selectionBelongsElsewhere(el())) return
     el().focus()
     const range = document.createRange()
     const selection = window.getSelection()

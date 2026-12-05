@@ -11,7 +11,7 @@ name: "tool/revert",
 layer: LazyBuiltin.layer({
 definition: new ToolDefinition({
   "name": "revert",
-  "description": "UNDO file changes by restoring files to an earlier snapshot (git-backed, captured every step). Default undoes your last file-changing step; `steps: N` undoes the last N; `steps: 0` undoes only the current step's changes so far. Restores file EDITS — deletions are restored from the Trash instead. Use when an edit made things worse and you want a known-good state back.",
+  "description": "Undo file changes by restoring git-backed per-step snapshot. Restores edits; deletions restore from Trash instead",
   "inputSchema": {
     "type": "object",
     "properties": {
@@ -32,7 +32,7 @@ definition: new ToolDefinition({
             "type": "null"
           }
         ],
-        "description": "How many of your most recent file-CHANGING steps to undo (default 1). 0 undoes only the changes made so far in the CURRENT step."
+        "description": "Recent file-changing steps to undo, default 1; 0 undoes current step only"
       },
       "messageID": {
         "anyOf": [
@@ -43,7 +43,7 @@ definition: new ToolDefinition({
             "type": "null"
           }
         ],
-        "description": "Alternative to steps: revert every file change made after this message id."
+        "description": "Instead of steps: undo all file changes after this message id"
       }
     },
     "additionalProperties": false

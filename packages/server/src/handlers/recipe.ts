@@ -1,3 +1,4 @@
+import { Base64 } from "@novaclaw/core/util/base64"
 import path from "node:path"
 import { WorkProjects } from "@novaclaw/core/work-project/store"
 import { deployRecipeProject } from "@novaclaw/core/work-project/deploy"
@@ -284,12 +285,10 @@ export const RecipeHandler = handlerLayer(
           "recipe.assetWrite",
           Effect.fn(function* (ctx) {
             const { path: assetPath, content, encoding } = ctx.payload
-            if (
-              encoding === "base64" &&
-              !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(content)
-            )
+            const decoded = encoding === "base64" ? Base64.canonical(content) : Buffer.from(content, "utf8")
+            if (decoded === undefined && content !== "")
               return yield* new InvalidRequestError({ message: "Asset content is not valid base64" })
-            const bytes = encoding === "base64" ? Buffer.from(content, "base64") : Buffer.from(content, "utf8")
+            const bytes = decoded ?? Buffer.alloc(0)
             yield* Effect.tryPromise({
               try: () => Recipe.writeAsset(ctx.params.slug, assetPath, bytes),
               catch: badRequest,

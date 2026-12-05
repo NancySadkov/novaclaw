@@ -29,6 +29,12 @@ export const AffectiveDetail = Schema.Struct({
   extended: Schema.Boolean.pipe(Schema.optional),
 })
 
+export const OutcomeWords = Schema.Struct({
+  done: Schema.Array(Schema.String).pipe(Schema.optional),
+  nothing: Schema.Array(Schema.String).pipe(Schema.optional),
+  failed: Schema.Array(Schema.String).pipe(Schema.optional),
+})
+
 export const Color = Schema.Union([
   Schema.String.check(Schema.isPattern(/^#[0-9a-fA-F]{6}$/)),
   Schema.Literals(["primary", "secondary", "accent", "success", "warning", "error", "info"]),
@@ -52,10 +58,22 @@ export class Info extends Schema.Class<Info>("ConfigV2.Agent")({
   emojiReactions: Schema.Boolean.pipe(Schema.optional),
   touchDelivery: Schema.Boolean.pipe(Schema.optional),
   touchArrival: Schema.Literals(["thought", "tool"]).pipe(Schema.optional),
+  emotions: Schema.Boolean.pipe(Schema.optional),
+  emotionVoice: Schema.Literals(["text", "caps"]).pipe(Schema.optional),
+  emotionSynonyms: Schema.Record(Schema.String, Schema.String).pipe(Schema.optional),
+  sensitivity: Schema.Struct({ faint: Schema.Finite, clear: Schema.Finite, overwhelming: Schema.Finite }).pipe(Schema.optional),
   visceralMode: Schema.Boolean.pipe(Schema.optional),
-  visceralSyntax: Schema.Literals(["acting", "bracket", "tilde"]).pipe(Schema.optional),
-  visceralMark: Schema.String.pipe(Schema.optional),
   worldActions: Schema.Array(Schema.String).pipe(Schema.optional),
+  visceralDiary: Schema.Boolean.pipe(Schema.optional),
+  visceralReminders: Schema.Boolean.pipe(Schema.optional),
+  visceralMessenger: Schema.Boolean.pipe(Schema.optional),
+  visceralBlockOperator: Schema.Boolean.pipe(Schema.optional),
+  visceralSound: Schema.Boolean.pipe(Schema.optional),
+  visceralTools: Schema.Boolean.pipe(Schema.optional),
+  soundAutoplay: Schema.Boolean.pipe(Schema.optional),
+  outcomeWords: OutcomeWords.pipe(Schema.optional),
+  diaryPageChars: PositiveInt.pipe(Schema.optional),
+  compactionDiaryLines: NonNegativeInt.pipe(Schema.optional),
   horizonDays: HorizonDays.pipe(Schema.optional),
   scratchCleanup: Schema.Boolean.pipe(Schema.optional),
   toolLabels: Schema.Boolean.pipe(Schema.optional),
@@ -66,6 +84,10 @@ export class Info extends Schema.Class<Info>("ConfigV2.Agent")({
   kind: Schema.Literals(["agent", "chat", "human"]).pipe(Schema.optional),
   operationMode: Schema.Literals(["interactive", "unattended"]).pipe(Schema.optional),
   exitReminders: Schema.Boolean.pipe(Schema.optional),
+  waitForInput: Schema.Boolean.pipe(Schema.optional),
+  introspection: Schema.Boolean.pipe(Schema.optional),
+  waitReply: Schema.String.pipe(Schema.optional),
+  waitReplyAs: Schema.Literals(["note", "user"]).pipe(Schema.optional),
   goal: Schema.String.pipe(Schema.optional),
   teamCoordination: Schema.Boolean.pipe(Schema.optional),
   contextBudget: Schema.Boolean.pipe(Schema.optional),

@@ -13,14 +13,14 @@ describe("the registry tool", () => {
   it.effect("tables → rows → update, and the owning store sees the write", () =>
     Effect.gen(function* () {
       const store = yield* SettingsConfigStore.Service
-      yield* store.set("username", "before")
+      yield* store.set("folder_bookmarks", ["before"])
 
       const tables = yield* DbRegistryTool.run({ op: "tables" })
       expect(tables.message).toContain("runtime_setting")
       expect(tables.message).not.toContain(DbRegistryTool.FOREIGN_LABEL)
 
       const rows = yield* DbRegistryTool.run({ op: "rows", table: "runtime_setting" })
-      expect(rows.message).toContain("username")
+      expect(rows.message).toContain("folder_bookmarks")
       expect(rows.message).toContain("rowid=")
       expect(rows.message).toContain(DbRegistryTool.FOREIGN_LABEL)
 
@@ -39,7 +39,7 @@ describe("the registry tool", () => {
   it.effect("a config table is refused THROUGH THE TOOL, as a ToolFailure naming `configure`", () =>
     Effect.gen(function* () {
       const store = yield* SettingsConfigStore.Service
-      yield* store.set("username", "unchanged")
+      yield* store.set("folder_bookmarks", ["unchanged"])
       const rows = yield* DbRegistryTool.run({ op: "rows", table: "runtime_setting" })
       const rowid = Number(/rowid=(\d+)/.exec(rows.message)?.[1])
       expect(Number.isFinite(rowid)).toBe(true)
@@ -51,9 +51,9 @@ describe("the registry tool", () => {
         values: { value: JSON.stringify("written-by-agent") },
       }).pipe(Effect.flip)
       expect(error.message).toContain("`configure`")
-      expect((yield* store.all()).username).toBe("unchanged")
+      expect((yield* store.all()).folder_bookmarks).toEqual(["unchanged"])
 
-      expect((yield* DbRegistryTool.run({ op: "rows", table: "runtime_setting" })).message).toContain("username")
+      expect((yield* DbRegistryTool.run({ op: "rows", table: "runtime_setting" })).message).toContain("folder_bookmarks")
     }),
   )
 
@@ -67,7 +67,7 @@ describe("the registry tool", () => {
   it.effect("a page is bounded and a wide cell is truncated", () =>
     Effect.gen(function* () {
       const store = yield* SettingsConfigStore.Service
-      yield* store.set("username", "x".repeat(DbRegistryTool.MAX_CELL_CHARS * 3))
+      yield* store.set("folder_bookmarks", ["x".repeat(DbRegistryTool.MAX_CELL_CHARS * 3)])
       const rows = yield* DbRegistryTool.run({ op: "rows", table: "runtime_setting", limit: 100_000 })
       for (const line of rows.message.split("\n"))
         expect(line.length).toBeLessThanOrEqual(DbRegistryTool.MAX_CELL_CHARS * 4)

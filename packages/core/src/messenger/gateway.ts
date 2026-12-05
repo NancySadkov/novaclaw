@@ -1,5 +1,6 @@
 export * as MessengerGateway from "./gateway"
 
+import { Directory } from "../util/directory"
 import fs from "node:fs/promises"
 import path from "node:path"
 import { Cause, Clock, Context, Duration, Effect, Fiber, FiberSet, Layer, Semaphore, Stream } from "effect"
@@ -30,6 +31,8 @@ import { MessengerDrivers } from "./drivers"
 import { MessengerPace } from "./pace"
 import { MessengerPipeline } from "./pipeline"
 import { MessengerStore } from "./store"
+import { MessengerSensing } from "./sensing"
+import { OperatorBlock } from "../visceral/operator-block"
 import { MessengerOwnership } from "./ownership"
 
 
@@ -81,7 +84,7 @@ export const invitationOf = (inbound: boolean | "unknown", bound: boolean | "unk
 const COLD_START_UNKNOWABLE =
   "I couldn't send that: this instance's messenger database can't be read, so I can't tell whether " +
   "this conversation was started by the other person. Writing to someone uninvited can get the " +
-  "account flagged, so nothing was sent and nothing was lost. Ask the user to check " +
+  "account flagged, so nothing was sent and nothing was lost. Ask the operator to check " +
   "Officer Settings → Messengers before trying again."
 
 const INITIATION_UNCOUNTABLE =
@@ -113,7 +116,7 @@ const researchRefusal = (
   proposed: Messenger.SourceAccess,
 ): string => {
   const keepOut =
-    "Read it as correspondence if the user asked you to, but keep it out of anything that leaves this chat."
+    "Read it as correspondence if the operator asked you to, but keep it out of anything that leaves this chat."
   if (decision.access === "private")
     return decision.by === "user"
       ? `"${title}" is marked as private correspondence, so it can't be read as a research source or cited. ${keepOut}`
@@ -121,13 +124,13 @@ const researchRefusal = (
           `research source or cited. ${keepOut}`
   if (decision.by === "user")
     return (
-      `"${title}" is marked as unclear — the user has looked at it and did not say it was public — so it ` +
+      `"${title}" is marked as unclear — the operator has looked at it and did not say it was public — so it ` +
       `can't be cited as a source. ${keepOut}`
     )
   return (
     `Nobody has said whether "${title}" is public, so it can't be cited as a source yet` +
-    (proposed === "public" ? " — the driver thinks it is public, but that's a guess, not the user's word" : "") +
-    `. Ask the user to mark it public in Officer Settings → Messengers, or read it as correspondence. ${keepOut}`
+    (proposed === "public" ? " — the driver thinks it is public, but that's a guess, not the operator's word" : "") +
+    `. Ask the operator to mark it public in Officer Settings → Messengers, or read it as correspondence. ${keepOut}`
   )
 }
 
@@ -189,7 +192,21 @@ export interface Interface {
     readonly chatID: string
     readonly act: MessengerDriverContract.ModerationAct
   }) => Effect.Effect<ModerationOutcome>
+  readonly messageContact: (input: ContactAddress & { readonly text: string }) => Effect.Effect<ContactOutcome>
+  readonly blockContact: (input: ContactAddress) => Effect.Effect<ContactOutcome>
 }
+
+export interface ContactAddress {
+  readonly agentID: string
+  readonly platform: string
+  readonly contact: string
+}
+
+export type ContactOutcome = { readonly kind: "done" } | { readonly kind: "refused"; readonly reason: string }
+
+export const platformOf = (driverID: string): string => driverID.split("-")[0] ?? driverID
+
+const sameName = (left: string, right: string): boolean => left.trim().toLowerCase() === right.trim().toLowerCase()
 
 export class Service extends Context.Service<Service, Interface>()("@novaclaw/v2/MessengerGateway") {}
 
@@ -550,7 +567,7 @@ const build = (options: Options) =>
           const dir = path.join(directory, "downloads")
           const target = path.join(dir, `${Date.now().toString(36)}-${name}`)
           const wrote = yield* Effect.tryPromise(async () => {
-            await fs.mkdir(dir, { recursive: true })
+            await Directory.ensure(dir)
             await fs.writeFile(target, outcome.data!)
           }).pipe(
             Effect.as(true),
@@ -862,6 +879,24 @@ const build = (options: Options) =>
       origin: PromptOrigin | undefined,
       files: readonly FileAttachment[],
     ) =>
+      Effect.gen(function* () {
+        if (origin?.via !== "messenger" || origin.trust !== "operator") return undefined
+        const owner = yield* sessions.get(sessionID).pipe(Effect.orElseSucceed(() => undefined))
+        return owner?.agent === undefined ? undefined : OperatorBlock.blockedUntil(String(owner.agent), Date.now())
+      }).pipe(
+        Effect.flatMap((blockedUntil) =>
+          blockedUntil !== undefined ? reply(connection, chatID, OperatorBlock.refusalOf(blockedUntil)) : deliverTurn(sessionID, text, origin, files, connection, chatID),
+        ),
+      )
+
+    const deliverTurn = (
+      sessionID: Session.ID,
+      text: string,
+      origin: PromptOrigin | undefined,
+      files: readonly FileAttachment[],
+      connection: Connection,
+      chatID: string,
+    ) =>
       sessions
         .prompt({
           sessionID,
@@ -1092,8 +1127,11 @@ const build = (options: Options) =>
       Stream.runForEach((payload) =>
         Effect.gen(function* () {
           const bound = yield* store.bindingsForSession(payload.data.sessionID).pipe(Effect.orElseSucceed(() => []))
+          const owner = bound.length === 0 ? undefined : yield* sessions.get(payload.data.sessionID as Session.ID).pipe(Effect.orElseSucceed(() => undefined))
+          const sensed = owner?.agent !== undefined && MessengerSensing.senses(String(owner.agent))
           for (const binding of bound) {
             if (binding.status !== "active" || binding.trust === "audience") continue
+            if (sensed && binding.trust !== "operator") continue
             const entry = entries.get(binding.accountID)
             if (entry?.connection === undefined) continue
             yield* paceSend(
@@ -1314,7 +1352,62 @@ const build = (options: Options) =>
     yield* Effect.yieldNow
     yield* reload().pipe(Effect.ignore)
 
+    type Addressed =
+      | { readonly refused: string }
+      | { readonly account: Messenger.AccountInfo; readonly contact: MessengerStore.ContactInfo | undefined; readonly chat: Messenger.ChatInfo | undefined }
+    const addressed = (input: ContactAddress): Effect.Effect<Addressed> =>
+      Effect.gen(function* () {
+        const listed = yield* MessengerStore.attempted(store.listAccounts())
+        const mine = (listed.value ?? []).filter((account) => account.agentID === input.agentID && account.enabled)
+        const accounts = mine.filter(
+          (account) =>
+            sameName(platformOf(account.driverID), input.platform) || sameName(account.driverID, input.platform) || sameName(account.label, input.platform),
+        )
+        if (accounts.length === 0) {
+          const known = [...new Set(mine.map((account) => platformOf(account.driverID)))]
+          return {
+            refused: known.length === 0 ? "you have no messenger account" : `you have no ${input.platform} account; yours: ${known.join(", ")}`,
+          }
+        }
+        for (const account of accounts) {
+          const contacts = yield* store.listContacts(account.id)
+          const chats = yield* store.listChats(account.id)
+          const contact = contacts.find((each) => sameName(each.name, input.contact) || each.senderID === input.contact.trim())
+          const chat =
+            chats.find((each) => each.chatID === (contact?.senderID ?? input.contact.trim())) ??
+            chats.find((each) => each.kind === "dm" && sameName(each.title, input.contact)) ??
+            chats.find((each) => sameName(each.title, input.contact))
+          if (contact !== undefined || chat !== undefined) return { account, contact, chat }
+        }
+        const names = (yield* Effect.forEach(accounts, (account) => store.listChats(account.id))).flat().map((chat) => chat.title)
+        return {
+          refused: `no ${input.platform} contact called ${input.contact}${names.length === 0 ? "" : `; known: ${[...new Set(names)].slice(0, 12).join(", ")}`}`,
+        }
+      })
+
     const service = Service.of({
+      messageContact: (input) =>
+        Effect.gen(function* () {
+          const found = yield* addressed(input)
+          if ("refused" in found) return { kind: "refused", reason: found.refused } satisfies ContactOutcome
+          if (found.contact?.trust === "blocked") return { kind: "refused", reason: `${input.contact} is blocked` } satisfies ContactOutcome
+          const chatID = found.chat?.chatID ?? found.contact!.senderID
+          const sent = yield* service.send({ accountID: found.account.id, chatID, text: input.text })
+          return sent.kind === "sent" ? ({ kind: "done" } satisfies ContactOutcome) : ({ kind: "refused", reason: sent.reason } satisfies ContactOutcome)
+        }),
+      blockContact: (input) =>
+        Effect.gen(function* () {
+          const found = yield* addressed(input)
+          if ("refused" in found) return { kind: "refused", reason: found.refused } satisfies ContactOutcome
+          yield* store.upsertContact({
+            accountID: found.account.id,
+            senderID: found.contact?.senderID ?? found.chat!.chatID,
+            name: found.contact?.name ?? found.chat!.title,
+            trust: "blocked",
+            pairedAt: found.contact?.pairedAt,
+          })
+          return { kind: "done" } satisfies ContactOutcome
+        }),
       status: () => Effect.sync(() => new Map([...entries].map(([id, entry]) => [id, entry.status]))),
       reload,
       mintPairingCode: (accountID, trust) =>

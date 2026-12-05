@@ -114,18 +114,19 @@ describe("Watcher re-subscribes when watcher.ignore changes", () => {
     const fake = new FakeHost()
     const config = mutableConfig()
     return Effect.gen(function* () {
+      yield* settled()
+      expect(fake.calls).toHaveLength(1)
       const created = Watcher.subscriptionsCreated()
       const live = Watcher.liveSubscriptions()
-      yield* settled()
 
       for (const pattern of ["a", "b", "c"]) {
         config.state.ignore = [pattern]
         yield* settled()
       }
 
-      expect(Watcher.subscriptionsCreated() - created).toBe(4)
+      expect(Watcher.subscriptionsCreated() - created).toBe(3)
       expect(fake.calls).toHaveLength(4)
-      expect(Watcher.liveSubscriptions() - live).toBe(1)
+      expect(Watcher.liveSubscriptions() - live).toBe(0)
       expect(fake.liveCalls).toEqual([fake.calls[3]!])
       expect(fake.calls[3]!.ignore).toContain("c")
     }).pipe(provide(fake, config.layer))

@@ -1,3 +1,4 @@
+import { Directory } from "@novaclaw/core/util/directory"
 import path from "node:path"
 import fs from "node:fs/promises"
 import os from "node:os"
@@ -336,12 +337,12 @@ export const layer = Layer.effect(
         yield* Effect.promise(async () => {
           const staging = `${paths.runtimeRoot}.installing`
           await fs.rm(staging, { recursive: true, force: true })
-          await fs.mkdir(staging, { recursive: true })
+          await Directory.ensure(staging)
           await extract(paths.runtimeArchive, { dir: staging })
           if (!(await exists(path.join(staging, "llama-server.exe"))))
             throw new Error("The verified llama.cpp archive did not contain llama-server.exe.")
           await fs.rm(paths.runtimeRoot, { recursive: true, force: true })
-          await fs.mkdir(path.dirname(paths.runtimeRoot), { recursive: true })
+          await Directory.ensure(path.dirname(paths.runtimeRoot))
           await fs.rename(staging, paths.runtimeRoot)
         })
       }
@@ -365,7 +366,7 @@ export const layer = Layer.effect(
       }
 
       yield* Effect.promise(async () => {
-        await fs.mkdir(paths.root, { recursive: true })
+        await Directory.ensure(paths.root)
         await fs.writeFile(
           paths.selected,
           `${JSON.stringify({ profileID: QWEN_PROFILE.id, context: selectedContext, selectedAt: Date.now() }, null, 2)}\n`,

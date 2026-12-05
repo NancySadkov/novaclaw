@@ -158,6 +158,24 @@ describe("ToolRegistry settlement of an unadvertised name", () => {
     }),
   )
 
+  it.effect("an identical call runs a bounded number of times per step, a failed one does not count, and a new step starts afresh", () =>
+    Effect.gen(function* () {
+      const service = yield* ToolRegistry.Service
+      yield* service.register({ read: echo() })
+      const materialized = yield* service.materialize()
+      for (let index = 0; index < ToolRegistry.MAX_SAME_CALLS; index++)
+        expect((yield* materialized.settle(call("read"))).result.type).toBe("json")
+      const over = yield* materialized.settle(call("read"))
+      expect(over.result.type).toBe("error")
+      expect(message(over)).toContain(`Not run: this exact read call already ran ${ToolRegistry.MAX_SAME_CALLS} times in this reply`)
+      for (let index = 0; index < ToolRegistry.MAX_SAME_CALLS + 2; index++)
+        expect((yield* materialized.settle(call("missing"))).result.type).toBe("error")
+      expect(message(yield* materialized.settle(call("missing")))).not.toContain("Not run: this exact")
+      const fresh = yield* service.materialize()
+      expect((yield* fresh.settle(call("read"))).result.type).toBe("json")
+    }),
+  )
+
   it.effect("does not invent a horizon when nothing is registered", () =>
     Effect.gen(function* () {
       const service = yield* ToolRegistry.Service

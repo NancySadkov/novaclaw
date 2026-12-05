@@ -39,7 +39,7 @@ describe("PATCH /config refuses an unknown top-level key", () => {
         const res = yield* requestInDirectory(
           "/config",
           test.directory,
-          json({ username: "must-not-land", provider_preset: { spark: { baseURL: "http://x" } } }),
+          json({ folder_bookmarks: ["must-not-land"], provider_preset: { spark: { baseURL: "http://x" } } }),
         )
         const body: Record<string, unknown> = JSON.parse(yield* res.text)
 
@@ -51,8 +51,8 @@ describe("PATCH /config refuses an unknown top-level key", () => {
 
         const after = yield* requestInDirectory("/config", test.directory)
         expect(after.status).toBe(200)
-        const stored: { username?: string } = JSON.parse(yield* after.text)
-        expect(stored.username).not.toBe("must-not-land")
+        const stored: { folder_bookmarks?: string[] } = JSON.parse(yield* after.text)
+        expect(stored.folder_bookmarks).not.toEqual(["must-not-land"])
       }),
     { git: true, config: { formatter: false } },
   )
@@ -81,12 +81,12 @@ describe("PATCH /config refuses an unknown top-level key", () => {
         const res = yield* requestInDirectory(
           "/config",
           test.directory,
-          json({ $schema: "https://novaclaw.app/config.json", username: "patched-user", formatter: false }),
+          json({ $schema: "https://novaclaw.app/config.json", folder_bookmarks: ["patched-user"], formatter: false }),
         )
         const body: Record<string, unknown> = JSON.parse(yield* res.text)
 
         expect(res.status).toBe(200)
-        expect(body).toMatchObject({ username: "patched-user", formatter: false })
+        expect(body).toMatchObject({ folder_bookmarks: ["patched-user"], formatter: false })
       }),
     { git: true, config: { formatter: false } },
   )
@@ -113,18 +113,18 @@ describe("PATCH /config refuses a null value", () => {
     "global route: 400 naming the path, pointing at the remove verb, and nothing written",
     () =>
       Effect.gen(function* () {
-        const res = yield* request(GlobalPaths.config, json({ username: "must-not-land", user_profile: { enabled: null } }))
+        const res = yield* request(GlobalPaths.config, json({ folder_bookmarks: ["must-not-land"], community: { enabled: null } }))
         const body: Record<string, unknown> = JSON.parse(yield* res.text)
 
         expect(res.status).toBe(400)
         expect(body._tag).toBe("InvalidRequestError")
         expect(body.kind).toBe(NULL_CONFIG_VALUE_KIND)
-        expect(body.message).toContain("user_profile.enabled")
+        expect(body.message).toContain("community.enabled")
         expect(body.message).toContain("/api/config/remove")
 
         const after = yield* request(GlobalPaths.config)
-        const stored: { username?: string } = JSON.parse(yield* after.text)
-        expect(stored.username).not.toBe("must-not-land")
+        const stored: { folder_bookmarks?: string[] } = JSON.parse(yield* after.text)
+        expect(stored.folder_bookmarks).not.toEqual(["must-not-land"])
       }),
     { git: true, config: { formatter: false } },
   )
@@ -134,7 +134,7 @@ describe("PATCH /config refuses a null value", () => {
     () =>
       Effect.gen(function* () {
         const test = yield* TestInstance
-        const res = yield* requestInDirectory("/config", test.directory, json({ user_profile: { name: null } }))
+        const res = yield* requestInDirectory("/config", test.directory, json({ community: { name: null } }))
         const body: Record<string, unknown> = JSON.parse(yield* res.text)
 
         expect(res.status).toBe(400)
@@ -148,7 +148,7 @@ describe("PATCH /config refuses a null value", () => {
     "the wire admits null: a bad value for the SAME field is refused as `boolean | null`",
     () =>
       Effect.gen(function* () {
-        const res = yield* request(GlobalPaths.config, json({ user_profile: { enabled: "yes" } }))
+        const res = yield* request(GlobalPaths.config, json({ community: { enabled: "yes" } }))
         const body: Record<string, unknown> = JSON.parse(yield* res.text)
         expect(res.status).toBe(400)
         expect(JSON.stringify(body)).toContain("boolean | null")
@@ -187,16 +187,16 @@ describe("the guard actually bites (negative control)", () => {
   })
 
   test("the TYPE side rejects null — which is the half `merge-patch.ts`'s ruling cites", () => {
-    expect(() => Schema.decodeUnknownSync(ConfigV2.Info)({ user_profile: { enabled: null } })).toThrow()
+    expect(() => Schema.decodeUnknownSync(ConfigV2.Info)({ community: { enabled: null } })).toThrow()
   })
 
   test("nullConfigPaths finds every null by path, and stays out of arrays", () => {
-    expect(nullConfigPaths({ user_profile: { enabled: null } })).toEqual([["user_profile", "enabled"]])
+    expect(nullConfigPaths({ community: { enabled: null } })).toEqual([["community", "enabled"]])
     expect(nullConfigPaths({ agents: { nova: { model: null, prompt: null } } })).toEqual([
       ["agents", "nova", "model"],
       ["agents", "nova", "prompt"],
     ])
-    expect(nullConfigPaths({ user_profile: { enabled: true }, username: "nancy" })).toEqual([])
+    expect(nullConfigPaths({ community: { enabled: true }, folder_bookmarks: ["nancy"] })).toEqual([])
     expect(nullConfigPaths({ instructions: [null] })).toEqual([])
     expect(nullConfigPaths([null])).toEqual([])
     expect(nullConfigPaths(null)).toEqual([])

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { readFailingNames, readSkipCount, readTestCount, stripAnsi } from "./test-output"
+import { readFailingNames, readShardCounts, readSkipCount, readTestCount, stripAnsi } from "./test-output"
 
 describe("test output parsing", () => {
   test("one failed test repeated in Bun's recap remains one ledger identity", () => {
@@ -38,5 +38,18 @@ describe("test output parsing", () => {
     expect(readTestCount(`${ansi}[2mRan 12 tests across 3 files.\x1b[0m`)).toBe(12)
     expect(readTestCount(`10 pass\n 2 skip\n 0 fail\nRan 12 tests across 3 files.`)).toBe(10)
     expect(readTestCount("12 pass\n12 tests")).toBeUndefined()
+  })
+})
+
+describe("a unit's counts come from its summaries, never from whether it passed", () => {
+  const failedShard = "test/a.test.ts:\n(fail) a > b [1ms]\n 165 pass\n 3 fail\nRan 168 tests across 12 files. [24.88s]"
+  const passedShard = " 117 pass\n 0 fail\nRan 117 tests across 11 files. [16.02s]"
+
+  test("a shard with failing tests still reports a completed count", () => {
+    expect(readShardCounts([failedShard, passedShard])).toEqual({ skipped: 0, testCount: 285 })
+  })
+
+  test("only a shard with no Bun summary makes the unit's count unreadable", () => {
+    expect(readShardCounts([failedShard, "error: process exited 3"])).toEqual({ skipped: undefined, testCount: undefined })
   })
 })

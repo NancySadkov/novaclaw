@@ -26,7 +26,7 @@ export const Input = Schema.Union([
 export const Output = Schema.String
 
 export const description =
-  "List, view, add, edit, enable, disable, or delete personal Nudges for yourself or an officer below you in the reporting chain. A nudge may run a bounded bash command in $(...) at delivery. Before-tool nudges require nudge confirm before retrying the same call."
+  "Manage personal Nudges for self or officer below you. Text is NCM template: #<DATE>, #<WEEKDAY>, #<TIME>, #<AGENT_NAME> and other default variables filled at delivery; #(command) inserts bounded bash output. Before-tool nudge: nudge confirm before retrying same call"
 
 export const metadata = { description, input: Input, output: Output, sideEffect: "idempotent-write" } as const
 const failure = (message: string) => new ToolFailure({ message })
@@ -62,17 +62,7 @@ export const layer = Layer.effectDiscard(
                 const colleagues = yield* roster.all()
                 const requestedTarget = "target" in input ? input.target : undefined
                 const target = requestedTarget === undefined ? self : AgentV2.idOf(colleagues, requestedTarget)
-                const byID = new Map(colleagues.map((agent) => [String(agent.id), agent]))
-                let cursor = byID.get(target)
-                let authorized = target === self
-                const visited = new Set<string>()
-                while (!authorized && cursor && !visited.has(String(cursor.id))) {
-                  visited.add(String(cursor.id))
-                  const superior = String(cursor.superior ?? AgentV2.NOVA_ID)
-                  authorized = superior === self
-                  cursor = byID.get(superior)
-                }
-                if (!authorized)
+                if (!AgentV2.governs(self, target, colleagues))
                   return yield* failure("Nothing changed: you may manage only your own nudges and those of officers below you.")
 
                 const allAgentLayers = yield* agents.agents()

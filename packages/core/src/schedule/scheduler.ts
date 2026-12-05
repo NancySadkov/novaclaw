@@ -19,6 +19,12 @@ import { ScratchHorizon } from "../scratch/horizon"
 import type { EpochMillis } from "./recurrence"
 import { ScheduleStore } from "./store"
 import { Log } from "@novaclaw/schema/log"
+import { InstanceClock } from "../instance-clock"
+import * as ReminderRinger from "../reminder/ringer"
+import { BashJobs } from "../tool/bash-jobs"
+import { Senses } from "../visceral/senses"
+import { VisceralTools } from "../visceral/tools"
+import { SessionExecution } from "../session/execution"
 
 type Db = Database.Interface["db"]
 
@@ -140,6 +146,7 @@ export const layer = Layer.effect(
     const agents = yield* AgentConfigStore.Service
     const events = yield* EventV2.Service
     const nudges = yield* NudgeService.Service
+    const execution = yield* SessionExecution.Service
     const superiorOf = Effect.fn("ScheduleScheduler.superiorOf")(function* (agent: string) {
       if (agent === AgentV2.NOVA_ID) return undefined
       const roster = yield* agents.agents()
@@ -235,6 +242,61 @@ export const layer = Layer.effect(
       Effect.delay(Duration.seconds(5)),
       Effect.forkScoped,
     )
+    const liveChatOf = (agent: string) =>
+      db
+        .select({ id: SessionTable.id })
+        .from(SessionTable)
+        .where(and(eq(SessionTable.agent, AgentV2.ID.make(agent)), isNull(SessionTable.parent_id), isNull(SessionTable.time_archived)))
+        .get()
+        .pipe(
+          Effect.map((row) => row?.id as string | undefined),
+          Effect.orElseSucceed(() => undefined),
+        )
+    const stillOpen = (sessionID: string) =>
+      db
+        .select({ id: SessionTable.id })
+        .from(SessionTable)
+        .where(and(eq(SessionTable.id, SessionSchema.ID.make(sessionID)), isNull(SessionTable.time_archived)))
+        .get()
+        .pipe(
+          Effect.map((row) => row !== undefined),
+          Effect.orElseSucceed(() => false),
+        )
+    yield* Effect.gen(function* () {
+      const roster = yield* agents.agents()
+      yield* ReminderRinger.ring({
+        db,
+        now: yield* InstanceClock.now(db),
+        viscerals: (agent) =>
+          Effect.sync(
+            () => (AgentConfigStore.fold(roster[agent] ?? []) as { readonly visceralMode?: unknown } | undefined)?.visceralMode === true,
+          ),
+        sessionFor: (reminder) =>
+          stillOpen(reminder.sessionID).pipe(
+            Effect.flatMap((open) => (open ? Effect.succeed(reminder.sessionID) : liveChatOf(reminder.agent))),
+          ),
+        wake: (sessionID) => execution.wake(SessionSchema.ID.make(sessionID)),
+      })
+    }).pipe(
+      Effect.catchCause((cause) => Log.event("instance.reminder.tick.failed", { "instance.cause": Log.fault(cause) })),
+      Effect.repeat(Schedule.spaced(Duration.millis(ReminderRinger.RING_INTERVAL_MS))),
+      Effect.delay(Duration.seconds(2)),
+      Effect.forkScoped,
+    )
+    yield* Effect.gen(function* () {
+      for (const ended of yield* BashJobs.endedUntold(db)) {
+        yield* BashJobs.told(db, ended.id)
+        if (!(yield* stillOpen(ended.sessionID))) continue
+        yield* Senses.feel(db, ended.sessionID, { source: Senses.KEPT_SOURCE, text: VisceralTools.endedNote(ended) })
+        yield* Log.event("session.shell.told", { "session.id": ended.sessionID })
+        yield* execution.wake(SessionSchema.ID.make(ended.sessionID))
+      }
+    }).pipe(
+      Effect.catchCause((cause) => Log.event("instance.shell.tell.failed", { "instance.cause": Log.fault(cause) })),
+      Effect.repeat(Schedule.spaced(Duration.millis(ReminderRinger.RING_INTERVAL_MS))),
+      Effect.delay(Duration.seconds(2)),
+      Effect.forkScoped,
+    )
     return Service.of({ running: true })
   }),
 )
@@ -242,7 +304,7 @@ export const layer = Layer.effect(
 export const node = makeGlobalNode({
   service: Service,
   layer,
-  deps: [Database.node, SessionV2.node, AgentConfigStore.node, EventV2.node, NudgeService.node],
+  deps: [Database.node, SessionV2.node, AgentConfigStore.node, EventV2.node, NudgeService.node, SessionExecution.node],
 })
 
 export const sharedServiceNode = makeGlobalNode({
@@ -254,6 +316,7 @@ export const sharedServiceNode = makeGlobalNode({
     LayerNode.external(AgentConfigStore.Service, tags.values.global),
     LayerNode.external(EventV2.Service, tags.values.global),
     LayerNode.external(NudgeService.Service, tags.values.global),
+    LayerNode.external(SessionExecution.Service, tags.values.global),
   ],
 })
 

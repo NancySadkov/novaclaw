@@ -926,8 +926,12 @@ export const makeSessionGroups = <
       .add(
         HttpApiEndpoint.post("session.touch", "/api/session/:sessionID/touch", {
           params: { sessionID: Session.ID },
-          payload: Schema.Struct({ touch: Schema.String, intensity: Schema.Finite.pipe(Schema.optional) }),
-          success: Schema.Struct({ felt: Schema.Boolean }),
+          payload: Schema.Struct({ touch: Schema.String, manner: Schema.String.pipe(Schema.optional) }),
+          success: Schema.Struct({
+            felt: Schema.Boolean,
+            held: Schema.Boolean.pipe(Schema.optional),
+            muted: Schema.Boolean.pipe(Schema.optional),
+          }),
           error: SessionNotFoundError,
         })
           .middleware(sessionLocationMiddleware)
@@ -936,7 +940,111 @@ export const makeSessionGroups = <
               identifier: "v2.session.touch",
               summary: "Touch a colleague",
               description:
-                "The owner touches the colleague of this session with one touch from the touch palette, at an intensity from 0 to 1. The colleague feels it inside its thinking at once, mid-thought or mid-reply, and an idle colleague wakes to it. Answers felt false when the colleague has touch switched off or the touch is not on the palette.",
+                "The owner touches the colleague of this session with one touch from the touch palette, given in one manner: gently, casually, sensually, intensely or roughly (without one, the touch's usual manner). The colleague feels it inside its thinking at once, mid-thought or mid-reply, and an idle colleague wakes to it. A touch with an action also restrains or frees the colleague: hold stops it acting (no shell, files, computer or web, while talking, thinking, remembering and scheduling still work), release lets it act again, mute keeps what it says from reaching anyone (it still thinks and uses every tool), unmute lets it speak again. Answers felt false when the colleague has touch switched off or the touch is not on the palette; held and muted are the colleague's state after the touch.",
+            }),
+          ),
+      )
+      .add(
+        HttpApiEndpoint.get("session.restraint", "/api/session/:sessionID/restraint", {
+          params: { sessionID: Session.ID },
+          success: Schema.Struct({ held: Schema.Boolean, muted: Schema.Boolean }),
+          error: SessionNotFoundError,
+        })
+          .middleware(sessionLocationMiddleware)
+          .annotateMerge(
+            OpenApi.annotations({
+              identifier: "v2.session.restraint",
+              summary: "Whether a colleague is held or muted",
+              description:
+                "Held: the colleague cannot act (no shell, files, computer or web) until a release touch. Muted: nothing it says reaches anyone until an unmute touch; it still thinks and uses every tool. Both are set by touches with a hold, release, mute or unmute action and last until changed or the chat is cleared.",
+            }),
+          ),
+      )
+      .add(
+        HttpApiEndpoint.post("session.excite", "/api/session/:sessionID/excite", {
+          params: { sessionID: Session.ID },
+          payload: Schema.Struct({
+            emotion: Schema.String.pipe(Schema.optional),
+            strength: Schema.Finite.pipe(Schema.optional),
+            subject: Schema.String.pipe(Schema.optional),
+            template: Schema.String.pipe(Schema.optional),
+            pulse: Schema.String.pipe(Schema.optional),
+            reflex: Schema.String.pipe(Schema.optional),
+            reflexAt: Schema.Finite.pipe(Schema.optional),
+            dynamics: Schema.Unknown.pipe(Schema.optional),
+            set: Schema.Finite.pipe(Schema.optional),
+            lock: Schema.Boolean.pipe(Schema.optional),
+            part: Schema.Literals(["sharp", "lingering", "cap", "floor"]).pipe(Schema.optional),
+            fade: Schema.Finite.pipe(Schema.optional),
+            closed: Schema.Boolean.pipe(Schema.optional),
+            scale: Schema.Finite.pipe(Schema.optional),
+            realTime: Schema.Boolean.pipe(Schema.optional),
+            forget: Schema.Boolean.pipe(Schema.optional),
+            every: Schema.Finite.pipe(Schema.optional),
+            halfLife: Schema.Union([Schema.Finite, Schema.Literal("never")]).pipe(Schema.optional),
+            grade: Schema.Literals(["faint", "mild", "clear", "strong", "overwhelming"]).pipe(Schema.optional),
+            cap: Schema.Finite.pipe(Schema.optional),
+          }),
+          success: Schema.Struct({ felt: Schema.Boolean }),
+          error: SessionNotFoundError,
+        })
+          .middleware(sessionLocationMiddleware)
+          .annotateMerge(
+            OpenApi.annotations({
+              identifier: "v2.session.excite",
+              summary: "Stir a feeling in a colleague",
+              description:
+                "Excites one emotion (pain, love, surprise, grief, or a name of your own) in the colleague of this session, at a strength from 0 to 1; a negative strength soothes it instead. The feeling then lives on its own: it is injected into the colleague's thinking as it generates, often at first and more rarely as it fades, worded by the template (first time) and the pulse (later), with %E%, %LEVEL%, %EMOTION%, %FEELING%, %SUBJECT%, %ABOUT%, %SOURCE%, %ELAPSED%, %COUNT% and %URGE% filled in. A reflex is added once when the feeling is at least reflexAt. dynamics tunes its layers (half-lives on the token or wall clock, phasic or lingering), threshold, curve, habituation, trigger gain, refractory gap, model or real time, and steady, jittered or Poisson timing. set puts the feeling straight at a level from 0 to 1 instead, and lock true holds it there (no fading, no stirring, no soothing) until lock false lets it live again. part narrows set and lock to the sharp part (its strength E: what is still written into its thinking), the lingering part (its mood), or the ends of the strength segment: cap (the most strength can reach; 0.20 for every new feeling) and floor (the least it falls to; 0); strength always stays between them, and they never limit the lingering part; without part they apply to the whole feeling, and lock true freezes it. every is N, the tokens between its lines at full strength (at least 1): at strength E a line comes every N/E tokens, never at 0, and no more often than the injection budget (a fifth of what the colleague writes) allows. halfLife is the half-life of its lingering part in seconds, from 1 second to 100 years, or never. fade is how much of its strength the feeling loses each time it is felt, from 0 to 0.95. scale is how many tokens one of its lines may take at full strength (a line takes strength x scale). realTime true lets its strength fade with the clock while the colleague is stopped; otherwise it fades only with the tokens the colleague writes. closed true stops the colleague's own feelings from starting (its thinking, touch, rebounds); feelings you add or change here still work; closed false opens them again; emotion is not needed for it. forget true removes the feeling for good: nothing else ever removes one, a feeling at 0 stays, asleep, with its settings. A feeling never wakes a stopped or waiting colleague; it waits until the colleague next works. Answers felt false when the colleague has Visceral mode or Emotions off.",
+            }),
+          ),
+      )
+      .add(
+        HttpApiEndpoint.get("session.affect", "/api/session/:sessionID/affect", {
+          params: { sessionID: Session.ID },
+          success: Schema.Struct({
+            on: Schema.Boolean,
+            closed: Schema.Boolean,
+            mood: Schema.String,
+            face: Schema.String,
+            felt: Schema.Array(
+              Schema.Struct({
+                emotion: Schema.String,
+                name: Schema.String,
+                icon: Schema.String,
+                subject: Schema.String,
+                intensity: Schema.Finite,
+                phasic: Schema.Finite,
+                tonic: Schema.Finite,
+                fires: Schema.Finite,
+                latched: Schema.Boolean,
+                locked: Schema.Boolean,
+                sharpLocked: Schema.Boolean,
+                lingeringLocked: Schema.Boolean,
+                stings: Schema.Boolean,
+                lingers: Schema.Boolean,
+                tokens: Schema.Finite,
+                cap: Schema.Finite,
+                floor: Schema.Finite,
+                fade: Schema.Finite,
+                scale: Schema.Finite,
+                realTime: Schema.Boolean,
+                perTrigger: Schema.Finite,
+                every: Schema.Finite,
+                interval: Schema.NullOr(Schema.Finite),
+                halfLife: Schema.NullOr(Schema.Finite).pipe(Schema.optional),
+                grade: Schema.Literals(["faint", "mild", "clear", "strong", "overwhelming"]),
+              }),
+            ),
+          }),
+          error: SessionNotFoundError,
+        })
+          .middleware(sessionLocationMiddleware)
+          .annotateMerge(
+            OpenApi.annotations({
+              identifier: "v2.session.affect",
+              summary: "What a colleague feels",
+              description:
+                "Every feeling alive in the colleague of this session: how strong it is now, its sharp part (what is still injected) and its lingering part (its mood), how often it has been felt, whether it stays until something resolves it, and whether the owner has locked it or its sharp or lingering part, whether it has a sharp and a lingering part at all, and how many tokens of it have been written into the colleague's thinking. warmth is the colleague's warmth right now, cooled by pain and fear.",
             }),
           ),
       )
@@ -1059,6 +1167,22 @@ export const makeSessionGroups = <
               summary: "Read a capture of this session's provider request",
               description:
                 "The raw provider request bodies captured at dispatch — `initial` the session's first request, `latest` the most recent — for replaying the exact wire bytes (Export Prompt). These are HISTORICAL files on the agent's scratch disk, so they can predate a prompt change; a live-prompt view must read `session.promptSource` instead.",
+            }),
+          ),
+      )
+      .add(
+        HttpApiEndpoint.get("session.trainingConversation", "/api/session/:sessionID/training-conversation", {
+          params: { sessionID: Session.ID },
+          success: Schema.Struct({ data: Schema.Struct({ document: Schema.Unknown }) }),
+          error: SessionNotFoundError,
+        })
+          .middleware(sessionLocationMiddleware)
+          .annotateMerge(
+            OpenApi.annotations({
+              identifier: "v2.session.trainingConversation",
+              summary: "Export this chat as a training conversation",
+              description:
+                "The whole chat as one conversation of a persona file, in the shape a training set holds: what the colleague saw, as it saw it, with its reasoning apart from its words and each visceral's outcome in the turn the harness wrote it. Tool calls the harness made, such as a sensation, are kept as context and not learned. The file opens in the dataset editor and imports like any persona.",
             }),
           ),
       )

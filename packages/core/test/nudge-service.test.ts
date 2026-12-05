@@ -9,6 +9,7 @@ import { Database } from "@novaclaw/core/database/database"
 import { SettingsConfigStore } from "@novaclaw/core/settings-config-store"
 import { NudgeService } from "@novaclaw/core/nudge-service"
 import { Nudge } from "@novaclaw/core/nudge"
+import { NudgeDefinition } from "@novaclaw/core/nudge-definition"
 import { AgentStuck } from "@novaclaw/core/agent-stuck"
 import { SessionCompactionRequest } from "@novaclaw/core/session/compaction-request"
 import { AgentConfigStore } from "@novaclaw/core/agent-config-store"
@@ -501,7 +502,7 @@ describe("NudgeService", () => {
       yield* agents.setLayers("writer", [
         {
           nudges: [
-            { id: "inline", name: "Inline", hook: { type: "tool-call", tool: "read" }, text: "Today is $(echo 2026)." },
+            { id: "inline", name: "Inline", hook: { type: "tool-call", tool: "read" }, text: "Today is #(echo 2026)." },
           ],
         },
       ])
@@ -534,7 +535,7 @@ describe("NudgeService", () => {
               id: "bounded",
               name: "Bounded",
               hook: { type: "tool-call", tool: "read" },
-              text: "$(echo 1) $(echo 2) $(echo 3) $(echo 4) $(echo 5)",
+              text: "#(echo 1) #(echo 2) #(echo 3) #(echo 4) #(echo 5)",
             },
           ],
         },
@@ -580,6 +581,27 @@ describe("NudgeService", () => {
       )
       expect(yield* claim("q-4")).toHaveLength(1)
       expect(yield* claim("q-5")).toEqual([])
+    }),
+  )
+
+  it.effect("🔴 the nudges that drive a turn are delivered every round, never once per compaction", () =>
+    Effect.gen(function* () {
+      const service = yield* NudgeService.Service
+      const agents = yield* AgentConfigStore.Service
+      const shipped = (id: string) => NudgeDefinition.defaults().find((nudge) => nudge.id === id)!
+      yield* agents.setLayers("nova", [
+        { nudges: [shipped(NudgeDefinition.GOAL_DRIVE_ID)] },
+      ])
+      const claim = (event: Nudge.Event) =>
+        service.claim({ sessionID: "ses_drive", agentID: "nova", directory: process.cwd(), event })
+      for (const round of [1, 2, 3])
+        expect(
+          (yield* claim({ type: "goal-drive", id: `ses_drive:${round}`, values: { GOAL_DRIVE: "Work the goal." } })).map(
+            (nudge) => nudge.id,
+          ),
+          `drive round ${round}`,
+        ).toEqual([NudgeDefinition.GOAL_DRIVE_ID])
+      expect(yield* claim({ type: "goal-drive", id: "ses_drive:3", values: { GOAL_DRIVE: "x" } })).toEqual([])
     }),
   )
 
@@ -659,7 +681,7 @@ describe("NudgeService", () => {
               id: "first",
               name: "First",
               hook: { type: "tool-call", tool: "bash", phase: "before" },
-              text: "Review one $(echo marker).",
+              text: "Review one #(echo marker).",
             },
             {
               id: "second",
@@ -710,7 +732,7 @@ describe("NudgeService", () => {
                 id: "md-budget",
                 name: "Cap new Markdown files",
                 hook: { type: "markdown-budget", count: 1 },
-                text: "Project already has <COUNT> .md files. Either create under ./tmp or prune the existing ones.",
+                text: "Project already has #<COUNT> .md files. Either create under ./tmp or prune the existing ones.",
               },
             ],
           },

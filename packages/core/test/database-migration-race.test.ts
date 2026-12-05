@@ -175,7 +175,12 @@ ${Cause.pretty(cause)}`)
   test("🔴 a database that is already migrated opens even while another connection holds the write lock", async () => {
     await using dir = await tmpdir()
     const file = path.join(dir.path, "novaclaw.db")
-    expect(Exit.isSuccess(await onConnection(file, 5_000, (db) => DatabaseMigration.apply(db)))).toBe(true)
+    const opened = await Effect.runPromiseExit(
+      Effect.gen(function* () {
+        return (yield* Database.Service).db
+      }).pipe(Effect.provide(Database.layerFromPath(file)), Effect.scoped),
+    )
+    expect(Exit.isSuccess(opened), "the first open migrates schema and data").toBe(true)
 
     const previous = process.env.NOVACLAW_SKIP_MIGRATE
     process.env.NOVACLAW_SKIP_MIGRATE = "1"

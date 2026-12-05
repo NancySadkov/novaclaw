@@ -85,6 +85,13 @@ test("centralizes file and directory selection policy", () => {
   expect(file.navigation("/repo/src")).toBe("/repo/src")
   expect(file.navigation("/tmp")).toBeUndefined()
 
+  const anywhere = pickerMode("file")
+  expect(anywhere.navigation("/tmp")).toBe("/tmp")
+  expect(anywhere.navigation("C:/Users/luke/Downloads")).toBe("C:/Users/luke/Downloads")
+  expect(anywhere.selection("/tmp", "data.json")).toBe("/tmp/data.json")
+  expect(anywhere.selection("C:/Users/luke/Downloads", "set/data.json")).toBe("C:\\Users\\luke\\Downloads\\set\\data.json")
+  expect(anywhere.selection("/tmp", "set/")).toBeUndefined()
+
   const directory = pickerMode("directory")
   expect(directory.includeFiles).toBeFalse()
   expect(directory.selection("/repo", "src/")).toBe("/repo/src")
@@ -239,7 +246,7 @@ test("wraps autocomplete keyboard navigation", () => {
 
 test("returns absolute directories and relative files", () => {
   expect(selectedTreePath("/home/luke/repo", "src/", "directory")).toBe("/home/luke/repo/src")
-  expect(selectedTreePath("/home/luke/repo", "src/index.ts", "file")).toBe("src/index.ts")
+  expect(selectedTreePath("/home/luke/repo", "src/index.ts", "file")).toBe("/home/luke/repo/src/index.ts")
   expect(selectedTreePath("/home/luke/repo/src", "index.ts", "file", "/home/luke/repo")).toBe("src/index.ts")
   expect(selectedTreePath("/home/luke/repo", "src/", "file")).toBeUndefined()
 })

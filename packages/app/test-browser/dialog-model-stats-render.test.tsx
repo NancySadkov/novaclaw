@@ -97,7 +97,7 @@ const settle = async (times = 32) => {
 
 const rowValue = (title: string) =>
   [...document.querySelectorAll<HTMLElement>('[data-component="settings-v2-row"]')]
-    .find((row) => row.querySelector('[data-slot="settings-v2-row-title"]')?.textContent?.trim() === title)
+    .find((row) => row.querySelector('[data-slot="settings-v2-row-title"]')?.firstChild?.textContent?.trim() === title)
     ?.querySelector<HTMLElement>('[data-slot="settings-v2-row-control"]')?.textContent?.trim()
 
 test("the model statistics show input tokens, and they are the FRESH input", async () => {

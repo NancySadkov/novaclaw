@@ -1,4 +1,4 @@
-export const STEER_PROVENANCE_PREFIX = "[Automated NovaClaw check — not a message from your user.] "
+export const STEER_PROVENANCE_PREFIX = "[Automated NovaClaw check — not a message from your operator.] "
 
 export const applySteerProvenance = (text: string) =>
   text.startsWith(STEER_PROVENANCE_PREFIX) ? text : STEER_PROVENANCE_PREFIX + text
@@ -9,7 +9,7 @@ export const stripSteerProvenance = (text: string) =>
   text.startsWith(STEER_PROVENANCE_PREFIX) ? text.slice(STEER_PROVENANCE_PREFIX.length) : text
 
 
-export const HARNESS_NOTICE_PREFIX = "[NovaClaw harness note — not a message from your user.] "
+export const HARNESS_NOTICE_PREFIX = "[NovaClaw harness note — not a message from your operator.] "
 
 export const applyHarnessProvenance = (text: string) =>
   isSteerText(text) || isHarnessNoticeText(text) ? text : HARNESS_NOTICE_PREFIX + text
@@ -17,6 +17,20 @@ export const applyHarnessProvenance = (text: string) =>
 export const isHarnessNoticeText = (text: string) => text.startsWith(HARNESS_NOTICE_PREFIX)
 
 export const AUTOMATED_PREFIXES: readonly string[] = [STEER_PROVENANCE_PREFIX, HARNESS_NOTICE_PREFIX]
+
+const SPOKEN_PREFIXES: readonly (readonly [string, string])[] = [
+  [STEER_PROVENANCE_PREFIX, "[Automated NovaClaw check — not a message from #<OPERATOR_NAME>.] "],
+  [HARNESS_NOTICE_PREFIX, "[NovaClaw harness note — not a message from #<OPERATOR_NAME>.] "],
+]
+
+export const isSpokenAutomated = (text: string): boolean =>
+  /^\[(?:Automated NovaClaw check|NovaClaw harness note) — not a message from [^\]\r\n]{1,80}\.\] /.test(text)
+
+export const spokenTo = (text: string, operatorName: string): string => {
+  for (const [stored, spoken] of SPOKEN_PREFIXES)
+    if (text.startsWith(stored)) return spoken.replace("#<OPERATOR_NAME>", operatorName) + text.slice(stored.length)
+  return text
+}
 
 export const stripHarnessProvenance = (text: string) =>
   isHarnessNoticeText(text) ? text.slice(HARNESS_NOTICE_PREFIX.length) : text

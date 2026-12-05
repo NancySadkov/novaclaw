@@ -10,7 +10,7 @@ name: "tool/resource-status",
 layer: LazyBuiltin.layer({
 definition: new ToolDefinition({
   "name": "resource_status",
-  "description": "Inspect this instance's live memory pressure and disk headroom. Use after a resource warning or cleanup to confirm whether pressure returned to normal.",
+  "description": "Live memory pressure and disk headroom; check after resource warning or cleanup",
   "inputSchema": {
     "anyOf": [
       {

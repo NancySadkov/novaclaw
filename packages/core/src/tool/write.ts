@@ -18,11 +18,11 @@ export const name = "write"
 export const Input = Schema.Struct({
   path: Schema.String.annotate({
     description:
-      "File path to write. Relative paths resolve within the active Location. Absolute paths inside that Location are accepted; external absolute paths require external_directory approval.",
+      "File path; relative to active Location; external absolute path needs external_directory approval",
   }),
-  content: Schema.String.annotate({ description: "Content to write to the file" }),
+  content: Schema.String.annotate({ description: "File content" }),
   observation: Schema.String.pipe(Schema.optional).annotate({
-    description: "Opaque token returned by a complete read of this exact file in the current execution attempt",
+    description: "Token from complete `read` of this file in current execution attempt",
   }),
 })
 
@@ -51,7 +51,7 @@ export const layer = Layer.effectDiscard(
         [name]: Tool.make({
           sideEffect: "idempotent-write",
           description:
-            "Create or wholly replace one file. Replacing an existing file requires the observation token from a complete, current `read` of that exact file in this execution attempt; creation does not. Prefer `edit` for smaller changes. Model servers can truncate large calls: build a large NEW file in chunks from the first call and never retry a truncated whole-file write. Relative paths use the active location. You may write in your project folder and your scratch folder; anywhere else needs full access.",
+            "Create or replace whole file. Replacing existing file needs observation token from complete current `read` of it; creation does not. Prefer `edit` for smaller changes. Large calls may truncate: build large new file in chunks from first call; never retry truncated whole-file write. Writable: project and scratch folders; elsewhere needs full access",
           input: Input,
           output: Output,
           toModelOutput: ({ output }) => [{ type: "text", text: toModelOutput(output) }],

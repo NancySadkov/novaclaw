@@ -53,7 +53,7 @@ report:
   nothing about this computer, so do not report anything about it.
 
 ⚠️ Never write NOT WORKING because something off this machine failed. A dead endpoint, a timeout, or a
-refused request is COULD NOT CHECK — say what stopped you and what the user could do about it. The final
+refused request is COULD NOT CHECK — say what stopped you and what the operator could do about it. The final
 sentence must judge the install ONLY on the rows you actually measured.
 
 Be honest — a NOT WORKING row is the useful output here, not a failure. Do not fix anything and do not

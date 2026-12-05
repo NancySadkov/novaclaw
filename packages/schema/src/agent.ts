@@ -7,6 +7,7 @@ import { Quality } from "./quality"
 import { NonNegativeInt, PositiveInt, statics } from "./schema"
 import { HorizonDays } from "./scratch-horizon"
 import { AdhocTools } from "./adhoc-tools"
+import { CompactionSettings } from "./compaction"
 
 export const ID = Schema.String.pipe(Schema.brand("AgentV2.ID"))
 export type ID = typeof ID.Type
@@ -55,6 +56,10 @@ export const Info = Schema.Struct({
   service: Schema.Boolean.pipe(optional),
   operationMode: Schema.Literals(["interactive", "unattended"]).pipe(optional),
   exitReminders: Schema.Boolean.pipe(optional),
+  waitForInput: Schema.Boolean.pipe(optional),
+  introspection: Schema.Boolean.pipe(optional),
+  waitReply: Schema.String.pipe(optional),
+  waitReplyAs: Schema.Literals(["note", "user"]).pipe(optional),
   goal: Schema.String.pipe(optional),
   teamCoordination: Schema.Boolean.pipe(optional),
   contextBudget: Schema.Boolean.pipe(optional),
@@ -70,21 +75,31 @@ export const Info = Schema.Struct({
   emojiReactions: Schema.Boolean.pipe(optional),
   touchDelivery: Schema.Boolean.pipe(optional),
   touchArrival: Schema.Literals(["thought", "tool"]).pipe(optional),
+  emotions: Schema.Boolean.pipe(optional),
+  emotionVoice: Schema.Literals(["text", "caps"]).pipe(optional),
+  emotionSynonyms: Schema.Record(Schema.String, Schema.String).pipe(optional),
+  sensitivity: Schema.Struct({ faint: Schema.Finite, clear: Schema.Finite, overwhelming: Schema.Finite }).pipe(optional),
   visceralMode: Schema.Boolean.pipe(optional),
-  visceralSyntax: Schema.Literals(["acting", "bracket", "tilde"]).pipe(optional),
-  visceralMark: Schema.String.pipe(optional),
   worldActions: Schema.Array(Schema.String).pipe(optional),
+  visceralDiary: Schema.Boolean.pipe(optional),
+  visceralReminders: Schema.Boolean.pipe(optional),
+  visceralMessenger: Schema.Boolean.pipe(optional),
+  visceralBlockOperator: Schema.Boolean.pipe(optional),
+  visceralSound: Schema.Boolean.pipe(optional),
+  visceralTools: Schema.Boolean.pipe(optional),
+  soundAutoplay: Schema.Boolean.pipe(optional),
+  outcomeWords: Schema.Struct({
+    done: Schema.Array(Schema.String).pipe(optional),
+    nothing: Schema.Array(Schema.String).pipe(optional),
+    failed: Schema.Array(Schema.String).pipe(optional),
+  }).pipe(optional),
+  diaryPageChars: Schema.Int.pipe(optional),
+  compactionDiaryLines: Schema.Int.pipe(optional),
   context: Schema.Struct({
     enabled: Schema.Boolean.pipe(optional),
     profiles: Schema.Record(Schema.String, Schema.Record(Schema.String, Schema.Int)).pipe(optional),
   }).pipe(optional),
-  compaction: Schema.Struct({
-    auto: Schema.Boolean.pipe(optional),
-    prune: Schema.Boolean.pipe(optional),
-    keep: Schema.Struct({ tokens: NonNegativeInt.pipe(optional) }).pipe(optional),
-    buffer: NonNegativeInt.pipe(optional),
-    threshold: Schema.Int.pipe(optional),
-  }).pipe(optional),
+  compaction: CompactionSettings.Info.pipe(optional),
   affective: Schema.Union([
     Schema.Boolean,
     Schema.Struct({

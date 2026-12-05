@@ -15,25 +15,23 @@ export { listenAvailable as available } from "./media-availability"
 export const name = "media_listen"
 
 export const description =
-  "Listen to an audio or video file with NovaGarb, the user's local media studio. You cannot hear; this is how you learn what a recording holds. " +
-  "`transcribe` returns the words that are spoken or sung, with the time of each phrase. " +
-  "`describe` returns a listening report: for music the tempo, key, loudness, tone and texture; " +
-  "for a voice its pitch, intonation, pace and the words. The report is measured, not guessed, and does not name instruments or moods. " +
-  "Use it on a recording the user attached or one in your working folder."
+  "Hear audio or video file via local NovaGarb. " +
+  "transcribe: timed spoken or sung words. describe: measured report; music: tempo, key, loudness, tone, texture; " +
+  "voice: pitch, intonation, pace, words. Never names instruments or moods"
 
 export const Input = Schema.Struct({
-  audio: Schema.String.annotate({ description: "The audio or video file to listen to. A file path" }),
+  audio: Schema.String.annotate({ description: "Audio or video path" }),
   mode: Schema.optional(Schema.Literals(["describe", "transcribe"])).annotate({
-    description: "describe (default): the listening report. transcribe: only the words",
+    description: "Default describe",
   }),
   focus: Schema.optional(Schema.Literals(["auto", "music", "speech"])).annotate({
-    description: "describe: what to listen for (default auto: decided from what is heard)",
+    description: "describe: default auto",
   }),
   language: Schema.optional(Schema.String).annotate({
-    description: "Language of the speech as two letters (en, nl, ja); leave out to have it detected",
+    description: "Two-letter speech language; omit to detect",
   }),
   question: Schema.optional(Schema.String).annotate({
-    description: "describe: a question about the recording, quoted in the report",
+    description: "describe: question quoted in report",
   }),
 })
 

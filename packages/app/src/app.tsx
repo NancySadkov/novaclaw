@@ -31,6 +31,7 @@ import {
 import { Dynamic } from "solid-js/web"
 import { ConnectionBanner, supervisorReasonKey } from "@/components/connection-banner"
 import { DeviceLinkLayer } from "@/device-link/device-link-layer"
+import { AccountNameReport } from "@/components/account-name-report"
 import { CommandProvider } from "@/context/command"
 import { CommentsProvider } from "@/context/comments"
 import { FileProvider } from "@/context/file"
@@ -642,6 +643,7 @@ function ConnectionGate(props: ParentProps<{ disableHealthCheck?: boolean }>) {
             banner reports the outage (degraded contexts from P1 make that safe). */}
         <ConnectionBanner />
         <DeviceLinkLayer />
+        <AccountNameReport />
         {props.children}
       </Show>
     </Show>

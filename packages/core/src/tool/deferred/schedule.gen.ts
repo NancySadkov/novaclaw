@@ -10,7 +10,7 @@ name: "tool/schedule",
 layer: LazyBuiltin.layer({
 definition: new ToolDefinition({
   "name": "schedule",
-  "description": "List your scheduled work, confirm one active window complete, or disable a recurring schedule. A schedule nudge gives the scheduleId and occurrenceMillis needed for confirmation.",
+  "description": "List scheduled work, confirm active window complete, or disable recurring schedule. scheduleId and occurrenceMillis come from schedule nudge",
   "inputSchema": {
     "anyOf": [
       {

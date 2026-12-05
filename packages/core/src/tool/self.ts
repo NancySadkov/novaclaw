@@ -12,7 +12,7 @@ import { Tools } from "./tools"
 
 export const name = "self"
 
-export const description = `Look up your own configuration on this NovaClaw's roster — the model you think with, whether you keep memories, your step budget, your job title, your portrait, and whether you may hand work to colleagues. Call this when a question is about YOU rather than about the work: why you did or did not remember something, whether you can take on a longer task, what you look like, or what you are set up to do. Your name and working folder are already in your prompt and are not repeated here.`
+export const description = `Own roster config: model, memory on/off, step budget, job title, portrait, delegation permission. For questions about you, not work. Name and working folder already in prompt`
 
 export const Input = Schema.Struct({})
 
@@ -66,10 +66,10 @@ export const toModelOutput = (output: Output): string => {
   lines.push(
     output.canAddressColleagues
       ? `You may hand work to colleagues with the \`colleague\` tool.`
-      : `You cannot address other colleagues; work that is not yours goes back to the user.`,
+      : `You cannot address other colleagues; work that is not yours goes back to the operator.`,
   )
   if (output.workingInOwnScratch)
-    lines.push(`You are working in your own scratch folder — the user has not pointed you at a project.`)
+    lines.push(`You are working in your own scratch folder — the operator has not pointed you at a project.`)
   return lines.join("\n")
 }
 

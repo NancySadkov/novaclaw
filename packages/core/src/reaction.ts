@@ -1,10 +1,11 @@
 export * as Reaction from "./reaction"
 
 import { stripAutomatedEcho, stripSteerProvenance } from "./session/steer-provenance"
+import { fill } from "./template/variables"
 
 export const LIKE = "👍"
 export const EMOJI_MAX_CHARS = 16
-const NOTE_MARK = "[Your user reacted]"
+const NOTE_MARK = "[Your operator reacted]"
 const EXCERPT_CHARS = 280
 
 export type By = "agent" | "owner"
@@ -17,6 +18,7 @@ export interface Entry {
 export const isEmoji = (text: string): boolean => {
   const value = text.trim()
   if (value === "" || value.length > EMOJI_MAX_CHARS) return false
+  if (/^[#*0-9]️?⃣$/u.test(value)) return true
   if (/[\p{L}\p{N}]/u.test(value.replace(/\p{Extended_Pictographic}/gu, ""))) return false
   return /\p{Extended_Pictographic}|\p{Regional_Indicator}/u.test(value)
 }
@@ -49,11 +51,24 @@ export const replyText = (message: {
 }
 
 export const likeNote = (reply: string): string =>
-  `${NOTE_MARK} ${LIKE} Your user liked your message: “${excerpt(reply)}”. ` +
+  `${NOTE_MARK} ${LIKE} Your operator liked your message: “${excerpt(reply)}”. ` +
   `This is for your information only and asks for nothing. Respond only if you really, really feel like it; ` +
-  `otherwise end your turn with no text at all: not even a line saying that no answer is needed, since anything you write is shown and spoken to your user.`
+  `otherwise end your turn with no text at all: not even a line saying that no answer is needed, since anything you write is shown and spoken to your operator.`
 
 export const isLikeNote = (text: string): boolean => stripSteerProvenance(stripAutomatedEcho(text)).startsWith(NOTE_MARK)
+
+const SPOKEN_PHRASES: readonly (readonly [string, string])[] = [
+  [NOTE_MARK, "[#<OPERATOR_NAME> reacted]"],
+  [`${LIKE} Your operator liked your message: “`, `${LIKE} #<OPERATOR_NAME> liked your message: “`],
+  ["since anything you write is shown and spoken to your operator.", "since anything you write is shown and spoken to #<OPERATOR_NAME>."],
+]
+
+export const spokenTo = (text: string, operatorName: string): string => {
+  if (!isLikeNote(text)) return text
+  let spoken = text
+  for (const [stored, named] of SPOKEN_PHRASES) spoken = spoken.replace(stored, fill(named, { OPERATOR_NAME: operatorName }))
+  return spoken
+}
 
 export const answersLikeNote = (
   context: readonly { readonly type: string; readonly text?: unknown }[],

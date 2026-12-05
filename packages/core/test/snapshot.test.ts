@@ -62,6 +62,36 @@ describe("Snapshot", () => {
     ),
   )
 
+  testEffect(Layer.empty).live("two colleagues starting together see only their own changes, never the whole project", () =>
+    Effect.acquireUseRelease(
+      Effect.promise(() => tmpdir()),
+      (tmp) =>
+        Effect.gen(function* () {
+          const project = path.join(tmp.path, "project")
+          yield* Effect.promise(() =>
+            repo(project, { "a/keep.txt": "a\n", "b/keep.txt": "b\n", "notes/big.md": "big\n", "todo.md": "todo\n" }),
+          )
+          const take = (folder: string) =>
+            Effect.gen(function* () {
+              const snapshot = yield* Snapshot.Service
+              return yield* snapshot.capture()
+            }).pipe(Effect.provide(snapshotLayer(tmp.path, path.join(project, folder))))
+          const [first, other] = yield* Effect.all([take("a"), take("b")], { concurrency: "unbounded" })
+          expect(first).toBeDefined()
+          expect(other).toBeDefined()
+          const second = yield* take("a")
+          const changed = yield* Effect.gen(function* () {
+            const snapshot = yield* Snapshot.Service
+            return yield* snapshot.files({ from: first!, to: second! })
+          }).pipe(Effect.provide(snapshotLayer(tmp.path, path.join(project, "a"))))
+          expect(changed).toEqual([])
+          const leftovers = yield* Effect.promise(() => fs.readdir(path.join(tmp.path, "snapshot"), { recursive: true }))
+          expect(leftovers.filter((entry) => String(entry).includes(".partial"))).toEqual([])
+        }),
+      (tmp) => Effect.promise(() => tmp[Symbol.asyncDispose]()),
+    ),
+  )
+
   testEffect(Layer.empty).live("shadow-tracks capture even outside Git (B11)", () =>
     Effect.acquireUseRelease(
       Effect.promise(() => tmpdir()),

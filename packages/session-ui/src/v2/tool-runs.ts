@@ -1,6 +1,16 @@
 import type { SessionMessage, SessionMessageAssistant, SessionMessageAssistantTool } from "@novaclaw/sdk/v2"
-import { stripAutomatedEcho } from "@novaclaw/core/session/steer-provenance"
-import { answerStart, nestToolWork } from "./turn-group"
+import { isSteerText, stripAutomatedEcho } from "@novaclaw/core/session/steer-provenance"
+import {
+  FELT_PART_PREFIX,
+  VISCERAL_TOOL,
+  isFelt,
+  isNotice,
+  isOutage,
+  isVisceralPart,
+  visceralNamesIn,
+  visceralOfCall,
+} from "@novaclaw/core/session/notice"
+import { answerStart } from "./turn-group"
 
 export interface AssistantFragment {
   readonly key: string
@@ -11,17 +21,54 @@ export interface AssistantFragment {
   lead: boolean
 }
 
+export const REASON_STEP = "reason"
+export const NUDGE_STEP = "nudge"
+export const FEEL_STEP = "feel"
+export const CONTEXT_STEP = "context"
+
+export type RunEntry =
+  | { readonly kind: "fragment"; readonly key: string; readonly fragment: AssistantFragment }
+  | { readonly kind: "message"; readonly key: string; readonly message: SessionMessage }
+
 export type ToolRun = {
   readonly kind: "tools"
   readonly key: string
+  readonly entries: RunEntry[]
   readonly fragments: AssistantFragment[]
   readonly tools: SessionMessageAssistantTool[]
+  readonly steps: string[]
 }
 
 export type TranscriptRow =
   | ToolRun
   | { readonly kind: "assistant"; readonly key: string; readonly fragment: AssistantFragment }
   | { readonly kind: "message"; readonly key: string; readonly message: SessionMessage }
+
+export function partSteps(part: SessionMessageAssistant["content"][number]): string[] {
+  if (part.type === "tool") {
+    const visceral = visceralOfCall(part.id)
+    if (visceral !== undefined) return [visceral]
+    if (part.name !== VISCERAL_TOOL) return [part.name]
+    const written = (part.state as { readonly input?: { readonly written?: unknown } }).input?.written
+    const named = typeof written === "string" ? visceralNamesIn(written) : []
+    return named.length > 0 ? named : [part.name]
+  }
+  if (part.type !== "reasoning" || !stripAutomatedEcho(part.text).trim()) return []
+  if (isVisceralPart(part.id)) return visceralNamesIn(part.text)
+  return [part.id.startsWith(FELT_PART_PREFIX) ? FEEL_STEP : REASON_STEP]
+}
+
+export const messageStep = (message: SessionMessage): string | undefined => {
+  if (message.type === "system") return CONTEXT_STEP
+  if (message.type === "user") return isNotice(message.id) || isSteerText(message.text) ? NUDGE_STEP : undefined
+  if (message.type !== "synthetic") return undefined
+  if (isFelt(message.id)) return FEEL_STEP
+  return isNotice(message.id) || isOutage(message.id) || isSteerText(message.text) ? NUDGE_STEP : undefined
+}
+
+export function firstStepPartID(content: SessionMessageAssistant["content"]): string | undefined {
+  return content.find((part) => partSteps(part).length > 0)?.id
+}
 
 export function groupToolRuns(messages: readonly SessionMessage[], workOnlyID?: string): TranscriptRow[] {
   const rows: TranscriptRow[] = []
@@ -32,11 +79,30 @@ export function groupToolRuns(messages: readonly SessionMessage[], workOnlyID?: 
     rows.push({ kind: "assistant", key: lead.key, fragment: lead })
     lead = undefined
   }
+  const openRun = (key: string) => {
+    if (run) return run
+    run = { kind: "tools", key: `g:${key}`, entries: [], fragments: [], tools: [], steps: [] }
+    rows.push(run)
+    if (lead) {
+      lead.lead = true
+      run.entries.push({ kind: "fragment", key: lead.key, fragment: lead })
+      run.fragments.push(lead)
+      lead = undefined
+    }
+    return run
+  }
   for (const message of messages) {
     if (message.type !== "assistant") {
-      flushLead()
-      run = undefined
-      rows.push({ kind: "message", key: message.id, message })
+      const step = messageStep(message)
+      if (step === undefined) {
+        flushLead()
+        run = undefined
+        rows.push({ kind: "message", key: message.id, message })
+        continue
+      }
+      const open = openRun(message.id)
+      open.entries.push({ kind: "message", key: message.id, message })
+      open.steps.push(step)
       continue
     }
     const workOnly = message.id === workOnlyID
@@ -50,19 +116,18 @@ export function groupToolRuns(messages: readonly SessionMessage[], workOnlyID?: 
           ),
         )
       : message.content
-    const nested = nestToolWork(message.content).nestedReasoningIDs
-    const fragments: Array<{ fragment: AssistantFragment; tools: boolean }> = []
+    const fragments: Array<{ fragment: AssistantFragment; work: boolean }> = []
     for (const part of content) {
-      if (nested.has(part.id)) continue
-      if ((part.type === "text" || part.type === "reasoning") && !stripAutomatedEcho(part.text).trim()) continue
-      const tools = part.type === "tool"
+      if (part.type === "reasoning" && partSteps(part).length === 0) continue
+      if (part.type === "text" && !stripAutomatedEcho(part.text).trim()) continue
+      const work = part.type !== "text"
       const last = fragments.at(-1)
-      if (last?.tools === tools) {
+      if (last?.work === work) {
         last.fragment.content.push(part)
         continue
       }
       fragments.push({
-        tools,
+        work,
         fragment: {
           key: `${message.id}:${part.id}`,
           message,
@@ -74,10 +139,10 @@ export function groupToolRuns(messages: readonly SessionMessage[], workOnlyID?: 
       })
     }
     const hasFault = !workOnly && (message.error !== undefined || message.finish === "broken")
-    let chrome = hasFault ? fragments.at(-1) : fragments.findLast((fragment) => !fragment.tools)
-    if ((hasFault && chrome?.tools) || (!fragments.length && (message.timing || !message.time.completed || hasFault))) {
+    let chrome = hasFault ? fragments.at(-1) : fragments.findLast((fragment) => !fragment.work)
+    if ((hasFault && chrome?.work) || (!fragments.length && (message.timing || !message.time.completed || hasFault))) {
       chrome = {
-        tools: false,
+        work: false,
         fragment: {
           key: `${message.id}:receipt`,
           message,
@@ -93,24 +158,20 @@ export function groupToolRuns(messages: readonly SessionMessage[], workOnlyID?: 
       chrome.fragment.chrome = !workOnly
       chrome.fragment.receipt = true
     }
-    for (const { fragment, tools } of fragments) {
-      if (!tools) {
+    for (const { fragment, work } of fragments) {
+      if (!work) {
         flushLead()
         run = undefined
         lead = fragment
         continue
       }
-      if (!run) {
-        run = { kind: "tools", key: `g:${fragment.content[0]!.id}`, fragments: [], tools: [] }
-        rows.push(run)
+      const open = openRun(`${message.id}:${fragment.content[0]!.id}`)
+      open.entries.push({ kind: "fragment", key: fragment.key, fragment })
+      open.fragments.push(fragment)
+      for (const part of fragment.content) {
+        open.steps.push(...partSteps(part))
+        if (part.type === "tool") open.tools.push(part)
       }
-      if (lead) {
-        lead.lead = true
-        run.fragments.push(lead)
-        lead = undefined
-      }
-      run.fragments.push(fragment)
-      run.tools.push(...fragment.content.filter((part): part is SessionMessageAssistantTool => part.type === "tool"))
     }
     if (message.acceptedExit) run = undefined
     flushLead()
@@ -118,14 +179,15 @@ export function groupToolRuns(messages: readonly SessionMessage[], workOnlyID?: 
   return rows
 }
 
-export function toolRunSummary(tools: readonly Pick<SessionMessageAssistantTool, "name">[]): string {
+export type StepLabel = (step: string) => string
+
+const defaultLabel: StepLabel = (step) => step.charAt(0).toUpperCase() + step.slice(1).replaceAll("_", " ")
+
+export function toolRunSummary(steps: readonly string[], label: StepLabel = defaultLabel): string {
   const counts = new Map<string, number>()
-  for (const tool of tools) counts.set(tool.name, (counts.get(tool.name) ?? 0) + 1)
+  for (const step of steps) counts.set(step, (counts.get(step) ?? 0) + 1)
   return [...counts]
-    .map(([name, count]) => {
-      const label = name.charAt(0).toUpperCase() + name.slice(1).replaceAll("_", " ")
-      return count > 1 ? `${label} ${count}x` : label
-    })
+    .map(([step, count]) => (count > 1 ? `${label(step)} ${count}x` : label(step)))
     .join(", ")
 }
 

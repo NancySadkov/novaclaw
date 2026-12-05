@@ -141,6 +141,39 @@ export interface Interface {
 
 export class Service extends Context.Service<Service, Interface>()("@novaclaw/v2/SessionExecutionAttempt") {}
 
+export const markInterrupted = Effect.fn("SessionExecutionAttempt.markInterrupted")(function* (
+  db: Database.Interface["db"],
+  sessionID: SessionSchema.ID,
+) {
+  const now = Date.now()
+  const stopped = yield* db
+    .update(SessionExecutionTable)
+    .set({
+      state: "interrupted",
+      heartbeat_at: now,
+      failure_class: "interrupt",
+      failure_detail: null,
+      provider_recovery: null,
+      time_updated: now,
+    })
+    .where(
+      and(
+        eq(SessionExecutionTable.session_id, sessionID),
+        inArray(SessionExecutionTable.state, ["starting", "busy", "recovering"]),
+      ),
+    )
+    .returning({ sessionID: SessionExecutionTable.session_id })
+    .get()
+    .pipe(Effect.orDie)
+  if (stopped) return
+  yield* db
+    .update(SessionExecutionTable)
+    .set({ failure_class: "interrupt", failure_detail: null, time_updated: now })
+    .where(eq(SessionExecutionTable.session_id, sessionID))
+    .run()
+    .pipe(Effect.orDie)
+})
+
 export interface CurrentInterface {
   readonly cooperate?: () => Effect.Effect<void>
   readonly fence: Pick<Lease, "attemptID" | "generation">
@@ -647,39 +680,7 @@ export const layer = Layer.effect(
           )
           .pipe(Effect.orDie)
       }),
-      requestInterrupt: Effect.fn("SessionExecutionAttempt.requestInterrupt")(function* (sessionID) {
-        const now = Date.now()
-        const stopped = yield* db
-          .update(SessionExecutionTable)
-          .set({
-            state: "interrupted",
-            heartbeat_at: now,
-            failure_class: "interrupt",
-            failure_detail: null,
-            provider_recovery: null,
-            time_updated: now,
-          })
-          .where(
-            and(
-              eq(SessionExecutionTable.session_id, sessionID),
-              inArray(SessionExecutionTable.state, ["starting", "busy", "recovering"]),
-            ),
-          )
-          .returning({ sessionID: SessionExecutionTable.session_id })
-          .get()
-          .pipe(Effect.orDie)
-        if (stopped) return
-        yield* db
-          .update(SessionExecutionTable)
-          .set({
-            failure_class: "interrupt",
-            failure_detail: null,
-            time_updated: now,
-          })
-          .where(eq(SessionExecutionTable.session_id, sessionID))
-          .run()
-          .pipe(Effect.orDie)
-      }),
+      requestInterrupt: (sessionID) => markInterrupted(db, sessionID),
       recoverFailure: Effect.fn("SessionExecutionAttempt.recoverFailure")(function* (lease, failure) {
         return yield* db
           .transaction(

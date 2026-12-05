@@ -13,9 +13,7 @@ export const name = "memo_clear"
 
 export const metadata = {
   description:
-    "Remove one item from this session's memo area by name. Nothing is evicted automatically, so this is " +
-    "how room is made once the area is full. The item leaves the shadow immediately; the block in your " +
-    "system prompt drops it at the next compaction.",
+    "Remove memo item by name; only way to free room when full. Leaves shadow at once, system prompt at next compaction",
   input: MemoTool.ClearInput,
   output: MemoTool.Output,
 } as const

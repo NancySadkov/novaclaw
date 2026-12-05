@@ -1,5 +1,5 @@
 import { Icon, type IconProps } from "@novaclaw/ui/v2/icon"
-import { ToastV2, showToastV2 } from "@novaclaw/ui/v2/toast-v2"
+import { ToastV2, dismissToastV2, showToastV2 } from "@novaclaw/ui/v2/toast-v2"
 import { recordToastHistory } from "./toast-history"
 
 export type ToastVariant = "default" | "success" | "error" | "loading"
@@ -32,6 +32,8 @@ export function resolveToastLifetime(options: Pick<ToastOptions, "duration" | "p
 export function ToastRegion() {
   return <ToastV2.Region />
 }
+
+export const dismissToast = (toastId: number): void => dismissToastV2(toastId)
 
 export function showToast(options: ToastOptions | string) {
   const normalized: ToastOptions = typeof options === "string" ? { description: options } : options

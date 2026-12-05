@@ -21,12 +21,26 @@ const CANDIDATE_PATTERNS: readonly RegExp[] = [
   /do(?:es)? not (?:accept|support)\s+["']?([A-Za-z0-9_.-]+)/gi,
 ]
 
+const NAMED_BEFORE_REFUSAL =
+  /((?:[A-Za-z0-9_.-]+\s*(?:,|\band\b|\bor\b)\s*)*[A-Za-z0-9_.-]+)\s+(?:sampling\s+|request\s+)?(parameters?\s+|arguments?\s+|fields?\s+)?(?:is|are)\s+not\s+(?:yet\s+)?supported/gi
+
+const LIST_SEPARATOR = /\s*(?:,|\band\b|\bor\b)\s*/i
+
+const FIELD_SHAPED = /[_.-]/
+
+const namedBeforeRefusal = (message: string): readonly string[] =>
+  [...message.matchAll(NAMED_BEFORE_REFUSAL)].flatMap((match) => {
+    const names = match[1]!.split(LIST_SEPARATOR).filter((name) => name.length > 0)
+    const declaredParameters = match[2] !== undefined
+    return names.filter((name) => declaredParameters || FIELD_SHAPED.test(name))
+  })
+
 const IDENTIFIER = /^[A-Za-z][A-Za-z0-9_.-]*$/
 
 const MAX_NAME_CHARS = 64
 
 const REFUSAL =
-  /unsupported|not support|unknown (field|parameter|argument)|unrecognized|unexpected|invalid (field|parameter|argument)|do(es)? not accept/
+  /unsupported|not (yet )?support|unknown (field|parameter|argument)|unrecognized|unexpected|invalid (field|parameter|argument)|do(es)? not accept/
 
 export const refuses = (message: string, parameter: string): boolean => {
   const text = message.toLowerCase()
@@ -42,17 +56,21 @@ const isFragment = (message: string, end: number): boolean => {
 export const detect = (message: string): readonly string[] => {
   if (isReasoningEffortUnsupported(message)) return []
   const found = new Set<string>()
+  const admit = (raw: string | undefined) => {
+    const name = raw?.trim()
+    if (name === undefined || name.length === 0 || name.length > MAX_NAME_CHARS) return
+    if (!IDENTIFIER.test(name)) return
+    if (!refuses(message, name)) return
+    if (isEssential(name)) return
+    found.add(canonical(name))
+  }
   for (const pattern of CANDIDATE_PATTERNS) {
     for (const match of message.matchAll(pattern)) {
-      const raw = match[1]?.trim()
-      if (raw === undefined || raw.length === 0 || raw.length > MAX_NAME_CHARS) continue
-      if (!IDENTIFIER.test(raw)) continue
       if (isFragment(message, (match.index ?? 0) + match[0].length)) continue
-      if (!refuses(message, raw)) continue
-      if (isEssential(raw)) continue
-      found.add(canonical(raw))
+      admit(match[1])
     }
   }
+  for (const name of namedBeforeRefusal(message)) admit(name)
   return [...found]
 }
 

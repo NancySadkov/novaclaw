@@ -1,5 +1,6 @@
 export * as OutputSink from "./output-sink"
 
+import { Directory } from "./directory"
 import fs from "node:fs"
 import path from "node:path"
 
@@ -103,8 +104,13 @@ export const toFile = (
   const deliver: Deliver = (chunk, done) => {
     const append = (retry = true): void =>
       fs.appendFile(file, chunk, (error) => {
-        if (error?.code === "ENOENT" && retry)
-          return fs.mkdir(path.dirname(file), { recursive: true }, () => append(false))
+        if (error?.code === "ENOENT" && retry) {
+          Directory.ensure(path.dirname(file)).then(
+            () => append(false),
+            () => append(false),
+          )
+          return
+        }
         if (!error) size = (size ?? 0) + chunk.length
         done(error)
       })

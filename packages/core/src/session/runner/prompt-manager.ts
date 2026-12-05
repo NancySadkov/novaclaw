@@ -31,6 +31,7 @@ export interface Input {
   readonly projectFiles?: readonly string[] | undefined
   readonly workLog?: string | undefined
   readonly viscerals?: string | undefined
+  readonly toolsAsViscerals?: boolean
 }
 
 export const PROJECT_LIST_BUDGET = 2048
@@ -87,12 +88,36 @@ const renderSubordinates = (subordinates: readonly Subordinate[]): string =>
         .map((subordinate) => `${subordinate.name} (task: ${taskOrNone(subordinate.task)})`)
         .join(", ")}.`
 
-export const AGENT_PREAMBLE = [
-  `Your tool list is PARTIAL. To reach other tools, call tool_search with a plain-language description of the capability you need (for example "read a sqlite database", "take a screenshot", "send a message"). It returns their complete schemas; then call the tool you want by its exact name. When asked what you can do, or when no listed tool fits the task, search before you answer or decline. Answering from the listed tools alone will be wrong.`,
-  "Use `memo_set NAME VALUE` and `memo_clear NAME` to set important durable memos surviving compactions.",
+const TOOL_SEARCH = `Your tool list is PARTIAL. To reach other tools, call tool_search with a plain-language description of the capability you need (for example "read a sqlite database", "take a screenshot", "send a message"). It returns their complete schemas; then call the tool you want by its exact name. When asked what you can do, or when no listed tool fits the task, search before you answer or decline. Answering from the listed tools alone will be wrong.`
+
+export const VISCERALS_ARE_NOT_TOOLS =
+  "Viscerals, described at the end, are not tools: never search for one, and no tool or shell runs one; you just write it."
+
+const PREAMBLE_REST = [
+  "Use `memo_set NAME VALUE` and `memo_clear NAME` to set important durable memos surviving compactions of this chat; they end when the chat is cleared, so they are not where things to remember beyond this chat go.",
   "Unless superior orders, never edit AGENTS.md or add notes comments stories into project's files - git has history. Maintain todo files 50kb capped. Prune cruft move obsolete files to ./attic",
-  "Use colleague to delegate to subordinates or message your superior. The instance operator is a Human-mode colleague too, addressed by their name; Nova and other officers reporting directly to the operator may ask them questions with colleague({op: 'ask', colleague: '<operator name>', message: '...'}). Messages remain in the operator's transcript until they return and answer. Sending a question never blocks: continue independent work, without polling or stopping merely to wait for a reply.",
-].join("\n\n")
+]
+
+const colleagueLine = (ask: string) =>
+  `Use colleague to delegate to subordinates or message your superior. The instance operator is a Human-mode colleague too, addressed by their name; Nova and other officers reporting directly to the operator may ask them questions with ${ask}. Messages remain in the operator's transcript until they return and answer. Sending a question never blocks: continue independent work, without polling or stopping merely to wait for a reply.`
+
+const NATIVE_COLLEAGUE = colleagueLine("colleague({op: 'ask', colleague: '<operator name>', message: '...'})")
+
+const VISCERAL_COLLEAGUE = colleagueLine("~colleague ask <operator name> `...`~")
+
+export const AGENT_PREAMBLE = [TOOL_SEARCH, ...PREAMBLE_REST, NATIVE_COLLEAGUE].join("\n\n")
+
+export const TOOLS_ARE_VISCERALS =
+  "You use tools only by writing viscerals, a syntax described at the end and unlike any tool-call format you know: " +
+  "<tool_call>, XML or JSON calls do nothing here. Your tool list is PARTIAL: ~tool_search <capability>~ finds the rest, " +
+  "e.g. ~tool_search `read a sqlite database`~. When asked what you can do, or when no listed tool fits, search before you answer or decline."
+
+export const preambleOf = (viscerals: boolean, toolsAsViscerals = false): string =>
+  toolsAsViscerals
+    ? [TOOLS_ARE_VISCERALS, ...PREAMBLE_REST, VISCERAL_COLLEAGUE].join("\n\n")
+    : viscerals
+      ? [`${TOOL_SEARCH} ${VISCERALS_ARE_NOT_TOOLS}`, ...PREAMBLE_REST, NATIVE_COLLEAGUE].join("\n\n")
+      : AGENT_PREAMBLE
 
 export const generate = (input: Input): string => {
   if (input.kind === "human") return ""
@@ -102,7 +127,7 @@ export const generate = (input: Input): string => {
     return [personality, input.jobInstructions?.trim() ?? "", viscerals].filter((block) => block.length > 0).join("\n\n")
 
   const job = input.jobInstructions?.trim()
-  const blocks: string[] = [OfficerPrompt.personalityOf(personality), AGENT_PREAMBLE]
+  const blocks: string[] = [OfficerPrompt.personalityOf(personality), preambleOf(viscerals.length > 0, input.toolsAsViscerals === true)]
   blocks.push(
     [
       `This instance runs on ${input.os} ${input.kernelRelease} / ${input.arch}.`,

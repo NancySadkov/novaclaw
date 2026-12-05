@@ -20,12 +20,15 @@ import { SettingsComputerV2 } from "./computer"
 import { SettingsRecoveryV2 } from "./recovery"
 import { SettingsWebSearchV2 } from "./web-search"
 import { SettingsNovaGarbV2 } from "./novagarb"
+import { SettingsEmotionDictionaryV2 } from "./emotion-dictionary"
+import { SettingsCompactionV2 } from "./compaction"
 
 const TAB_LEVELS: Record<string, ExpertiseLevel> = {
   computer: "advanced",
   "web-search": "advanced",
+  compaction: "advanced",
 }
-const SETTINGS_TABS = new Set(["general", "appearance", "shortcuts", "servers", "computer", "web-search", "novagarb", "usage", "storage", "trash", "recovery", "about"])
+const SETTINGS_TABS = new Set(["general", "appearance", "shortcuts", "servers", "computer", "web-search", "novagarb", "emotions", "compaction", "usage", "storage", "trash", "recovery", "about"])
 
 export const SettingsScreen: Component<{
   defaultTab?: string
@@ -142,6 +145,16 @@ export const SettingsScreen: Component<{
                   <Icon name="waveform" size="large" />
                   {language.t("settings.novagarb.title")}
                 </TabsV2.Trigger>
+                <TabsV2.Trigger value="emotions">
+                  <Icon name="excite" size="large" />
+                  {language.t("settings.emotions.title")}
+                </TabsV2.Trigger>
+                <Show when={tabVisible("compaction")}>
+                  <TabsV2.Trigger value="compaction">
+                    <Icon name="collapse" size="large" />
+                    {language.t("settings.compaction.title")}
+                  </TabsV2.Trigger>
+                </Show>
                 <TabsV2.SectionTitle>{language.t("settings.section.safety")}</TabsV2.SectionTitle>
                 <TabsV2.Trigger value="usage">
                   <Icon name="bullet-list" size="large" />
@@ -197,6 +210,16 @@ export const SettingsScreen: Component<{
               <TabsV2.Content value="novagarb" class="settings-v2-panel">
                 <Show when={tab() === "novagarb"}>
                   <SettingsNovaGarbV2 />
+                </Show>
+              </TabsV2.Content>
+              <TabsV2.Content value="emotions" class="settings-v2-panel">
+                <Show when={tab() === "emotions"}>
+                  <SettingsEmotionDictionaryV2 />
+                </Show>
+              </TabsV2.Content>
+              <TabsV2.Content value="compaction" class="settings-v2-panel">
+                <Show when={tab() === "compaction"}>
+                  <SettingsCompactionV2 />
                 </Show>
               </TabsV2.Content>
               <TabsV2.Content value="usage" class="settings-v2-panel">

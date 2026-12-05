@@ -10,6 +10,7 @@ type DirectoryPickerInput = {
   server: ServerConnection.Any
   title?: string
   multiple?: boolean
+  mode?: "directory" | "file"
   filename?: { initial: string; onFilename: (name: string) => void }
   onSelect: (result: string | string[] | null) => void
 }

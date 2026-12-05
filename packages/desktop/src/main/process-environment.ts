@@ -31,6 +31,7 @@ export function prepareProcessEnvironment(logger: Logger) {
   }
   refreshProxyEnvironment(logger)
   app.commandLine.appendSwitch("proxy-bypass-list", "<-loopback>")
+  app.commandLine.appendSwitch("disable-features", "CalculateNativeWinOcclusion")
   if (!app.isPackaged) app.commandLine.appendSwitch("remote-debugging-port", "9222")
   else {
     const requested = process.argv

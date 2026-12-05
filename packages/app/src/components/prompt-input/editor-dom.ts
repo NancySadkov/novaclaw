@@ -53,7 +53,15 @@ export function getCursorPosition(parent: HTMLElement): number {
   return getTextLength(preCaretRange.cloneContents())
 }
 
+export function selectionBelongsElsewhere(parent: HTMLElement): boolean {
+  if (document.activeElement === parent) return false
+  const selection = window.getSelection()
+  if (!selection || selection.rangeCount === 0 || selection.isCollapsed) return false
+  return !parent.contains(selection.getRangeAt(0).commonAncestorContainer)
+}
+
 export function setCursorPosition(parent: HTMLElement, position: number) {
+  if (selectionBelongsElsewhere(parent)) return
   let remaining = position
   let node = parent.firstChild
   while (node) {

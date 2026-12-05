@@ -39,7 +39,8 @@ let human = false
 let modelAvailable = true
 let promptCalls = 0
 
-const promptValue: Prompt = [{ type: "text", content: "ls", start: 0, end: 2 }]
+const TYPED: Prompt = [{ type: "text", content: "ls", start: 0, end: 2 }]
+let promptValue: Prompt = TYPED
 const prompt = {
   ready: Object.assign(() => true, { promise: Promise.resolve(true) }),
   current: () => promptValue,
@@ -352,6 +353,41 @@ describe("prompt submit worktree selection", () => {
     await submit.abort()
 
     expect(toasts).toEqual([{ title: "common.requestFailed", description: "interrupt unavailable" }])
+  })
+
+  test("🔴 Enter on an empty composer never stops a working colleague; only the Stop button and Escape do", async () => {
+    composerSession = "session-1"
+    let pageStops = 0
+    const before = promptCalls
+    promptValue = []
+    const submit = createPromptSubmit({
+      prompt,
+      info: () => ({ id: "session-1" }),
+      imageAttachments: () => [],
+      commentCount: () => 0,
+      mode: () => "normal",
+      working: () => true,
+      editor: () => undefined,
+      queueScroll: () => undefined,
+      promptLength: () => 0,
+      addToHistory: () => undefined,
+      resetHistoryNavigation: () => undefined,
+      setMode: () => undefined,
+      sessionID: () => composerSession,
+      stopSession: async () => {
+        pageStops++
+      },
+    })
+
+    try {
+      await submit.handleSubmit({ preventDefault: () => undefined } as unknown as Event)
+    } finally {
+      promptValue = TYPED
+    }
+
+    expect(pageStops).toBe(0)
+    expect(interruptCalls).toBe(0)
+    expect(promptCalls).toBe(before)
   })
 
   test("the session page owns one stop request for the button and Escape", async () => {

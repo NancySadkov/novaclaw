@@ -1,3 +1,5 @@
+import { NovaGarb } from "@novaclaw/core/novagarb/service"
+import { SettingsConfigStore } from "@novaclaw/core/settings-config-store"
 import { AgentConfigStore } from "@novaclaw/core/agent-config-store"
 import { SessionV2 } from "@novaclaw/core/session"
 import { SessionEffectiveConfig } from "@novaclaw/core/session/effective-config"
@@ -18,4 +20,6 @@ export const SESSION_HANDLER_NODES = [
   SessionReceipt.node,
   SessionPresence.node,
   SessionExecution.node,
+  NovaGarb.node,
+  SettingsConfigStore.node,
 ] as const

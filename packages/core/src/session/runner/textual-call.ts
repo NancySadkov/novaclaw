@@ -1,7 +1,7 @@
 export * as TextualCall from "./textual-call"
 
 
-export type Tell = "fenced-tool" | "fenced-json-call" | "tool-tag" | "repeated-block" | "promised-tool"
+export type Tell = "fenced-tool" | "fenced-json-call" | "tool-tag" | "repeated-block"
 
 export interface TextualCall {
   readonly tell: Tell
@@ -29,17 +29,6 @@ const repeatedBlock = (text: string): string | undefined => {
   return undefined
 }
 
-const promisedTool = (text: string): string | undefined => {
-  const english =
-    /\b(?:I(?:'|’)?ll|I\s+will|I(?:'|’)?m\s+going\s+to|let\s+me)\s+(?:now\s+)?(?:start\s+by\s+|begin\s+by\s+|proceed\s+to\s+)?(?:call(?:ing)?|invok(?:e|ing)|us(?:e|ing)|run(?:ning)?|execut(?:e|ing)|apply(?:ing)?|writ(?:e|ing)|read(?:ing)?|creat(?:e|ing)|edit(?:ing)?|defin(?:e|ing))\b/i.exec(
-      text,
-    )
-  if (english) return english[0]
-  return /(?:^|\s)(?:сейчас\s+)?(?:я\s+)?(?:вызову|использую|запущу|выполню|начну\s+с)(?:[\s,.!?]|$)/i
-    .exec(text)?.[0]
-    ?.trim()
-}
-
 export const detect = (text: string, toolNames: ReadonlyArray<string>): TextualCall | undefined => {
   if (!text.trim()) return undefined
   const allowed = new Set(toolNames.map((name) => name.toLowerCase()))
@@ -62,18 +51,13 @@ export const detect = (text: string, toolNames: ReadonlyArray<string>): TextualC
   const repeat = repeatedBlock(text)
   if (repeat) return { tell: "repeated-block", detail: `repeated ${repeat.length}-char block` }
 
-  const promise = promisedTool(text)
-  if (promise) return { tell: "promised-tool", detail: `unfulfilled action promise "${promise}"` }
-
   return undefined
 }
 
 export const recoveryMessage = (found: TextualCall): string =>
-  `Your last turn ended without calling any tool, but it ${
-    found.tell === "promised-tool"
-      ? `announced one you were about to make (${found.detail}). Saying you will call a tool does not call it`
-      : `contained what looks like a tool call written as text (${found.detail}). Writing a call as markdown or as a tag does NOT run it`
-  } — nothing happened, and the task is still untouched.\n\n` +
+  `Your last turn ended without calling any tool, but it contained what looks like a tool call written as text ` +
+  `(${found.detail}). Writing a call as markdown or as a tag does NOT run it — nothing happened, and the task is ` +
+  `still untouched.\n\n` +
   `Issue the call properly now, using the real tool-call mechanism, one step at a time. Use only the tools ` +
   `you actually have; do not invent a tool or wrap a call in a code fence.\n\n` +
   `If that block was only an illustration and the work really is finished, say so explicitly and give your ` +

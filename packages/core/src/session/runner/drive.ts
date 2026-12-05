@@ -43,7 +43,8 @@ const SUB_AGENT_CONTINUE =
   "so this worker is not complete. Continue the assigned task, or if it is genuinely finished call the `exit` " +
   "tool with a short result summary."
 
-const INTERACTIVE_CONTINUE = `${ExitAnswer.RULE} If work remains, finish it first, then call \`exit\`.`
+const interactiveContinue = (toolsAsViscerals: boolean) =>
+  `${ExitAnswer.ruleFor(toolsAsViscerals)} If work remains, finish it first, then call \`exit\`.`
 
 const goalContinue = (context: GoalContext | undefined) => {
   const goal = context?.goal?.trim()
@@ -60,8 +61,8 @@ const goalContinue = (context: GoalContext | undefined) => {
       : "No durable goal is set for this session. Work the request that opened it, then `exit` with a short result summary.\n") +
     (next
       ? `Take the next unfinished plan step now: ${next.text}\n`
-      : "Create a short ordered `plan` component set, then take its first concrete step.\n") +
-    "Keep the plan current through the `session` tool. A step is not verified merely because " +
+      : "Write a short ordered plan with `todowrite`, then take its first concrete step.\n") +
+    "Keep the plan current with `todowrite`. A step is not verified merely because " +
     "you mark it completed; the kernel records a verdict only after its check runs. If the goal is " +
     "reached, call the `exit` tool to checkpoint this work unit. The officer remains alive until Stop. " +
     "If an external condition prevents progress for now, say what you are waiting for; the harness will " +
@@ -70,6 +71,28 @@ const goalContinue = (context: GoalContext | undefined) => {
 }
 
 export const UNATTENDED_SLEEP_MS = 10 * 60_000
+
+export type ReplyAs = "note" | "user"
+
+export const WAIT_REPLY_DEFAULT = "No one is going to reply. Continue on your own."
+
+export type CarryOn = { readonly kind: "reply"; readonly text: string; readonly as: ReplyAs } | { readonly kind: "silent" }
+
+export const insteadOfWaiting = (
+  officer:
+    | {
+        readonly waitForInput?: boolean | undefined
+        readonly waitReply?: string | undefined
+        readonly waitReplyAs?: ReplyAs | undefined
+      }
+    | undefined,
+): CarryOn | undefined => {
+  if (officer?.waitForInput !== false) return undefined
+  const as: ReplyAs = officer.waitReplyAs === "user" ? "user" : "note"
+  if (officer.waitReply === undefined) return { kind: "reply", text: WAIT_REPLY_DEFAULT, as }
+  const written = officer.waitReply.trim()
+  return written === "" ? { kind: "silent" } : { kind: "reply", text: written, as }
+}
 const STAGNANT_ROUNDS_BEFORE_SLEEP = 6
 
 export const assignedGoal = (input: {
@@ -93,7 +116,13 @@ const progressKey = (context: GoalContext | undefined): string =>
 export interface DriveAttendance {
   readonly operationMode: "interactive" | "unattended" | undefined
   readonly exitReminders?: boolean | undefined
+  readonly toolsAsViscerals?: boolean
+  readonly held?: boolean
 }
+
+export const HELD_REST =
+  "You are still held in place. Nothing that acts can run until you are released, so there is no step to take now; " +
+  "think, plan, remember or schedule if it helps, and pick the work up when you are let go."
 
 export const mayEndWithoutExit = (input: {
   readonly shortChat: boolean
@@ -118,6 +147,8 @@ export const decide = (
   const effective: DriveType | undefined = goalDrive ? "goal-oriented" : declared === "goal-oriented" ? undefined : declared
   if (session !== undefined && session.result !== undefined && effective !== "goal-oriented")
     return { kind: "terminated" }
+  if (session !== undefined && attendance?.held === true)
+    return effective === "goal-oriented" ? { kind: "sleep", milliseconds: UNATTENDED_SLEEP_MS, message: HELD_REST } : { kind: "idle" }
   if (session?.type === "sub-agent") return { kind: "continue", message: SUB_AGENT_CONTINUE }
   if (session === undefined) return { kind: "idle" }
   if (effective === undefined)
@@ -128,7 +159,7 @@ export const decide = (
       exitReminders: attendance?.exitReminders,
     })
       ? { kind: "idle" }
-      : { kind: "continue", message: INTERACTIVE_CONTINUE }
+      : { kind: "continue", message: interactiveContinue(attendance?.toolsAsViscerals === true) }
   if (effective === "goal-oriented") {
     if (context?.acceptedExit === true)
       return {

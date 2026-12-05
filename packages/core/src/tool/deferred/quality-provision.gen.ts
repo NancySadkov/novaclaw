@@ -12,7 +12,7 @@ name: "tool/quality-provision",
 layer: LazyBuiltin.layer({
 definition: new ToolDefinition({
   "name": "quality_provision",
-  "description": "Provision this project's QUALITY commands (QE): scan the project's own manifests — package.json, Cargo.toml, go.mod, pyproject.toml, requirements.txt, setup.py, Makefile, CMakeLists.txt, build.gradle, pom.xml, *.sln, *.csproj, Gemfile — for typecheck/test/lint commands, verify each candidate actually runs (a red check still verifies — only a missing toolchain drops it), and save the result to this officer's Quality settings. Pass explicit `commands` to override or fill gaps; a per-file `check` or `syntax` command may use `{file}` for the path of the file that was just written. Newly saved commands activate for future sessions.",
+  "description": "Detect typecheck/test/lint commands from package.json, Cargo.toml, go.mod, pyproject.toml, requirements.txt, setup.py, Makefile, CMakeLists.txt, build.gradle, pom.xml, *.sln, *.csproj, Gemfile; verify each runs, save to officer's Quality settings. Applies to future sessions",
   "inputSchema": {
     "type": "object",
     "properties": {
@@ -25,7 +25,7 @@ definition: new ToolDefinition({
             "type": "null"
           }
         ],
-        "description": "Explicit command overrides (win over the scan). Use when the scan missed something or proposed the wrong runner. `check` and `syntax` run PER WRITTEN FILE, so give them a `{file}` placeholder (e.g. `ruff check {file}`); `typecheck`, `test` and `lint` are whole-project and take no file."
+        "description": "Overrides, beat scan. `check`, `syntax` run per written file, need `{file}` (e.g. `ruff check {file}`); `typecheck`, `test`, `lint` whole-project, no file"
       },
       "verify": {
         "anyOf": [
@@ -36,7 +36,7 @@ definition: new ToolDefinition({
             "type": "null"
           }
         ],
-        "description": "Run each candidate once to verify the toolchain exists (default true). Failing checks still count as verified — only 'command not found' drops a candidate."
+        "description": "Default true. Failing check still verified; only command-not-found drops it"
       },
       "write": {
         "anyOf": [
@@ -47,7 +47,7 @@ definition: new ToolDefinition({
             "type": "null"
           }
         ],
-        "description": "Save the resolved commands to this officer's Quality settings (default true)."
+        "description": "Save to Quality settings, default true"
       }
     },
     "additionalProperties": false,

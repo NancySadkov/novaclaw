@@ -52,6 +52,7 @@ export const NOVAGARB_KINDS = [
   "train-image",
   "train-voice",
   "train-music",
+  "classify",
 ] as const
 export type NovaGarbKind = (typeof NOVAGARB_KINDS)[number]
 

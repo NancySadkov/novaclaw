@@ -39,7 +39,7 @@ describe("reload domain order", () => {
   })
 
   test("an unrelated key stales nothing", () => {
-    expect(domainsFor("username")).toEqual([])
+    expect(domainsFor("folder_bookmarks")).toEqual([])
   })
 })
 
@@ -67,12 +67,12 @@ describe("RESTART_REQUIRED_KEYS — the keys this instance admits it cannot appl
 
   test("the ledger is EMPTY — every config write this instance accepts, it can make live", () => {
     expect([...ConfigStoreWrite.RESTART_REQUIRED_KEYS.keys()]).toEqual([])
-    expect(ConfigStoreWrite.restartRequired(new Set(["username"]))).toEqual([])
+    expect(ConfigStoreWrite.restartRequired(new Set(["folder_bookmarks"]))).toEqual([])
   })
 
   test("…and `restartRequired` still BITES (negative control)", () => {
     const synthetic: ReadonlyMap<string, string> = new Map([["future_key", "a synthetic reason"]])
-    expect(ConfigStoreWrite.restartRequired(new Set(["future_key", "username"]), synthetic)).toEqual(["future_key"])
-    expect(ConfigStoreWrite.restartRequired(new Set(["username"]), synthetic)).toEqual([])
+    expect(ConfigStoreWrite.restartRequired(new Set(["future_key", "folder_bookmarks"]), synthetic)).toEqual(["future_key"])
+    expect(ConfigStoreWrite.restartRequired(new Set(["folder_bookmarks"]), synthetic)).toEqual([])
   })
 })

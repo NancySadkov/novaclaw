@@ -273,6 +273,8 @@ describe("the prune flag is honoured, and absent means inert", () => {
       tokens: 8_000,
       prune: false,
       threshold: 100,
+      everyToolCalls: 0,
+      prompt: SessionCompaction.DEFAULT_PROMPT,
     })
   })
 
@@ -283,6 +285,8 @@ describe("the prune flag is honoured, and absent means inert", () => {
       tokens: 8_000,
       prune: false,
       threshold: 100,
+      everyToolCalls: 0,
+      prompt: SessionCompaction.DEFAULT_PROMPT,
     })
     expect(SessionCompaction.settings(officer({ keep: { tokens: 2_000 } })).tokens).toBe(2_000)
   })

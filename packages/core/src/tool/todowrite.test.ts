@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test"
-import { MAX_ITEMS, MAX_ITEM_TOKENS, budgetRefusal } from "./todowrite"
+import { Schema } from "effect"
+import { Input, MAX_ITEMS, MAX_ITEM_TOKENS, budgetRefusal, settled } from "./todowrite"
 import { SessionTodo } from "../session/todo"
 import { Token } from "../util/token"
 
@@ -44,5 +45,12 @@ describe("the checklist budget", () => {
   test("the item count is checked before the item size", () => {
     const todos = Array.from({ length: MAX_ITEMS + 1 }, () => item(atLeast(MAX_ITEM_TOKENS * 3)))
     expect(budgetRefusal(todos)).toContain(String(MAX_ITEMS))
+  })
+})
+
+describe("writing the checklist", () => {
+  test("an item written without a priority is accepted and kept at medium", () => {
+    const written = Schema.decodeUnknownSync(Input)({ todos: [{ content: "write blurbs", status: "pending" }] })
+    expect(settled(written.todos)).toEqual([{ content: "write blurbs", status: "pending", priority: "medium" }])
   })
 })

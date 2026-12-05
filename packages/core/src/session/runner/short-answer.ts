@@ -60,7 +60,7 @@ export const complete = <E, R>(input: GenerateInput<E, R>) =>
             tools: [],
             generation: { maxTokens: input.maxTokens },
           })
-    const request = input.reasoningBudget <= 0 ? ProviderDispatch.answerNow(asked) : asked
+    const request = input.reasoningBudget <= 0 ? ProviderDispatch.answerQuestion(asked) : asked
     const answerInReasoning = ProviderDispatch.answeringNow(request)
     const guardedStream = (next: ReturnType<typeof LLM.request>) =>
       Stream.unwrap(input.guard(Effect.sync(() => input.llm.stream(next))))

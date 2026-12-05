@@ -79,13 +79,6 @@ const createPlatform = (storage: ServerStorage): Platform => {
     os,
     version: pkg.version,
 
-    async openDirectoryPickerDialog(opts) {
-      return window.api.openDirectoryPicker({
-        multiple: opts?.multiple ?? false,
-        title: opts?.title ?? t("desktop.dialog.chooseFolder"),
-      })
-    },
-
     async openAttachmentPickerDialog(opts, onFile) {
       const result = await window.api.openFilePicker({
         multiple: opts?.multiple ?? false,
@@ -139,6 +132,8 @@ const createPlatform = (storage: ServerStorage): Platform => {
       await window.api.killSidecar().catch(() => undefined)
       window.api.relaunch()
     },
+
+    accountName: () => window.api.accountName(),
 
     device: {
       identity: () => window.api.deviceIdentity(),

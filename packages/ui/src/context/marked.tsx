@@ -1,4 +1,4 @@
-import { marked, Marked, type Token, type Tokens } from "marked"
+import { marked, Marked, type MarkedExtension, type Token, type Tokens } from "marked"
 import markedShiki from "marked-shiki"
 import katex from "katex"
 import { bundledLanguages, type BundledLanguage } from "shiki/langs"
@@ -440,6 +440,24 @@ export function markedMath() {
   }
 }
 
+const LONE_TILDE = /^~(?!~)/
+
+export function markedVisceralTilde(): MarkedExtension {
+  return {
+    extensions: [
+      {
+        name: "novaclawLoneTilde",
+        level: "inline",
+        start: (src: string) => {
+          const at = src.search(/~/)
+          return at === -1 ? undefined : at
+        },
+        tokenizer: (src: string) => (LONE_TILDE.test(src) ? { type: "text", raw: "~", text: "~" } : undefined),
+      },
+    ],
+  }
+}
+
 export const AGENT_FILE_PATH_ATTRIBUTE = "data-agent-file-path"
 
 export const AGENT_MEDIA_ATTRIBUTE = "data-agent-media"
@@ -471,7 +489,7 @@ export interface HostFileResolver {
   readonly target: (href: string) => HostFileTarget | undefined
   readonly inline: (href: string) => Promise<HostImage>
   readonly download: (href: string) => void
-  readonly play?: (href: string, anchor: HTMLElement) => void
+  readonly play?: (href: string, anchor: HTMLElement, options?: { readonly autoplay?: boolean }) => void
 }
 
 export const hostImagePrepass =
@@ -513,11 +531,14 @@ export const fileRenderer = (resolveFile?: HostFileResolver) => ({
 
 export const parseWithFileRenderer = (markdown: string, resolveFile?: HostFileResolver): Promise<string> =>
   Promise.resolve(
-    new Marked({
-      renderer: fileRenderer(resolveFile),
-      async: true,
-      walkTokens: hostImagePrepass(() => resolveFile),
-    }).parse(markdown),
+    new Marked(
+      {
+        renderer: fileRenderer(resolveFile),
+        async: true,
+        walkTokens: hostImagePrepass(() => resolveFile),
+      },
+      markedVisceralTilde(),
+    ).parse(markdown),
   )
 
 export const {
@@ -534,6 +555,7 @@ export const {
         walkTokens: hostImagePrepass(() => props.resolveFile),
       },
       markedMath(),
+      markedVisceralTilde(),
       markedShiki({
         async highlight(code, lang) {
           const highlighter = await getSharedHighlighter({

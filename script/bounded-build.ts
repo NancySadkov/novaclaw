@@ -14,7 +14,7 @@ if (command.length === 0) throw new Error("Usage: bounded-build.ts -- <command> 
 const boundary = await buildMemoryBoundary()
 if (!boundary.inherited)
   enforce("a desktop build", process.argv, {
-    minimumFreeBytes: BUILD_MEMORY_LIMIT_BYTES,
+    minimumCommitBytes: BUILD_MEMORY_LIMIT_BYTES,
     committedReservationBytes: BUILD_MEMORY_LIMIT_BYTES,
     requireMeasurement: true,
   })
@@ -31,8 +31,9 @@ if (!boundary.inherited) {
   const scratch = resolve(import.meta.dir, "../tmp")
   mkdirSync(scratch, { recursive: true })
   appendFileSync(resolve(scratch, "build-memory.jsonl"), JSON.stringify({ command, exitCode, ...memory }) + "\n")
-  console.log(`Build process tree peak: ${(memory.peakBytes / 1024 ** 2).toFixed(1)} MiB / 1280 MiB`)
-  if (memory.peakBytes > BUILD_MEMORY_LIMIT_BYTES) throw new Error("The build exceeded the 1280 MiB budget")
-  if (exitCode !== 0) console.error("Build failed under the 1280 MiB process tree limit; no uncapped retry will run.")
+  const budgetMiB = BUILD_MEMORY_LIMIT_BYTES / 1024 ** 2
+  console.log(`Build process tree peak: ${(memory.peakBytes / 1024 ** 2).toFixed(1)} MiB / ${budgetMiB} MiB`)
+  if (memory.peakBytes > BUILD_MEMORY_LIMIT_BYTES) throw new Error(`The build exceeded the ${budgetMiB} MiB budget`)
+  if (exitCode !== 0) console.error(`The build failed for the reason shown above, not for lack of memory: it stayed within its ${budgetMiB} MiB limit.`)
 }
 process.exit(exitCode)

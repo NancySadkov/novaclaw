@@ -43,9 +43,24 @@ import { EventV2 } from "@novaclaw/core/event"
 import { Reaction } from "@novaclaw/core/reaction"
 import { VoiceHold } from "@novaclaw/core/session/voice-hold"
 import { Senses } from "@novaclaw/core/visceral/senses"
+import { Restraint } from "@novaclaw/core/visceral/restraint"
+import { SessionVisceral } from "@novaclaw/schema/session-visceral"
+import { OperatorBlock } from "@novaclaw/core/visceral/operator-block"
 import { Touch } from "@novaclaw/core/visceral/touch"
+import { TouchKinds } from "@novaclaw/core/visceral/touch-kinds"
+import { AffectRun } from "@novaclaw/core/affect/run"
+import { AffectStore } from "@novaclaw/core/affect/store"
+import { AffectEngine } from "@novaclaw/core/affect/engine"
+import { AffectAppraisal } from "@novaclaw/core/affect/appraisal"
+import { AffectSensitivity } from "@novaclaw/core/affect/sensitivity"
+import { AffectFace } from "@novaclaw/core/affect/face"
+import { Emotion } from "@novaclaw/core/emotion"
+import { NovaGarb } from "@novaclaw/core/novagarb/service"
+import { SettingsConfigStore } from "@novaclaw/core/settings-config-store"
 import { Visceral } from "@novaclaw/core/visceral"
-import { instanceOwnerName } from "@novaclaw/core/agent/instance-owner"
+import { Operator } from "@novaclaw/core/operator"
+import { SessionMessageRead } from "@novaclaw/core/session/message-read"
+import { ConversationExport } from "@novaclaw/core/train/conversation-export"
 import { Steering } from "@novaclaw/core/session/steering"
 import { SessionEvent } from "@novaclaw/core/session/event"
 import { resolveConfigView } from "./session-config"
@@ -55,6 +70,7 @@ import { PromptCapture } from "@novaclaw/core/session/prompt-capture"
 import { ContextManager } from "@novaclaw/core/session/context-manager"
 import { SessionPortability } from "@novaclaw/core/session/portability"
 
+const decodeImported = Schema.decodeUnknownEffect(SessionMessage.Message)
 const DefaultSessionsLimit = 50
 const DefaultSessionHistoryLimit = 50
 
@@ -191,6 +207,7 @@ const SessionCatalogHandler = handlerLayer(
               const created = yield* createWithOwner(session, {
                 agent,
                 title: ctx.payload.title ?? parsed.title ?? "Imported session",
+                archived: true,
                 location:
                   ctx.payload.directory === undefined
                     ? yield* agentLocation(String(agent))
@@ -198,19 +215,23 @@ const SessionCatalogHandler = handlerLayer(
               })
               const timestamp = yield* DateTime.now
               let imported = 0
-              for (const message of parsed.messages) {
+              let unreadable = 0
+              for (const raw of parsed.messages) {
+                const message = yield* decodeImported({ ...(raw as object), id: SessionMessage.ID.create() }).pipe(
+                  Effect.orElseSucceed(() => undefined),
+                )
+                if (message === undefined) {
+                  unreadable += 1
+                  continue
+                }
                 yield* events.publish(
                   SessionEvent.MessageRecorded,
-                  {
-                    sessionID: created.id,
-                    timestamp,
-                    message: { ...message, id: SessionMessage.ID.create() } as SessionMessage.Message,
-                  },
+                  { sessionID: created.id, timestamp, message },
                   { location: created.location },
                 )
                 imported += 1
               }
-              return { data: { sessionID: created.id, imported, skipped: parsed.skipped } }
+              return { data: { sessionID: created.id, imported, skipped: parsed.skipped + unreadable } }
             }),
           )
           .handle(
@@ -817,6 +838,10 @@ const SessionRuntimeHandler = handlerLayer(
         .handle(
           "session.prompt",
           Effect.fn(function* (ctx) {
+            const target = yield* session.get(ctx.params.sessionID).pipe(Effect.orElseSucceed(() => undefined))
+            const blockedUntil = target?.agent === undefined ? undefined : OperatorBlock.blockedUntil(String(target.agent), Date.now())
+            if (blockedUntil !== undefined)
+              return yield* Effect.fail(new ConflictError({ message: OperatorBlock.refusalOf(blockedUntil), resource: ctx.params.sessionID }))
             yield* resumePausedOfficer(ctx.params.sessionID)
             return {
               data: yield* session
@@ -1016,6 +1041,8 @@ const SessionObservationHandler = handlerLayer(
       const execution = yield* SessionExecution.Service
       const events = yield* EventV2.Service
       const { db } = yield* Database.Service
+      const novaGarb = yield* NovaGarb.Service
+      const settingsStore = yield* SettingsConfigStore.Service
 
       return handlers
         .handle(
@@ -1101,20 +1128,45 @@ const SessionObservationHandler = handlerLayer(
                 ),
               ),
             )
-            const kind = Touch.named(ctx.payload.touch)
+            const kind = yield* TouchKinds.get(db, ctx.payload.touch)
             if (kind === undefined || target.agent === undefined) return { felt: false }
             const agents = yield* AgentV2.Service
             const officer = yield* agents.get(target.agent)
             const feels = officer as { readonly touchDelivery?: unknown; readonly visceralMode?: unknown } | undefined
             if (feels?.touchDelivery !== true || feels.visceralMode !== true) return { felt: false }
             const owner = yield* agents.get(AgentV2.OWNER_ID)
-            const intensity = Math.max(0, Math.min(1, ctx.payload.intensity ?? kind.intensity))
+            const manner = Touch.mannerOf(ctx.payload.manner) ?? kind.manner
+            const operator = Operator.ownerName(owner)
             const felt = yield* Senses.feel(db, ctx.params.sessionID, {
               source: "touch",
-              text: Touch.sensation(owner?.name ?? instanceOwnerName(), kind, intensity),
+              text:
+                kind.action === undefined
+                  ? Touch.sensation(operator, kind, manner)
+                  : `${Touch.sensation(operator, kind, manner)} ${Restraint.meaning(kind.action)}`,
             })
+            const restraint =
+              felt && kind.action !== undefined
+                ? yield* Restraint.apply(db, ctx.params.sessionID, kind.action)
+                : yield* Restraint.of(db, ctx.params.sessionID)
+            if (felt && kind.action !== undefined)
+              yield* events
+                .publish(SessionVisceral.Event.Restrained, { sessionID: ctx.params.sessionID, ...restraint, at: Date.now() })
+                .pipe(Effect.ignore)
+            if (felt && AffectRun.on(officer))
+              yield* AffectAppraisal.feel(db, novaGarb, settingsStore, {
+                sessionID: ctx.params.sessionID,
+                text: Touch.sensation(operator, kind, manner),
+                subject: operator,
+                source: kind.id,
+              })
             if (felt) yield* execution.wake(ctx.params.sessionID)
-            return { felt }
+            return { felt, ...restraint }
+          }),
+        )
+        .handle(
+          "session.restraint",
+          Effect.fn(function* (ctx) {
+            return yield* Restraint.of(db, ctx.params.sessionID)
           }),
         )
         .handle(
@@ -1140,6 +1192,56 @@ const SessionObservationHandler = handlerLayer(
             })
             if (felt) yield* execution.wake(ctx.params.sessionID)
             return { felt }
+          }),
+        )
+        .handle(
+          "session.excite",
+          Effect.fn(function* (ctx) {
+            const target = yield* session.get(ctx.params.sessionID).pipe(
+              Effect.catchTag("Session.NotFoundError", (error) =>
+                Effect.fail(
+                  new SessionNotFoundError({ sessionID: error.sessionID, message: `Session not found: ${error.sessionID}` }),
+                ),
+              ),
+            )
+            if (target.agent === undefined) return { felt: false }
+            const agents = yield* AgentV2.Service
+            const stimulus = AffectStore.stimulusOf({ ...ctx.payload, source: ctx.payload.subject ?? "operator", manual: true })
+            if (stimulus === undefined) return { felt: false }
+            if (!AffectRun.on(yield* agents.get(target.agent))) {
+              if (stimulus.strength > 0 && stimulus.set === undefined && stimulus.lock === undefined) return { felt: false }
+              const now = Date.now()
+              const state = yield* AffectStore.load(db, ctx.params.sessionID, now)
+              yield* AffectStore.absorb(db, ctx.params.sessionID, state, now)
+              AffectEngine.stimulate(state, stimulus, now)
+              yield* AffectStore.save(db, ctx.params.sessionID, state, now)
+              return { felt: true }
+            }
+            return { felt: (yield* AffectStore.enqueue(db, ctx.params.sessionID, [stimulus])) > 0 }
+          }),
+        )
+        .handle(
+          "session.affect",
+          Effect.fn(function* (ctx) {
+            const target = yield* session.get(ctx.params.sessionID).pipe(
+              Effect.catchTag("Session.NotFoundError", (error) =>
+                Effect.fail(
+                  new SessionNotFoundError({ sessionID: error.sessionID, message: `Session not found: ${error.sessionID}` }),
+                ),
+              ),
+            )
+            const agents = yield* AgentV2.Service
+            const officer = target.agent === undefined ? undefined : yield* agents.get(target.agent)
+            const state = yield* AffectStore.peek(db, ctx.params.sessionID)
+            state.sensitivity = AffectSensitivity.of((officer as { readonly sensitivity?: unknown } | undefined)?.sensitivity)
+            const felt = AffectEngine.felt(state)
+            return {
+              on: AffectRun.on(officer),
+              closed: state.closed,
+              mood: AffectEngine.moodLine(state),
+              face: AffectFace.faceOf(felt, Emotion.synonymsOf((officer as { readonly emotionSynonyms?: unknown } | undefined)?.emotionSynonyms)),
+              felt,
+            }
           }),
         )
         .handle(
@@ -1287,6 +1389,42 @@ const SessionObservationHandler = handlerLayer(
           }),
         )
         .handle(
+          "session.trainingConversation",
+          Effect.fn(function* (ctx) {
+            const target = yield* session.get(ctx.params.sessionID).pipe(
+              Effect.catchTag("Session.NotFoundError", (error) =>
+                Effect.fail(
+                  new SessionNotFoundError({
+                    sessionID: error.sessionID,
+                    message: `Session not found: ${error.sessionID}`,
+                  }),
+                ),
+              ),
+            )
+            const { db } = yield* Database.Service
+            const messages = yield* SessionMessageRead.list(db, { sessionID: ctx.params.sessionID, order: "asc" }).pipe(Effect.orDie)
+            const agents = yield* AgentV2.Service
+            const officer = target.agent === undefined ? undefined : yield* agents.get(target.agent)
+            const owner = yield* agents.get(AgentV2.OWNER_ID)
+            const agentName = officer?.name?.trim() || String(target.agent ?? "colleague")
+            const conversation = ConversationExport.conversationOf(
+              messages,
+              target.title?.trim() || agentName,
+              Visceral.wordsOf(officer?.outcomeWords),
+            )
+            return {
+              data: {
+                document: ConversationExport.document({
+                  agentName,
+                  userName: Operator.ownerName(owner),
+                  conversation,
+                  exported: Date.now(),
+                }),
+              },
+            }
+          }),
+        )
+        .handle(
           "session.promptCapture",
           Effect.fn(function* (ctx) {
             const target = yield* session.get(ctx.params.sessionID).pipe(
@@ -1358,7 +1496,7 @@ const agentLocation = (agentID: string | undefined) =>
       directory: agent.directory,
       kind: AgentV2.kindOf(agent),
     })
-    yield* Effect.promise(() => Scratch.ensureForAgent(agentID, agent.name ?? agentID)).pipe(Effect.ignore)
+    yield* Effect.promise(() => Scratch.ensureForAgent(agentID)).pipe(Effect.ignore)
     return { directory: AbsolutePath.make(folder), workspaceID: requested.workspaceID }
   })
 

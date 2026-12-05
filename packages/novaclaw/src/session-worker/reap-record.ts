@@ -1,5 +1,6 @@
 export * as ReapRecord from "./reap-record"
 
+import { Directory } from "@novaclaw/core/util/directory"
 import { StallWatch } from "./stall-watch"
 import fs from "node:fs/promises"
 import path from "node:path"
@@ -106,7 +107,7 @@ export const stallSentence = (stalls: readonly StallWatch.Record[] | undefined):
 
 export const append = async (file: string, entry: Entry): Promise<string | undefined> => {
   try {
-    await fs.mkdir(path.dirname(file), { recursive: true })
+    await Directory.ensure(path.dirname(file))
     const size = (await fs.stat(file).catch(() => undefined))?.size ?? 0
     if (size > ROTATE_BYTES) await fs.rename(file, `${file}.1`)
     await fs.appendFile(file, `${JSON.stringify(entry)}\n`)

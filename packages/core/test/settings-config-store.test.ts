@@ -31,25 +31,25 @@ describe("SettingsConfigStore", () => {
       const store = yield* SettingsConfigStore.Service
       expect(yield* store.isEmpty()).toBe(true)
 
-      yield* store.set("username", "store-user")
+      yield* store.set("folder_bookmarks", ["store-user"])
       yield* store.set("snapshots", false)
-      yield* store.set("user_profile", { enabled: true })
+      yield* store.set("log", { level: "debug" })
       expect(yield* store.isEmpty()).toBe(false)
       expect(yield* store.all()).toEqual({
-        username: "store-user",
+        folder_bookmarks: ["store-user"],
         snapshots: false,
-        user_profile: { enabled: true },
+        log: { level: "debug" },
       })
-      expect(yield* store.get("user_profile")).toEqual({ enabled: true })
+      expect(yield* store.get("log")).toEqual({ level: "debug" })
       expect(yield* store.get("missing")).toBeUndefined()
 
-      yield* store.set("username", "edited")
-      expect(yield* store.get("username")).toBe("edited")
-      expect((yield* store.all()).username).toBe("edited")
+      yield* store.set("folder_bookmarks", ["edited"])
+      expect(yield* store.get("folder_bookmarks")).toEqual(["edited"])
+      expect((yield* store.all()).folder_bookmarks).toEqual(["edited"])
 
-      yield* store.remove("username")
+      yield* store.remove("folder_bookmarks")
       yield* store.remove("snapshots")
-      yield* store.remove("user_profile")
+      yield* store.remove("log")
       expect(yield* store.isEmpty()).toBe(true)
     }),
   )
@@ -128,20 +128,20 @@ describe("SettingsConfigStore", () => {
         await fs.mkdir(cwdDir, { recursive: true })
         await fs.writeFile(
           path.join(globalDir, "novaclaw.jsonc"),
-          JSON.stringify({ username: "global-user", snapshots: false, agents: { build: { description: "x" } } }),
+          JSON.stringify({ folder_bookmarks: ["global-user"], snapshots: false, agents: { build: { description: "x" } } }),
         )
-        await fs.writeFile(path.join(cwdDir, "novaclaw.jsonc"), JSON.stringify({ username: "cwd-user" }))
+        await fs.writeFile(path.join(cwdDir, "novaclaw.jsonc"), JSON.stringify({ folder_bookmarks: ["cwd-user"] }))
       })
 
       yield* SettingsConfigSeed.seedFromDirectory(globalDir)
       const all = yield* store.all()
-      expect(all.username).toBe("global-user")
+      expect(all.folder_bookmarks).toEqual(["global-user"])
       expect(all.snapshots).toBe(false)
       expect(all.agents).toBeUndefined()
 
-      yield* store.set("username", "user-edited")
+      yield* store.set("folder_bookmarks", ["user-edited"])
       yield* SettingsConfigSeed.seedFromDirectory(globalDir)
-      expect((yield* store.all()).username).toBe("user-edited")
+      expect((yield* store.all()).folder_bookmarks).toEqual(["user-edited"])
     }),
   )
 
@@ -155,14 +155,14 @@ describe("SettingsConfigStore", () => {
         await fs.mkdir(globalDir, { recursive: true })
         await fs.writeFile(
           path.join(globalDir, "novaclaw.jsonc"),
-          JSON.stringify({ username: "seed-user", snapshots: false, mcp: "not-a-valid-mcp-config" }),
+          JSON.stringify({ folder_bookmarks: ["seed-user"], snapshots: false, mcp: "not-a-valid-mcp-config" }),
         )
       })
 
       const skipped = yield* SettingsConfigSeed.seedFromDirectory(globalDir)
 
       const all = yield* store.all()
-      expect(all.username).toBe("seed-user")
+      expect(all.folder_bookmarks).toEqual(["seed-user"])
       expect(all.snapshots).toBe(false)
       expect(all.mcp).toBeUndefined()
       expect(skipped.map((s) => s.key)).toEqual(["mcp"])
@@ -174,17 +174,17 @@ describe("SettingsConfigStore", () => {
   it.effect("settingsInfoFromStore builds the synthetic document latest() resolves FIRST", () =>
     Effect.sync(() => {
       const { info, skipped } = SettingsConfigSeed.settingsInfoFromStore({
-        username: "store-user",
+        folder_bookmarks: ["store-user"],
         snapshots: false,
         ignored_unknown_key: 1,
       })
       expect(skipped).toEqual([])
-      expect(info?.username).toBe("store-user")
+      expect(info?.folder_bookmarks).toEqual(["store-user"])
       const entries = [
-        new Config.Document({ type: "document", info: new Config.Info({ username: "doc-user", offline: true }) }),
+        new Config.Document({ type: "document", info: new Config.Info({ folder_bookmarks: ["doc-user"], offline: true }) }),
         new Config.Document({ type: "document", info: info! }),
       ]
-      expect(Config.latest(entries, "username")).toBe("store-user")
+      expect(Config.latest(entries, "folder_bookmarks")).toEqual(["store-user"])
       expect(Config.latest(entries, "snapshots")).toBe(false)
       expect(Config.latest(entries, "offline")).toBe(true)
     }),
@@ -247,9 +247,9 @@ describe("Config layer settings overlay (8c: jsonc is not a runtime source)", ()
         await fs.mkdir(globalDir, { recursive: true })
         await fs.writeFile(
           path.join(projectDir, "novaclaw.jsonc"),
-          JSON.stringify({ username: "file-user", snapshots: false }),
+          JSON.stringify({ folder_bookmarks: ["file-user"], snapshots: false }),
         )
-        await fs.writeFile(path.join(globalDir, "novaclaw.json"), JSON.stringify({ username: "global-file-user" }))
+        await fs.writeFile(path.join(globalDir, "novaclaw.json"), JSON.stringify({ folder_bookmarks: ["global-file-user"] }))
       })
 
       yield* Effect.gen(function* () {
@@ -260,7 +260,7 @@ describe("Config layer settings overlay (8c: jsonc is not a runtime source)", ()
         expect(documents).toHaveLength(1)
         expect(documents[0]?.path).toBeUndefined()
 
-        expect(Config.latest(entries, "username")).toBe("store-user")
+        expect(Config.latest(entries, "folder_bookmarks")).toEqual(["store-user"])
         expect(Config.latest(entries, "offline")).toBeUndefined()
 
         const policy = yield* Policy.Service
@@ -268,7 +268,7 @@ describe("Config layer settings overlay (8c: jsonc is not a runtime source)", ()
       }).pipe(
         Effect.provide(
           layerFor(projectDir, globalDir, {
-            username: "store-user",
+            folder_bookmarks: ["store-user"],
             experimental: { policies: [{ effect: "deny", action: "provider.use", resource: "openai" }] },
           }),
         ),
@@ -315,13 +315,13 @@ describe("Config layer settings overlay (8c: jsonc is not a runtime source)", ()
       const globalDir = path.join(dir.path, "global")
       yield* Effect.promise(async () => {
         await fs.mkdir(globalDir, { recursive: true })
-        await fs.writeFile(path.join(globalDir, "config.json"), JSON.stringify({ username: "first" }))
-        await fs.writeFile(path.join(globalDir, "novaclaw.jsonc"), JSON.stringify({ username: "second" }))
+        await fs.writeFile(path.join(globalDir, "config.json"), JSON.stringify({ folder_bookmarks: ["first"] }))
+        await fs.writeFile(path.join(globalDir, "novaclaw.jsonc"), JSON.stringify({ folder_bookmarks: ["second"] }))
       })
 
       yield* SettingsConfigSeed.seedFromDirectory(globalDir)
       const all = yield* store.all()
-      expect(all.username).toBe("second")
+      expect(all.folder_bookmarks).toEqual(["second"])
     }),
   )
 })

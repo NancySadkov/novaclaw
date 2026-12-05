@@ -1,10 +1,9 @@
 import { describe, expect, test } from "bun:test"
-import { Effect, Schema } from "effect"
+import { Effect } from "effect"
 import { SessionV2 } from "@novaclaw/core/session"
 import { Prompt } from "@novaclaw/core/session/prompt"
-import { isSteerText } from "@novaclaw/core/session/steer-provenance"
+import { isSpokenAutomated } from "@novaclaw/core/session/steer-provenance"
 import { AgentConfigStore } from "@novaclaw/core/agent-config-store"
-import { ConfigAgent } from "@novaclaw/core/config/agent"
 import { Nudge } from "@novaclaw/core/nudge"
 import {
   HARNESS_SESSION,
@@ -13,13 +12,14 @@ import {
   drive,
   isHarnessInjected,
   makeRunnerHarness,
+  novaLayers,
   resumeUntil,
 } from "./fixture/runner-harness"
 
 
 describe("SessionRunnerLLM — project grounding rides the tail", () => {
   test("🔴 the first turn carries exactly one grounding message, last, and framed as automated", async () => {
-    const harness = makeRunnerHarness({ turns: [completeTurn("t1", "One")] })
+    const harness = makeRunnerHarness({ turns: [completeTurn("t1", "One")], workingFolderReminder: true })
 
     await drive(
       harness,
@@ -38,7 +38,7 @@ describe("SessionRunnerLLM — project grounding rides the tail", () => {
     expect(messages.at(-1)).toBe(injected[0]!)
 
     const text = injected[0]!.content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("")
-    expect(isSteerText(text)).toBe(true)
+    expect(isSpokenAutomated(text)).toBe(true)
     expect(text).toContain("Current working folder: /project")
     expect(text).toContain("Keep project writes inside the working folder")
 
@@ -67,7 +67,7 @@ describe("SessionRunnerLLM — project grounding rides the tail", () => {
         message.content.some((part) => part.type === "text" && (part.text ?? "").includes("Current working folder")),
       ).length
 
-    const twice = makeRunnerHarness({ turns: [completeTurn("t1", "One"), completeTurn("t2", "Two")] })
+    const twice = makeRunnerHarness({ turns: [completeTurn("t1", "One"), completeTurn("t2", "Two")], workingFolderReminder: true })
     await drive(
       twice,
       Effect.gen(function* () {
@@ -82,15 +82,16 @@ describe("SessionRunnerLLM — project grounding rides the tail", () => {
     expect(grounded(twice.requests[0]!)).toBe(1)
     expect(grounded(twice.requests.at(-1)!), "the same folder was announced again").toBe(1)
 
-    const off = makeRunnerHarness({ turns: [completeTurn("t1", "One")] })
+    const off = makeRunnerHarness({ turns: [completeTurn("t1", "One")], workingFolderReminder: true })
     await drive(
       off,
       Effect.gen(function* () {
-        yield* (yield* AgentConfigStore.Service).setLayers("nova", [
-          Schema.decodeUnknownSync(ConfigAgent.Info)({
+        yield* (yield* AgentConfigStore.Service).setLayers(
+          "nova",
+          novaLayers({
             nudges: Nudge.defaults().map((nudge) => (nudge.id === Nudge.WORKING_FOLDER_ID ? { ...nudge, enabled: false } : nudge)),
           }),
-        ])
+        )
         const session = yield* SessionV2.Service
         yield* session.prompt({ sessionID: HARNESS_SESSION, prompt: Prompt.make({ text: "First" }), resume: false })
         yield* resumeUntil("One")

@@ -17,7 +17,7 @@ export const toModelOutput = (output: Output) => output.lines.join("\n")
 
 export const metadata = {
   description:
-    "Inspect this instance's live memory pressure and disk headroom. Use after a resource warning or cleanup to confirm whether pressure returned to normal.",
+    "Live memory pressure and disk headroom; check after resource warning or cleanup",
   input: Input,
   output: Output,
 } as const

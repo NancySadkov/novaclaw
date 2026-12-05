@@ -20,7 +20,7 @@ export const Output = Schema.String
 
 export const metadata = {
   description:
-    "List your scheduled work, confirm one active window complete, or disable a recurring schedule. A schedule nudge gives the scheduleId and occurrenceMillis needed for confirmation.",
+    "List scheduled work, confirm active window complete, or disable recurring schedule. scheduleId and occurrenceMillis come from schedule nudge",
   input: Input,
   output: Output,
   sideEffect: "idempotent-write",

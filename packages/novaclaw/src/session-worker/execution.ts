@@ -1,5 +1,6 @@
 export * as SessionExecutionWorker from "./execution"
 
+import { WorkerFailureStreak } from "./failure-streak"
 import { Cause, DateTime, Duration, Effect, Exit, Layer, Schedule } from "effect"
 import { SessionStatusEvent } from "@novaclaw/schema/session-status-event"
 import { AgentV2 } from "@novaclaw/core/agent"
@@ -273,6 +274,7 @@ export const layer = Layer.effect(
 
             const previous = yield* attempts.get(sessionID)
             let resumeForced = force || previous?.state === "paused" || previous?.state === "starting"
+            const streak = WorkerFailureStreak.make()
             for (;;) {
               if (yield* held(sessionID)) return
               const lease = yield* attempts.start(sessionID, ownerID)
@@ -557,18 +559,21 @@ export const layer = Layer.effect(
                   .pipe(Effect.ignore)
               }
               const info = yield* attempts.get(sessionID)
-              const failureCount = info?.failureCount ?? 1
+              const failureCount = streak.note(cause, info?.failureCount ?? 1)
               const retryDelay = workerRetryDelayMs(failureCount)
+              const repeating = streak.repeating()
               yield* publishStatus({
                 type: "retry",
                 attempt: failureCount,
                 next: Date.now() + retryDelay,
                 message:
-                  decision.decision.action === "continue"
-                    ? "The session worker stopped after a safe checkpoint. Continuing in a fresh worker…"
-                    : decision.decision.reason === "replay-safe-tool"
-                      ? "The session worker stopped during a read-only tool. Retrying safely in a fresh worker…"
-                      : "The session worker stopped before a side effect. Retrying in a fresh worker…",
+                  repeating !== undefined
+                    ? WorkerFailureStreak.repeatingMessage(repeating, retryDelay)
+                    : decision.decision.action === "continue"
+                      ? "The session worker stopped after a safe checkpoint. Continuing in a fresh worker…"
+                      : decision.decision.reason === "replay-safe-tool"
+                        ? "The session worker stopped during a read-only tool. Retrying safely in a fresh worker…"
+                        : "The session worker stopped before a side effect. Retrying in a fresh worker…",
               })
               yield* Effect.sleep(Duration.millis(retryDelay))
             }

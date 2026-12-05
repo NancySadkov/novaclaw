@@ -26,6 +26,12 @@ import { resolveSessionMode } from "./session/mode"
 import { StopMark } from "./session/stop-mark"
 import { SessionMessage } from "./session/message"
 import { Shell } from "./shell"
+import { InstanceClock } from "./instance-clock"
+import { Scratch } from "./scratch"
+import { Template } from "./template"
+
+const INLINE_COMMAND_LIMIT = 4
+const INLINE_COMMAND_CHARS = 512
 
 export interface Interface {
   readonly beforeTool: (input: {
@@ -109,40 +115,46 @@ export const layer = Layer.effect(
         "stuck.threshold": threshold,
       })
     })
-    const renderInline = Effect.fn("NudgeService.renderInline")(function* (
-      source: string,
-      directory: string,
-      absoluteFilePath?: string,
-    ) {
-      let text = source.trim()
-      let count = 0
-      for (const match of source.matchAll(/\$\(([^()\r\n]+)\)/g)) {
-        count++
-        if (count > 4 || match[1]!.length > 512) {
-          text = text.replace(match[0], "[inline command omitted: limit reached]")
-          continue
-        }
-        if (match[1]!.trim() === "absolute_file_path") {
-          const filePath = absoluteFilePath?.replace(/[\r\n\t]/g, " ") ?? "[path available after a file edit]"
-          text = text.replace(match[0], filePath)
-          continue
-        }
-        const result = yield* runScript(match[1]!, directory)
-        if (result.exitCode !== 0 || result.timedOut) {
-          text = text.replace(match[0], "[command failed]")
-          continue
-        }
-        const output = result.output.trim().slice(0, 1_024)
-        const trustedDate =
-          /^date(?:\s|$)/.test(match[1]!.trim()) && /^\d{4}-\d{2}-\d{2} [A-Za-z]+( \d{2}:\d{2}(:\d{2})?)?$/.test(output)
-        text = text.replace(
-          match[0],
-          trustedDate
-            ? output
-            : `${SessionOrigin.externalContentFrame("configured nudge inline command output")}${output}`,
-        )
-      }
-      return text
+    const renderNudge = Effect.fn("NudgeService.renderNudge")(function* (input: {
+      readonly text: string
+      readonly agentID?: string
+      readonly directory: string
+      readonly values?: Readonly<Record<string, string>>
+    }) {
+      const configured = yield* agents.configured()
+      const agent = input.agentID === undefined ? undefined : AgentConfigStore.fold(configured[input.agentID] ?? [])
+      const superior = agent?.superior === undefined ? undefined : AgentConfigStore.fold(configured[agent.superior] ?? [])
+      const now = yield* InstanceClock.now(db)
+      const operatorName = AgentConfigStore.operatorName(configured, yield* agents.accountName())
+      let commands = 0
+      const rendered = yield* Effect.promise(() =>
+        Template.render(input.text.trim(), {
+          context: {
+            operatorName,
+            ...(agent?.name === undefined ? {} : { agentName: agent.name }),
+            ...(agent?.title === undefined ? {} : { agentTitle: agent.title }),
+            ...(superior?.name === undefined ? {} : { superiorName: superior.name }),
+            now,
+            workingFolder: input.directory,
+            ...(input.agentID === undefined ? {} : { scratchFolder: Scratch.forAgent(input.agentID) }),
+          },
+          ...(input.values === undefined ? {} : { values: input.values }),
+          command: async (content) => {
+            commands++
+            if (commands > INLINE_COMMAND_LIMIT || content.length > INLINE_COMMAND_CHARS) return "[inline command omitted: limit reached]"
+            const result = await Effect.runPromise(runScript(content, input.directory))
+            if (result.exitCode !== 0 || result.timedOut) return "[command failed]"
+            return `${SessionOrigin.externalContentFrame("configured nudge inline command output")}${result.output.trim().slice(0, 1_024)}`
+          },
+        }),
+      )
+      if (rendered.failure !== undefined)
+        yield* Log.event("session.nudge.template.failed", {
+          "nudge.template.error": rendered.failure.message,
+          "nudge.template.row": rendered.failure.row,
+          "nudge.template.col": rendered.failure.col,
+        })
+      return rendered.text
     })
     const pending = new Map<string, { callID: string; signature: string; confirmed: boolean; at: number }>()
     const pendingKey = (sessionID: string, agentID: string, id: string) => `${sessionID}\u0000${agentID}\u0000${id}`
@@ -222,11 +234,12 @@ export const layer = Layer.effect(
         if (waiting) {
           const key = pendingKey(input.sessionID, input.agentID, waiting.nudge.id)
           pending.set(key, { callID: input.callID, signature, confirmed: false, at: now })
-          const source =
-            waiting.markdownCount === undefined
-              ? waiting.nudge.text
-              : Nudge.markdownCountText(waiting.nudge.text, waiting.markdownCount)
-          const rendered = yield* renderInline(source, directory)
+          const rendered = yield* renderNudge({
+            text: waiting.nudge.text,
+            agentID: input.agentID,
+            directory,
+            ...(waiting.markdownCount === undefined ? {} : { values: { COUNT: String(waiting.markdownCount) } }),
+          })
           return `${Nudge.prompt({ ...waiting.nudge, text: rendered })}\nThis call was blocked before execution. Find nudge with tool_search if needed, then call nudge({"op":"confirm","id":${JSON.stringify(waiting.nudge.id)},"callId":${JSON.stringify(input.callID)}}) and retry the same call.`
         }
         for (const { nudge } of matched) pending.delete(pendingKey(input.sessionID, input.agentID, nudge.id))
@@ -316,12 +329,8 @@ export const layer = Layer.effect(
           if (scoped.nudge.stuckDetected === true) stuckDetected = true
           let occurrence = Nudge.occurrenceFor(scoped.nudge, input.event)
           const prior = yield* priorDelivery(input.sessionID, scoped.deliveryID)
-          if (
-            prior &&
-            !Nudge.periodic(occurrence) &&
-            scoped.nudge.spammable !== true &&
-            Date.now() - prior.firedAt < Nudge.QUIET_INTERVAL_MS
-          ) {
+          const everyTime = scoped.nudge.spammable === true || Nudge.drivesTurn(input.event)
+          if (prior && !Nudge.periodic(occurrence) && !everyTime && Date.now() - prior.firedAt < Nudge.QUIET_INTERVAL_MS) {
             suppressed++
             continue
           }
@@ -344,7 +353,7 @@ export const layer = Layer.effect(
             !Nudge.deliverable({
               prior,
               occurrence,
-              spammable: scoped.nudge.spammable === true,
+              spammable: everyTime,
               now,
               compactedAfter: compacted !== undefined && compacted.at > prior.firedAt,
             })
@@ -390,9 +399,20 @@ export const layer = Layer.effect(
                 ? input.event.path
                 : path.resolve(input.directory, input.event.path)
           const interpolated =
-            input.body ?? generatedBody ?? (yield* renderInline(scoped.nudge.text, input.directory, absoluteFilePath))
+            input.body ??
+            generatedBody ??
+            (yield* renderNudge({
+              text: scoped.nudge.text,
+              ...(input.agentID === undefined ? {} : { agentID: input.agentID }),
+              directory: input.directory,
+              values: {
+                ...(absoluteFilePath === undefined ? {} : { ABSOLUTE_FILE_PATH: absoluteFilePath.replace(/[\r\n\t]/g, " ") }),
+                ...(input.event.type === "working-folder" ? { WORKING_FOLDER_LISTING: input.event.listing } : {}),
+                ...Nudge.harnessValues(input.event),
+              },
+            }))
           const text = [
-            input.event.type === "working-folder" ? Nudge.workingFolderText(interpolated, input.event.listing) : interpolated,
+            interpolated,
             hookOutput ? SessionOrigin.externalContentFrame("configured nudge hook output") + hookOutput : "",
             dynamic ? SessionOrigin.externalContentFrame("configured nudge script output") + dynamic : "",
           ]

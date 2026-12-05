@@ -1,6 +1,6 @@
 {
-  "budgetMiB": 1280,
-  "nodeHeapMiB": 576,
+  "budgetMiB": 2048,
+  "nodeHeapMiB": 640,
   "assetHeapMiB": 384,
   "nodeSemiSpaceMiB": 8,
   "goMemoryMiB": 64

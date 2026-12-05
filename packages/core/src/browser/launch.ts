@@ -1,6 +1,7 @@
 export * as BrowserLaunch from "./launch"
 
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { Directory } from "../util/directory"
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import path from "node:path"
 import { Global } from "../global"
 import { OwnedProcesses } from "../util/owned-processes"
@@ -82,7 +83,7 @@ export const ensure = async (): Promise<Browser> => {
         "Firefox has no complete automation channel. The computer tool can still read a browser window through accessibility.",
     )
 
-  mkdirSync(PROFILE_DIR, { recursive: true })
+  Directory.ensureSync(PROFILE_DIR)
   rmSync(PORT_FILE, { force: true })
   rmSync(STATE_FILE, { force: true })
 

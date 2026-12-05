@@ -49,3 +49,15 @@ test("the watchdog's own notes go to the parent stream they belong to and to the
   expect(log.chunks.join("")).toContain(" [supervise] server child started (pid 7)\n")
   expect(log.chunks.join("")).toContain(" [supervise] server missed 3 health checks\n")
 })
+
+test("a startup failure is recorded in the log file only, since the error itself already reaches the parent", async () => {
+  const out = recording()
+  const err = recording()
+  const log = recording()
+  const output = ServeOutput.make(() => ({ out: out.sink, err: err.sink, log: log.sink }))
+  output.record("startup failed: Another NovaClaw is already running against this database")
+  await output.flush()
+  expect(out.chunks).toEqual([])
+  expect(err.chunks).toEqual([])
+  expect(log.chunks.join("")).toMatch(/^\d{4}-\d{2}-\d{2}T\S+ startup failed: Another NovaClaw is already running/)
+})

@@ -323,20 +323,7 @@ export function createPromptSubmit(input: PromptSubmitInput) {
     const images = input.imageAttachments().slice()
     const mode = input.mode()
 
-    if (text.trim().length === 0 && images.length === 0 && input.commentCount() === 0) {
-      if (input.working()) {
-        pushStopLedger({
-          sessionID: sessionID(),
-          shown: "stop",
-          working: true,
-          blank: true,
-          resuming: false,
-          action: "submit-abort",
-        })
-        void abort()
-      }
-      return
-    }
+    if (text.trim().length === 0 && images.length === 0 && input.commentCount() === 0) return
     if (input.working())
       pushStopLedger({
         sessionID: sessionID(),

@@ -12,7 +12,7 @@ export const name = "tool_manual"
 
 export const Input = Schema.Struct({
   name: Schema.String.annotate({
-    description: "The ad-hoc tool's name, exactly as listed in the system prompt",
+    description: "Exact ad-hoc tool name",
   }),
 })
 
@@ -35,7 +35,7 @@ export const layer = Layer.effectDiscard(
       .register({
         [name]: Tool.make({
           description:
-            "Get the manual (API shape + usage examples) for a named ad-hoc tool from the system prompt's list, or one you defined with define_tool. Call this BEFORE first using a recipe; then run it via bash/curl.",
+            "Ad-hoc tool manual; read BEFORE first use, then run via bash/curl",
           input: Input,
           output: Output,
           toModelOutput: ({ output }) => [{ type: "text", text: toModelOutput(output) }],

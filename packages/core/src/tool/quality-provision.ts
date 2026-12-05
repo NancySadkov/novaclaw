@@ -23,14 +23,9 @@ export const name = "quality_provision"
 const VERIFY_TIMEOUT_MS = 90_000
 
 export const description =
-  "Provision this project's QUALITY commands (QE): scan the project's own manifests — " +
-  "package.json, Cargo.toml, go.mod, pyproject.toml, requirements.txt, setup.py, Makefile, " +
-  "CMakeLists.txt, build.gradle, pom.xml, *.sln, *.csproj, Gemfile — for typecheck/test/lint " +
-  "commands, verify each candidate actually runs (a red check still verifies — only a missing " +
-  "toolchain drops it), and save the result to this officer's Quality settings. " +
-  "Pass explicit `commands` to override or fill gaps; a per-file " +
-  "`check` or `syntax` command may use `{file}` for the path of the file that was just written. " +
-  "Newly saved commands activate for future sessions."
+  "Detect typecheck/test/lint commands from package.json, Cargo.toml, go.mod, pyproject.toml, requirements.txt, setup.py, " +
+  "Makefile, CMakeLists.txt, build.gradle, pom.xml, *.sln, *.csproj, Gemfile; verify each runs, save to officer's Quality settings. " +
+  "Applies to future sessions"
 
 export const manifestsToRead = (entries: readonly string[]): readonly string[] =>
   QualityProvision.MANIFEST_READS.filter((manifest) => entries.includes(manifest))
@@ -40,14 +35,13 @@ const CommandOverrides = QualitySchema.Commands
 export const Input = Schema.Struct({
   commands: CommandOverrides.pipe(Schema.optional).annotate({
     description:
-      "Explicit command overrides (win over the scan). Use when the scan missed something or proposed the wrong runner. `check` and `syntax` run PER WRITTEN FILE, so give them a `{file}` placeholder (e.g. `ruff check {file}`); `typecheck`, `test` and `lint` are whole-project and take no file.",
+      "Overrides, beat scan. `check`, `syntax` run per written file, need `{file}` (e.g. `ruff check {file}`); `typecheck`, `test`, `lint` whole-project, no file",
   }),
   verify: Schema.Boolean.pipe(Schema.optional).annotate({
-    description:
-      "Run each candidate once to verify the toolchain exists (default true). Failing checks still count as verified — only 'command not found' drops a candidate.",
+    description: "Default true. Failing check still verified; only command-not-found drops it",
   }),
   write: Schema.Boolean.pipe(Schema.optional).annotate({
-    description: "Save the resolved commands to this officer's Quality settings (default true).",
+    description: "Save to Quality settings, default true",
   }),
 })
 

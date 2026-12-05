@@ -1,7 +1,7 @@
 export * as BashJobs from "./bash-jobs"
 
 
-import { and, desc, eq, inArray, isNotNull, lt } from "drizzle-orm"
+import { and, desc, eq, inArray, isNotNull, lt, ne } from "drizzle-orm"
 import { Cause, Context, Data, Deferred, Duration, Effect, Fiber, Layer, Stream } from "effect"
 import type { ChildProcess } from "effect/unstable/process"
 import { ascending } from "@novaclaw/schema/identifier"
@@ -10,6 +10,7 @@ import { makeGlobalNode, makeLocationNode } from "../effect/app-node"
 import { AppProcess } from "../process"
 import { ChildLiveness } from "../util/child-liveness"
 import { descendantsOf, killTree, processSnapshot } from "../util/kill-tree"
+import { ProcessJob } from "../util/process-job"
 import { BashJobTable } from "./bash-jobs.sql"
 
 export const MAX_JOBS_PER_SESSION = 5
@@ -31,7 +32,44 @@ export interface Snapshot {
   readonly interrupted?: boolean
   readonly interruptionReason?: string
   readonly survivors?: readonly number[]
+  readonly pid?: number
 }
+
+export interface Ended {
+  readonly id: string
+  readonly sessionID: string
+  readonly command: string
+  readonly pid?: number
+  readonly exit?: number
+  readonly interrupted: boolean
+  readonly elapsedMs: number
+  readonly output: string
+}
+
+export const endedUntold = (db: Database.Interface["db"]): Effect.Effect<readonly Ended[]> =>
+  db
+    .select()
+    .from(BashJobTable)
+    .where(and(eq(BashJobTable.notify, true), eq(BashJobTable.notified, false), ne(BashJobTable.status, "running")))
+    .all()
+    .pipe(
+      Effect.map((rows) =>
+        rows.map((row) => ({
+          id: row.id,
+          sessionID: row.owner,
+          command: row.command,
+          ...(row.pid === null ? {} : { pid: row.pid }),
+          ...(row.exit === null ? {} : { exit: row.exit }),
+          interrupted: row.status === "interrupted",
+          elapsedMs: (row.time_done ?? row.time_started) - row.time_started,
+          output: row.output,
+        })),
+      ),
+      Effect.orElseSucceed(() => []),
+    )
+
+export const told = (db: Database.Interface["db"], id: string): Effect.Effect<void> =>
+  db.update(BashJobTable).set({ notified: true }).where(eq(BashJobTable.id, id)).run().pipe(Effect.ignore)
 
 export interface RunningJob {
   readonly id: string
@@ -156,7 +194,9 @@ interface JobState {
   launchSettled: boolean
   launchError?: string
   interruptionReason?: string
+  pid?: number
   fiber?: Fiber.Fiber<unknown, unknown>
+  contained?: ProcessJob.Contained
 }
 
 export interface Interface {
@@ -170,6 +210,7 @@ export interface Interface {
   readonly wait: (id: string, owner: string, timeoutMs: number) => Effect.Effect<Snapshot, JobNotFoundError>
   readonly status: (id: string, owner: string) => Effect.Effect<Snapshot, JobNotFoundError>
   readonly stop: (identifier: string, owner: string, reason?: string) => Effect.Effect<Snapshot, JobNotFoundError>
+  readonly tellWhenDone: (id: string, owner: string) => Effect.Effect<void>
 }
 
 export class Service extends Context.Service<Service, Interface>()("@novaclaw/v2/BashJobs") {}
@@ -183,6 +224,7 @@ const snapshot = (job: JobState): Snapshot => ({
   truncated: job.truncated,
   ...(job.exit !== undefined ? { exit: job.exit } : {}),
   ...(job.survivors.length > 0 ? { survivors: [...job.survivors] } : {}),
+  ...(job.pid !== undefined ? { pid: job.pid } : {}),
   ...(job.interruptionReason !== undefined
     ? { interrupted: true, interruptionReason: job.interruptionReason }
     : {}),
@@ -197,6 +239,7 @@ const rowSnapshot = (row: typeof BashJobTable.$inferSelect): Snapshot => ({
   truncated: row.truncated,
   ...(row.exit !== null ? { exit: row.exit } : {}),
   ...(row.survivors !== null && row.survivors.length > 0 ? { survivors: row.survivors } : {}),
+  ...(row.pid !== null ? { pid: row.pid } : {}),
   ...(row.status === "interrupted" ? { interrupted: true } : {}),
 })
 
@@ -212,8 +255,16 @@ export const layer = Layer.effect(
     const purge = () => {
       const now = Date.now()
       for (const [id, job] of jobs)
-        if (job.doneAt !== undefined && now - job.doneAt > FINISHED_JOB_TTL_MS) jobs.delete(id)
+        if (job.doneAt !== undefined && now - job.doneAt > FINISHED_JOB_TTL_MS) {
+          job.contained?.close()
+          jobs.delete(id)
+        }
     }
+    yield* Effect.addFinalizer(() =>
+      Effect.sync(() => {
+        for (const job of jobs.values()) job.contained?.close()
+      }),
+    )
 
     let reading: Promise<ReadonlyMap<number, number> | undefined> | undefined
     const processParents = () =>
@@ -284,6 +335,7 @@ export const layer = Layer.effect(
       Effect.gen(function* () {
         if (job.doneAt !== undefined) return
         job.interruptionReason = reason
+        job.contained?.terminate()
         const targets = aliveNow(new Set([...job.seen, ...job.survivors]))
         yield* Effect.forEach(targets, (pid) => Effect.promise(() => killTree(pid)), {
           concurrency: "unbounded",
@@ -367,6 +419,11 @@ export const layer = Layer.effect(
         .pipe(Effect.ignore)
       const runJob = Effect.gen(function* () {
         const handle = yield* appProcess.spawn(input.command)
+        if (handle.pid !== undefined) state.contained = ProcessJob.contain(handle.pid)
+        if (handle.pid !== undefined) {
+          state.pid = handle.pid
+          yield* db.update(BashJobTable).set({ pid: handle.pid }).where(eq(BashJobTable.id, state.id)).run().pipe(Effect.ignore)
+        }
         state.launchSettled = true
         if (handle.pid !== undefined)
           yield* trackDescendants(state, handle.pid).pipe(Effect.forkIn(scope, { startImmediately: true }))
@@ -458,7 +515,15 @@ export const layer = Layer.effect(
       return snapshot(job)
     })
 
-    return Service.of({ start, wait, status, stop })
+    const tellWhenDone: Interface["tellWhenDone"] = (id, owner) =>
+      db
+        .update(BashJobTable)
+        .set({ notify: true })
+        .where(and(eq(BashJobTable.id, id), eq(BashJobTable.owner, owner)))
+        .run()
+        .pipe(Effect.ignore)
+
+    return Service.of({ start, wait, status, stop, tellWhenDone })
   }),
 )
 

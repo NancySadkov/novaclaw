@@ -321,6 +321,11 @@ function agentInfo(value: AgentV2.Info) {
     model: value.model && { ...value.model },
     adhocTools: value.adhocTools && value.adhocTools.map((recipe) => ({ ...recipe })),
     worldActions: value.worldActions && [...value.worldActions],
+    outcomeWords: value.outcomeWords && {
+      ...(value.outcomeWords.done === undefined ? {} : { done: [...value.outcomeWords.done] }),
+      ...(value.outcomeWords.nothing === undefined ? {} : { nothing: [...value.outcomeWords.nothing] }),
+      ...(value.outcomeWords.failed === undefined ? {} : { failed: [...value.outcomeWords.failed] }),
+    },
   }
 }
 

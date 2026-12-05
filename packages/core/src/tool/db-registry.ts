@@ -24,23 +24,23 @@ const TablesOp = Schema.Struct({ op: Schema.Literal("tables") })
 
 const RowsOp = Schema.Struct({
   op: Schema.Literal("rows"),
-  table: Schema.String.annotate({ description: "Table name, exactly as {op:'tables'} reports it" }),
-  limit: Schema.optional(Schema.Finite).annotate({ description: `Rows to return (default ${DEFAULT_LIMIT})` }),
-  offset: Schema.optional(Schema.Finite).annotate({ description: "Rows to skip, for paging" }),
+  table: Schema.String.annotate({ description: "Name from tables op" }),
+  limit: Schema.optional(Schema.Finite).annotate({ description: `Default ${DEFAULT_LIMIT}` }),
+  offset: Schema.optional(Schema.Finite).annotate({ description: "Rows to skip" }),
 })
 
 const InsertOp = Schema.Struct({
   op: Schema.Literal("insert"),
   table: Schema.String,
   values: Schema.Record(Schema.String, Schema.Unknown).annotate({
-    description: "Column → value. Unknown columns are dropped, never interpolated.",
+    description: "Column → value; unknown columns dropped",
   }),
 })
 
 const UpdateOp = Schema.Struct({
   op: Schema.Literal("update"),
   table: Schema.String,
-  rowid: Schema.Finite.annotate({ description: "The `rowid` {op:'rows'} returned for this row" }),
+  rowid: Schema.Finite.annotate({ description: "rowid from rows op" }),
   values: Schema.Record(Schema.String, Schema.Unknown),
 })
 
@@ -56,17 +56,12 @@ export const Output = Schema.Struct({ ok: Schema.Boolean, message: Schema.String
 export type Output = typeof Output.Type
 
 export const description = [
-  "Browse and edit THIS instance's SQLite database directly — the same surface the Developer-mode",
-  "Registry app gives a person. Use it to inspect or repair state that lives only in the database and",
-  "has no other tool, after you have established from the log what is actually wrong.",
-  "Ops: {op:'tables'} — every table with its row count (start here);",
-  "{op:'rows',table,limit?,offset?} — a page of rows, each with the `rowid` the write ops take;",
-  "{op:'insert',table,values} · {op:'update',table,rowid,values} · {op:'delete',table,rowid}.",
-  "Configuration tables are read-only here — change settings with `configure`. The",
-  "schema-migration journal is read-only to everyone.",
-  "Stored credentials come back redacted — passwords, API tokens, peer tokens and signing keys are",
-  "replaced with a placeholder, so a value you read here is never one you can use.",
-  "Browsing is free. Inserting, updating or deleting needs full access, so read first and write once.",
+  "Browse/edit this instance's SQLite database (Developer Registry app surface), for state no other tool reaches, after log shows what is wrong.",
+  "Ops: tables (row counts; start here); rows {table,limit?,offset?} (page, each row with rowid for writes);",
+  "insert {table,values}; update {table,rowid,values}; delete {table,rowid}.",
+  "Config tables read-only: use configure. Migration journal read-only.",
+  "Credentials come back redacted as placeholders, unusable.",
+  "Writes need full access: read first, write once",
 ].join("\n")
 
 const cell = (value: unknown): string => {
@@ -117,6 +112,7 @@ export const run = Effect.fn("DbRegistryTool.run")(function* (input: typeof Inpu
             `with credentials redacted.`,
         })
       const page = yield* DbRegistry.rows({
+        reader: "agent",
         table: input.table,
         limit: clamp(input.limit, DEFAULT_LIMIT, MAX_LIMIT),
         offset,

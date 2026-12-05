@@ -23,6 +23,7 @@ import { ExitIntent } from "../exit-intent"
 import { Global } from "@novaclaw/core/global"
 import { ServeOutput } from "../serve-output"
 import { SessionWorkerCommand } from "../../session-worker/command"
+import { InstanceClock } from "@novaclaw/core/instance-clock"
 import path from "node:path"
 
 export const serverLogFile = () => path.join(Global.Path.log, "server.log")
@@ -233,6 +234,12 @@ export const ServeCommand = cmd({
         type: "string",
         describe: "the Node session worker script that --worker-runtime runs",
       })
+      .option("simulated-clock", {
+        type: "boolean",
+        default: false,
+        describe:
+          "developer instances only: let PUT /api/clock move the time colleagues live by, for tests that span months",
+      })
       .option("max-uptime", {
         type: "string",
         default: "24h",
@@ -242,52 +249,59 @@ export const ServeCommand = cmd({
       }),
 
   async handler(args) {
-    applyCredentialOptions(args)
-    warnOnIgnoredEnv()
-    if (process.env[InstanceLock.SUPERVISED_CHILD_ENV] !== "1") {
-      try {
-        InstanceLock.claim()
-      } catch (error) {
-        throw new CliError({ message: error instanceof Error ? error.message : String(error), exitCode: 1 })
+    try {
+      applyCredentialOptions(args)
+      warnOnIgnoredEnv()
+      if (process.env[InstanceLock.SUPERVISED_CHILD_ENV] !== "1") {
+        try {
+          InstanceLock.claim()
+        } catch (error) {
+          throw new CliError({ message: error instanceof Error ? error.message : String(error), exitCode: 1 })
+        }
       }
-    }
-    if (args.supervise) {
-      let maxUptimeMs: number
-      try {
-        maxUptimeMs = MaxUptime.parseMaxUptime((args as { maxUptime?: string }).maxUptime)
-      } catch (error) {
-        throw new CliError({ message: error instanceof Error ? error.message : String(error), exitCode: 1 })
-      }
-      if (maxUptimeMs > 0)
-        say(`[supervise] restarting the server every ${Math.round(maxUptimeMs / 3_600_000)}h regardless of health`)
-      const outcome = await superviseLoop(maxUptimeMs)
-      if (outcome.outcome === "giveup") {
-        const publication = await publishStartupFault(args, outcome.fault, outcome.url)
-        if (publication) {
-          await new Promise(() => {})
+      if (args.supervise) {
+        let maxUptimeMs: number
+        try {
+          maxUptimeMs = MaxUptime.parseMaxUptime((args as { maxUptime?: string }).maxUptime)
+        } catch (error) {
+          throw new CliError({ message: error instanceof Error ? error.message : String(error), exitCode: 1 })
+        }
+        if (maxUptimeMs > 0)
+          say(`[supervise] restarting the server every ${Math.round(maxUptimeMs / 3_600_000)}h regardless of health`)
+        const outcome = await superviseLoop(maxUptimeMs)
+        if (outcome.outcome === "giveup") {
+          const publication = await publishStartupFault(args, outcome.fault, outcome.url)
+          if (publication) {
+            await new Promise(() => {})
+          }
+          await output.flush()
+          throw new CliError({ message: "server crash loop — supervision gave up", exitCode: 1 })
         }
         await output.flush()
-        throw new CliError({ message: "server crash loop — supervision gave up", exitCode: 1 })
+        return
       }
+      if ((args as { simulatedClock?: boolean }).simulatedClock === true) InstanceClock.allow()
+      const workerRuntime = (args as { workerRuntime?: string }).workerRuntime
+      const workerEntry = (args as { workerEntry?: string }).workerEntry
+      if ((workerRuntime === undefined) !== (workerEntry === undefined))
+        throw new CliError({ message: "--worker-runtime and --worker-entry must be given together", exitCode: 1 })
+      if (workerRuntime !== undefined && workerEntry !== undefined)
+        SessionWorkerCommand.useNodeWorker({ runtime: workerRuntime, entry: workerEntry })
+      const starting = await StartingResponder.start({
+        ...startingAddress(args),
+        onNote: (message) => console.error(`[startup] ${message}`),
+      })
+      StartupProgress.beat("loading the server")
+      const { run } = await import("./serve-runtime").catch(async (error: unknown) => {
+        await starting.release()
+        throw error
+      })
+      StartupProgress.beat("opening the database")
+      await run(args, starting).finally(() => starting.release())
+    } catch (error) {
+      output.record(`startup failed: ${error instanceof Error ? error.message : String(error)}`)
       await output.flush()
-      return
-    }
-    const workerRuntime = (args as { workerRuntime?: string }).workerRuntime
-    const workerEntry = (args as { workerEntry?: string }).workerEntry
-    if ((workerRuntime === undefined) !== (workerEntry === undefined))
-      throw new CliError({ message: "--worker-runtime and --worker-entry must be given together", exitCode: 1 })
-    if (workerRuntime !== undefined && workerEntry !== undefined)
-      SessionWorkerCommand.useNodeWorker({ runtime: workerRuntime, entry: workerEntry })
-    const starting = await StartingResponder.start({
-      ...startingAddress(args),
-      onNote: (message) => console.error(`[startup] ${message}`),
-    })
-    StartupProgress.beat("loading the server")
-    const { run } = await import("./serve-runtime").catch(async (error: unknown) => {
-      await starting.release()
       throw error
-    })
-    StartupProgress.beat("opening the database")
-    await run(args, starting).finally(() => starting.release())
+    }
   },
 })

@@ -10,7 +10,7 @@ import { OfficerHarness } from "../officer-harness"
 import type { ShortAnswer } from "./short-answer"
 
 export const EXPERTISE_HINT =
-  "The user is not a technical expert. Explain what you do in plain language, avoid unexplained jargon, and prefer simple summaries over technical detail."
+  "#<OPERATOR_NAME> is not a technical expert. Explain what you do in plain language, avoid unexplained jargon, and prefer simple summaries over technical detail."
 
 export const DEFAULT_AGENT_SHELL = "bash"
 

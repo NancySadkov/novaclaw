@@ -301,6 +301,14 @@ describe("isEmptyAssistantTurn", () => {
     expect(isEmptyAssistantTurn([userMsg("go"), assistantMsg([])])).toBe(true)
   })
 
+  test("a turn that only acted through viscerals (an emotion, a reaction, a touch) is not empty", () => {
+    for (const id of ["visceral-0", "visceral-thought-1"])
+      expect(
+        isEmptyAssistantTurn([userMsg("hug"), assistantMsg([{ type: "reasoning", id, text: "~touch 0.4 hug~ Success." }])]),
+      ).toBe(false)
+    expect(isEmptyAssistantTurn([userMsg("go"), assistantMsg([{ type: "reasoning", id: "reasoning-0", text: "hmm" }])])).toBe(true)
+  })
+
   test("whitespace-only text is still empty", () => {
     expect(isEmptyAssistantTurn([userMsg("go"), assistantMsg([textPart("  \n ")])])).toBe(true)
   })

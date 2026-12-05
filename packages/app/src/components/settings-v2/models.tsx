@@ -32,6 +32,8 @@ import { takenNames, uniqueName } from "@/utils/model-names"
 import { SettingsListV2 } from "./parts/list"
 import { SettingsRowV2 } from "./parts/row"
 import { DialogModelStats } from "./dialog-model-stats"
+import { DialogPipeline, DialogTrainableModel } from "./dialog-pipeline"
+import { healthDot } from "./officer-train"
 import { DialogNewModel } from "./dialog-new-model"
 import { ModelBundleIO } from "./models-io"
 import { useConfirm } from "@/components/dialog-confirm"
@@ -178,10 +180,27 @@ export const SettingsModelsV2: Component<{
   const confirm = useConfirm()
 
   const conn = createMemo(() => server.current ?? global.servers.list()[0])
+  const agentName = (id: string) =>
+    (serverSync().data.config?.agents as Record<string, { name?: string }> | undefined)?.[id]?.name?.trim() || id
   const ctx = createMemo(() => {
     const c = conn()
     return c ? global.ensureServerCtx(c) : undefined
   })
+  const [trainables, trainablesActions] = createSettledResource(ctx, async (c) => {
+    const response = await c.sdk.client.v2.train.get()
+    return response.data?.pipelines ?? []
+  })
+  const pipelineOf = (ref: string) => trainables()?.find((pipeline) => pipeline.model === ref)
+  const modelChoices = () =>
+    models
+      .list()
+      .filter((item) => item.lora === undefined)
+      .map((item) => ({ ref: modelOrderRef(item), name: item.name || item.id }))
+  const openTrainable = () => {
+    const current = ctx()
+    if (!current) return
+    dialog.push(() => <DialogTrainableModel ctx={current} models={modelChoices()} onDone={() => void trainablesActions.refetch()} />)
+  }
   const [routeDir] = createResource(ctx, async (c) => {
     const p = c.sync.data.path
     if (p && scopedDirectory(p)) return scopedDirectory(p)
@@ -290,7 +309,7 @@ export const SettingsModelsV2: Component<{
     const cn = conn()
     const d = routeDir()
     if (!cn || !d) return
-    dialog.push(() => <DialogNewModel http={cn.http} directory={d} />)
+    dialog.push(() => <DialogNewModel http={cn.http} directory={d} onTrainable={openTrainable} />)
   }
 
   const cloneModel = async (key: { providerID: string; modelID: string }, name: string) => {
@@ -356,7 +375,13 @@ export const SettingsModelsV2: Component<{
 
   const storedOrder = () => serverSync().data.config.model_order ?? []
   const displayedItems = () =>
-    applyModelOrder([...models.list()].sort(naturalModelSort), pendingOrder() ?? storedOrder())
+    applyModelOrder(
+      models
+        .list()
+        .filter((item) => item.lora === undefined)
+        .sort(naturalModelSort),
+      pendingOrder() ?? storedOrder(),
+    )
 
   const list = useFilteredList<ModelItem>({
     items: (_filter) => displayedItems(),
@@ -498,6 +523,26 @@ export const SettingsModelsV2: Component<{
                         >
                           <div class="settings-v2-models-row-actions">
                             <div class="settings-v2-models-row-controls">
+                              <Show when={pipelineOf(ref)}>
+                                {(pipeline) => (
+                                  <ButtonV2
+                                    size="small"
+                                    variant="gold"
+                                    data-action="settings-models-trainable"
+                                    aria-label={language.t("settings.models.trainable.open", { name: item.name })}
+                                    onClick={() => {
+                                      const current = ctx()
+                                      if (!current) return
+                                      dialog.push(() => (
+                                        <DialogPipeline ctx={current} model={ref} modelName={item.name} onChanged={() => void trainablesActions.refetch()} />
+                                      ))
+                                    }}
+                                  >
+                                    <span class={`mr-1.5 inline-block size-1.5 rounded-full ${healthDot(pipeline())}`} />
+                                    {language.t("settings.models.trainable.badge")}
+                                  </ButtonV2>
+                                )}
+                              </Show>
                               <ButtonV2
                                 size="small"
                                 variant="ghost-muted"
@@ -525,14 +570,16 @@ export const SettingsModelsV2: Component<{
                               >
                                 {language.t("settings.models.config.open")}
                               </ButtonV2>
-                              <ButtonV2
-                                size="small"
-                                variant="ghost-muted"
-                                aria-label={language.t("settings.models.clone.action")}
-                                onClick={() => void cloneModel(key, item.name)}
-                              >
-                                {language.t("settings.models.clone.action")}
-                              </ButtonV2>
+                              <Show when={item.lora === undefined}>
+                                <ButtonV2
+                                  size="small"
+                                  variant="ghost-muted"
+                                  aria-label={language.t("settings.models.clone.action")}
+                                  onClick={() => void cloneModel(key, item.name)}
+                                >
+                                  {language.t("settings.models.clone.action")}
+                                </ButtonV2>
+                              </Show>
                               <ButtonV2
                                 size="small"
                                 variant="neutral"

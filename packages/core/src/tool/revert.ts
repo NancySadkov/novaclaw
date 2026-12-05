@@ -24,10 +24,10 @@ export const Input = Schema.Struct({
     .pipe(Schema.optional)
     .annotate({
       description:
-        "How many of your most recent file-CHANGING steps to undo (default 1). 0 undoes only the changes made so far in the CURRENT step.",
+        "Recent file-changing steps to undo, default 1; 0 undoes current step only",
     }),
   messageID: Schema.String.pipe(Schema.optional).annotate({
-    description: "Alternative to steps: revert every file change made after this message id.",
+    description: "Instead of steps: undo all file changes after this message id",
   }),
 })
 
@@ -65,7 +65,7 @@ export function planSteps(rows: readonly StepInfo[], steps: number): { readonly 
 
 export const metadata = {
   description:
-    "UNDO file changes by restoring files to an earlier snapshot (git-backed, captured every step). Default undoes your last file-changing step; `steps: N` undoes the last N; `steps: 0` undoes only the current step's changes so far. Restores file EDITS — deletions are restored from the Trash instead. Use when an edit made things worse and you want a known-good state back.",
+    "Undo file changes by restoring git-backed per-step snapshot. Restores edits; deletions restore from Trash instead",
   input: Input,
   output: Output,
 } as const

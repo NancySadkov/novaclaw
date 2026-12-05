@@ -6,6 +6,10 @@ import { CredentialGroup } from "@novaclaw/protocol/groups/credential"
 import { EventGroup } from "@novaclaw/protocol/groups/event"
 import { DirectoryBrowseGroup, FileSystemGroup } from "@novaclaw/protocol/groups/fs"
 import { HealthGroup } from "@novaclaw/protocol/groups/health"
+import { ClockGroup } from "@novaclaw/protocol/groups/clock"
+import { OperatorGroup } from "@novaclaw/protocol/groups/operator"
+import { TouchGroup } from "@novaclaw/protocol/groups/touch"
+import { TrainGroup } from "@novaclaw/protocol/groups/train"
 import { IntegrationGroup } from "@novaclaw/protocol/groups/integration"
 import { LocationGroup } from "@novaclaw/protocol/groups/location"
 import { LogGroup } from "@novaclaw/protocol/groups/log"
@@ -47,6 +51,10 @@ export const EventApi = fragment(EventGroup)
 export const FileSystemApi = fragment(FileSystemGroup.middleware(LocationMiddleware))
 export const DirectoryBrowseApi = fragment(DirectoryBrowseGroup)
 export const HealthApi = fragment(HealthGroup)
+export const ClockApi = fragment(ClockGroup)
+export const OperatorApi = fragment(OperatorGroup)
+export const TouchApi = fragment(TouchGroup)
+export const TrainApi = fragment(TrainGroup)
 export const IntegrationApi = fragment(IntegrationGroup.middleware(LocationMiddleware))
 export const LocationApi = fragment(LocationGroup.middleware(LocationMiddleware))
 export const LogApi = fragment(LogGroup)

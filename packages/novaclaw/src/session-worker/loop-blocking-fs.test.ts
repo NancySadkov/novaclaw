@@ -6,7 +6,7 @@ const WORKER_ROOT = import.meta.dir
 const RUNNER_ROOT = join(import.meta.dir, "..", "..", "..", "core", "src", "session", "runner")
 
 const SYNCHRONOUS_FS =
-  /\b(?:writeFileSync|readFileSync|appendFileSync|mkdirSync|rmSync|existsSync|statSync|readdirSync)\s*\(/
+  /\b(?:writeFileSync|readFileSync|appendFileSync|mkdirSync|ensureSync|rmSync|existsSync|statSync|readdirSync)\s*\(/
 
 const KNOWN: ReadonlyArray<string> = [
   "session-worker/scratch-folder.ts",

@@ -227,7 +227,7 @@ describe("SessionRunnerLLM — the one system prompt", () => {
     expect(conversationOf(harness.requests[2]!)).not.toContain("+ Warm, patient, and exact.")
   })
 
-  test("a renamed officer keeps its chat and prefix; its new name and scratch folder arrive as a delta", async () => {
+  test("a renamed officer keeps its chat, prefix and scratch folder; only its new name arrives as a delta", async () => {
     const agentID = AgentV2.ID.make("rook")
     const before = await Scratch.ensureForAgent(String(agentID))
     await fs.writeFile(path.join(before, "draft.md"), "kept\n")
@@ -256,15 +256,13 @@ describe("SessionRunnerLLM — the one system prompt", () => {
             agent.name = "Wren"
           }),
         )
-        const settled = Scratch.settle(String(agentID), "Wren")
-        expect(settled.kind).toBe("moved")
         after = Scratch.forAgent(String(agentID))
         yield* session.prompt({ sessionID: HARNESS_SESSION, prompt: Prompt.make({ text: "Second" }), resume: false })
         yield* resumeUntil("Second")
       }),
       "claim — a rename is announced, not re-filed",
     )
-    expect(path.basename(after)).toBe("wren")
+    expect(after).toBe(before)
     expect(await fs.readFile(path.join(after, "draft.md"), "utf8")).toBe("kept\n")
     const systems = harness.requests.map((request) => (request.system ?? []).map((part) => part.text).join("\n"))
     expect(systems).toHaveLength(2)
@@ -273,8 +271,8 @@ describe("SessionRunnerLLM — the one system prompt", () => {
     const delta = conversationOf(harness.requests[1]!)
     const shown = (value: string) => value.replaceAll("\\", "/")
     expect(delta).toContain("+ Your name is Wren")
-    expect(delta).toContain(`+ ${shown(after)} is your private intermediate files workspace`)
-    expect(delta).toContain(`+ Your project is ${shown(after)}`)
+    expect(delta).not.toContain(`+ ${shown(after)} is your private intermediate files workspace`)
+    expect(delta).not.toContain(`+ Your project is ${shown(after)}`)
     expect(delta).not.toContain("draft.md")
   })
 

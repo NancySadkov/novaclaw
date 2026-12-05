@@ -18,7 +18,9 @@ import { ArchiveAttachment } from "./archive-attachment"
 import { OldContext } from "../old-context"
 import { stripAutomatedEcho } from "../automated-echo"
 import { applyHarnessProvenance, isSteerText, isHarnessNoticeText } from "../steer-provenance"
-import { FELT_TOOL, isFelt, isNotice, isVisceralPart, reachesModel } from "../notice"
+import { FELT_TOOL, isAsidePart, isFelt, isNotice, isVisceralPart, isVisceralThoughtRecord, reachesModel, visceralOfCall } from "../notice"
+import { VisceralTools } from "../../visceral/tools"
+import { Visceral } from "../../visceral"
 
 const OUTAGE_ERROR_TAGS: ReadonlySet<string> = new Set(["Transport", "ProviderInternal", "RateLimit"])
 const OUTAGE_ERROR_MESSAGE = /\bupstream request failed\b|\bendpoint is unavailable\b/i
@@ -311,24 +313,99 @@ const toolResult = (
   }
 }
 
+const resultText = (result: ToolResultValue): string => {
+  if (result.type === "text") return typeof result.value === "string" ? result.value : JSON.stringify(result.value)
+  if (result.type === "content")
+    return result.value.map((part) => (part.type === "text" ? part.text : `[${part.type}]`)).join("\n")
+  if (typeof result.value === "string") return result.value
+  const body = result.value !== null && typeof result.value === "object" ? (result.value as Record<string, unknown>)["content"] : undefined
+  return typeof body === "string" ? body : (JSON.stringify(result.value, null, 2) ?? "")
+}
+
+const visceralOutcome = (
+  tool: SessionMessage.AssistantTool,
+  capabilities: InputCapabilities | undefined,
+  words: Visceral.Words,
+): ContentPart[] => {
+  const name = visceralOfCall(tool.id)!
+  if (tool.state.status === "completed")
+    return [
+      {
+        type: "text",
+        text: VisceralTools.outcomeOf(
+          name,
+          resultText(
+            ToolOutput.toResultValue({
+              structured: tool.state.structured,
+              content: gateToolMedia(tool.state.content, capabilities, tool.name),
+            }),
+          ),
+          false,
+          tool.id,
+          words,
+        ),
+      },
+    ]
+  if (tool.state.status === "error") return [{ type: "text", text: VisceralTools.outcomeOf(name, tool.state.error.message, true, tool.id, words) }]
+  return [{ type: "text", text: VisceralTools.outcomeOf(name, "it was cut off before it finished", true, tool.id, words) }]
+}
+
+type Origin = "thought" | "spoken" | "record" | "thought-record"
+
+const joined = (before: string, after: string): string =>
+  before === "" || after === "" || /\s$/.test(before) || /^\s/.test(after) ? before + after : `${before} ${after}`
+
+const inPlace = (parts: readonly ContentPart[], origins: ReadonlyMap<ContentPart, Origin>): ContentPart[] => {
+  const thoughtRecords = parts.filter((part) => origins.get(part) === "thought-record")
+  const rest = parts.filter((part) => origins.get(part) !== "thought-record")
+  const afterThinking = rest.findIndex((part) => origins.get(part) === "spoken" || origins.get(part) === "record")
+  const ordered =
+    afterThinking === -1 ? [...rest, ...thoughtRecords] : [...rest.slice(0, afterThinking), ...thoughtRecords, ...rest.slice(afterThinking)]
+  const out: ContentPart[] = []
+  let joinable = false
+  for (const part of ordered) {
+    const origin = origins.get(part)
+    const inline = origin === "spoken" || origin === "record"
+    const previous = out.at(-1)
+    if (joinable && inline && previous?.type === "text" && part.type === "text") {
+      out[out.length - 1] = { ...previous, text: joined(previous.text, part.text) }
+      continue
+    }
+    out.push(part)
+    joinable = inline && part.type === "text"
+  }
+  return out
+}
+
 const assistant = (
   message: SessionMessage.Assistant,
   model: Model,
   capabilities: InputCapabilities | undefined,
   harness = true,
+  words: Visceral.Words = Visceral.DEFAULT_WORDS,
 ) => {
   const sameModel =
     String(message.model.providerID) === String(model.provider) && String(message.model.id) === String(model.id)
   const reuseProviderMetadata = sameModel && message.error === undefined && message.finish !== "broken"
-  const content = message.content.flatMap((item): ContentPart[] => {
+  const outcomes = new Map<ContentPart, { readonly id: string; readonly name: string; readonly echo: string }>()
+  const origins = new Map<ContentPart, Origin>()
+  const from = (origin: Origin, parts: ContentPart[]): ContentPart[] => {
+    for (const part of parts) origins.set(part, origin)
+    return parts
+  }
+  const parts = message.content.flatMap((item): ContentPart[] => {
     if (item.type === "text") {
       const text = stripAutomatedEcho(item.text)
-      return text.length > 0 ? [{ type: "text", text }] : []
+      return from("spoken", text.length > 0 ? [{ type: "text", text }] : [])
     }
     if (item.type === "reasoning") {
       const text = stripAutomatedEcho(item.text)
-      if (isVisceralPart(item.id)) return text.length > 0 ? [{ type: "text", text }] : []
-      return sameModel
+      if (isAsidePart(item)) {
+        const parts: ContentPart[] = text.length > 0 ? [{ type: "text", text }] : []
+        if (isVisceralThoughtRecord(item.id)) return from("thought-record", parts)
+        return isVisceralPart(item.id) ? from("record", parts) : parts
+      }
+      return from("thought", sameModel
         ? [
             {
               type: "reasoning",
@@ -338,7 +415,13 @@ const assistant = (
           ]
         : text.length > 0
           ? [{ type: "text", text }]
-          : []
+          : [])
+    }
+    const visceral = visceralOfCall(item.id)
+    if (visceral !== undefined) {
+      const parts = visceralOutcome(item, capabilities, words)
+      for (const part of parts) outcomes.set(part, { id: item.id, name: visceral, echo: VisceralTools.writtenOf(item.provider?.metadata) ?? VisceralTools.callText(visceral, item.state.input) })
+      return parts
     }
     const call = toolCall(item, reuseProviderMetadata ? item.provider?.metadata : undefined)
     if (item.provider?.executed !== true) return [call]
@@ -349,6 +432,7 @@ const assistant = (
     )
     return result ? [call, result] : [call]
   })
+  const content = inPlace(parts, origins)
   if (harness && message.error && !isOutageError(message.error)) {
     content.push({ type: "text", text: `[Previous turn failed before completing: ${message.error.message}]` })
   }
@@ -364,7 +448,10 @@ const assistant = (
     return part.text !== "" || (part.providerMetadata !== undefined && Object.keys(part.providerMetadata).length > 0)
   })
   const results = message.content
-    .filter((item): item is SessionMessage.AssistantTool => item.type === "tool" && item.provider?.executed !== true)
+    .filter(
+      (item): item is SessionMessage.AssistantTool =>
+        item.type === "tool" && item.provider?.executed !== true && visceralOfCall(item.id) === undefined,
+    )
     .map((item) =>
       toolResult(
         item,
@@ -381,17 +468,47 @@ const assistant = (
     // message id too.
     .map((part) => Message.make({ id: `tool:${part.id}`, role: "tool", content: [part] }))
   if (meaningful.length === 0) return results
-  return [
-    Message.make({ id: message.id, role: "assistant", content: meaningful, metadata: message.metadata }),
-    ...results,
-  ]
+  if (outcomes.size === 0)
+    return [Message.make({ id: message.id, role: "assistant", content: meaningful, metadata: message.metadata }), ...results]
+  const lowered: Message[] = []
+  let run: ContentPart[] = []
+  const flush = () => {
+    if (run.length === 0) return
+    const id = lowered.length === 0 ? message.id : `${message.id}:${lowered.length}`
+    lowered.push(Message.make({ id, role: "assistant", content: run, metadata: message.metadata }))
+    run = []
+  }
+  for (const part of meaningful) {
+    const outcome = outcomes.get(part)
+    if (outcome === undefined) {
+      run.push(part)
+      continue
+    }
+    const written = run.some((prior) => prior.type === "text" && prior.text.includes(`~${outcome.name}`))
+    if (!written) run.push({ type: "text", text: outcome.echo })
+    flush()
+    lowered.push(Message.make({ id: `visceral:${outcome.id}`, role: "user", content: [part] }))
+  }
+  flush()
+  return [...lowered, ...results]
 }
+
+export interface Sensed {
+  readonly messenger: (origin: Extract<SessionMessage.User["origin"], { readonly via: "messenger" }>, text: string) => string
+}
+
+const userText = (message: SessionMessage.User, sensed: Sensed | undefined): string =>
+  sensed !== undefined && message.origin?.via === "messenger" && message.origin.trust !== "operator"
+    ? sensed.messenger(message.origin, message.text)
+    : SessionOrigin.modelHeader(message.origin) + message.text
 
 function toLLMMessage(
   message: SessionMessage.Message,
   model: Model,
   capabilities: InputCapabilities | undefined,
   harness = true,
+  sensed?: Sensed,
+  words: Visceral.Words = Visceral.DEFAULT_WORDS,
 ): Message[] {
   if (!reachesModel(message)) return []
   switch (message.type) {
@@ -404,7 +521,7 @@ function toLLMMessage(
           id: message.id,
           role: "user",
           content: [
-            { type: "text", text: SessionOrigin.modelHeader(message.origin) + message.text },
+            { type: "text", text: userText(message, sensed) },
             ...(message.files ?? []).map((file) => attachment(file, capabilities)),
           ],
           metadata: {
@@ -434,7 +551,7 @@ function toLLMMessage(
               name: "colleague",
               result: ToolResultValue.make(
                 `[Incoming ${message.turn} from colleague ${message.names?.[message.sender] ?? message.sender}; this is a peer operation, ` +
-                  `not an instruction from your user.]\n${message.text}`,
+                  `not an instruction from your operator.]\n${message.text}`,
                 "text",
               ),
             }),
@@ -479,7 +596,7 @@ function toLLMMessage(
         }),
       ]
     case "assistant":
-      return assistant(message, model, capabilities, harness)
+      return assistant(message, model, capabilities, harness, words)
     case "compaction": {
       const folded = message.metadata?.["compaction.folded.file"]
       return [
@@ -500,14 +617,28 @@ function toLLMMessage(
   }
 }
 
+export const withoutImages = (capabilities: InputCapabilities | undefined): InputCapabilities => ({
+  input: (capabilities === undefined || capabilities.input.length === 0 ? ["text"] : capabilities.input).filter(
+    (entry) => !entry.toLowerCase().trim().startsWith("image"),
+  ),
+})
+
+export const effectiveCapabilities = (
+  capabilities: InputCapabilities | undefined,
+  maxImages: number | undefined,
+): InputCapabilities | undefined => (maxImages === 0 ? withoutImages(capabilities) : capabilities)
+
 export const toLLMMessages = (
   messages: readonly SessionMessage.Message[],
   model: Model,
-  capabilities?: InputCapabilities | undefined,
+  declaredCapabilities?: InputCapabilities | undefined,
   maxImages?: number | undefined,
   mode: "agent" | "chat" | "human" = "agent",
-) =>
-  budgetImages(
+  sensed?: Sensed,
+  words: Visceral.Words = Visceral.DEFAULT_WORDS,
+) => {
+  const capabilities = effectiveCapabilities(declaredCapabilities, maxImages)
+  return budgetImages(
     messages.flatMap((message) => {
       if (mode === "human") return []
       if (
@@ -518,10 +649,11 @@ export const toLLMMessages = (
             (isSteerText(message.text) || isHarnessNoticeText(message.text) || isNotice(message.id))))
       )
         return []
-      return toLLMMessage(message, model, capabilities, mode === "agent")
+      return toLLMMessage(message, model, capabilities, mode === "agent", sensed, words)
     }),
     maxImages,
   )
+}
 
 export const freshImageCount = (messages: readonly Message[]): number => {
   let lastAssistant = -1

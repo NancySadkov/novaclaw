@@ -17,7 +17,7 @@ describe("applySteerProvenance (1N/A1)", () => {
 
   test("the prefix names the note as an automated check, not the user", () => {
     expect(SessionInput.STEER_PROVENANCE_PREFIX.toLowerCase()).toContain("automated")
-    expect(SessionInput.STEER_PROVENANCE_PREFIX.toLowerCase()).toContain("not a message from your user")
+    expect(SessionInput.STEER_PROVENANCE_PREFIX.toLowerCase()).toContain("not a message from your operator")
   })
 })
 

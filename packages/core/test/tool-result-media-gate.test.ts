@@ -358,16 +358,16 @@ describe("per-request image budget", () => {
     expect(imagesIn([attached, ...sweep(3)])).toBe(4)
   })
 
-  test("a zero budget elides historical images and still never deletes a part", () => {
+  test("a zero budget means the model takes no images: each becomes the not-sent note and no part is deleted", () => {
     const history = [...sweep(2), completed([{ type: "text", text: "Finished" }])]
-    const lowered = JSON.stringify(toLLMMessages(history, model, VISION, 0))
+    const messages = toLLMMessages(history, model, VISION, 0)
+    const lowered = JSON.stringify(messages)
     expect(lowered.split('"type":"file"').length - 1).toBe(0)
-    expect(lowered).toContain(budgetedImageNotice("icon_1.png", "icon_1.png", undefined, 0))
-    expect(lowered).toContain(budgetedImageNotice("icon_2.png", "icon_2.png", undefined, 0))
-    expect(lowered).toContain("NO images in a request")
-    expect(lowered).toContain("no image pixels were retained")
+    expect(lowered).toContain("icon_1.png (image/png), which was NOT sent to you")
+    expect(lowered).toContain("icon_2.png (image/png), which was NOT sent to you")
+    expect(lowered.split("Image read successfully").length - 1).toBe(2)
+    expect(lowered).toContain("Finished")
     expect(lowered).not.toContain("the most recent ones were kept")
-    expect(lowered).not.toContain("Read it again with")
     expect(lowered).not.toContain(IMAGE_BYTES)
   })
 

@@ -132,13 +132,13 @@ describe("the config door reaches its own instance's listener", () => {
           yield* AgentRemoval.register((id) => Effect.sync(() => void retired.push(id)))
           yield* ConfigStoreWrite.apply(
             Schema.decodeUnknownSync(Config.Info)({
-              agents: { reviewer: { description: "r" }, builder: { description: "b" } },
+              agents: { agt_0000000000000a01: { description: "r" }, agt_0000000000000b02: { description: "b" } },
             }),
           )
-          yield* ConfigStoreWrite.remove([["agents", "reviewer"]])
+          yield* ConfigStoreWrite.remove([["agents", "agt_0000000000000a01"]])
         }),
       )
-      expect(retired).toEqual(["reviewer"])
+      expect(retired).toEqual(["agt_0000000000000a01"])
     }),
   )
 })

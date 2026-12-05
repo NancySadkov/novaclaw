@@ -1,3 +1,4 @@
+import { Directory } from "./directory"
 import path from "path"
 import os from "os"
 import { randomBytes, randomUUID } from "crypto"
@@ -312,7 +313,7 @@ export namespace Flock {
     }
     const dir = input.dir ?? root()
 
-    await mkdir(dir, { recursive: true })
+    await Directory.ensure(dir)
     const lockfile = path.join(dir, Hash.fast(key) + ".lock")
     const lock = await acquireLockDir(
       lockfile,

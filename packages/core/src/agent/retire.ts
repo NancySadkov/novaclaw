@@ -38,6 +38,7 @@ export const CLEANERS = [
   "default-agent",
   "workspace",
   "avatar",
+  "diary",
   "messengers",
 ] as const
 

@@ -20,7 +20,7 @@ function globalClient() {
   })
 }
 
-const AGENT = "b7-live-agent"
+const AGENT = "agt_b7b7b7b7b7b7b7b7"
 
 const tmpdirEffect = (options: Parameters<typeof tmpdir>[0]) =>
   Effect.acquireRelease(

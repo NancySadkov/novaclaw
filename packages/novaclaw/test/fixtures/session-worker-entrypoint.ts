@@ -2,6 +2,10 @@ import { SessionWorkerEntrypoint } from "../../src/session-worker/entrypoint"
 import { DateTime, Effect } from "effect"
 import { SessionMessage } from "@novaclaw/core/session/message"
 import { ConfigStoreWrite } from "@novaclaw/core/config-store-write"
+import { Shell } from "@novaclaw/core/shell"
+import { spawnSync } from "node:child_process"
+import { writeFileSync } from "node:fs"
+import path from "node:path"
 
 const mode = process.argv[2] ?? "settle"
 
@@ -19,6 +23,36 @@ await SessionWorkerEntrypoint.run({
         sessionID: context.lease.sessionID,
         source: "entrypoint-fixture",
       })
+      return
+    }
+    if (mode === "detach") {
+      const folder = process.argv[3]!
+      const sleeper = (pidFile: string) =>
+        `powershell -NoProfile -WindowStyle Hidden -Command "Set-Content -Path '${pidFile}' -Value $PID; Start-Sleep 600"`
+      const viaScript = sleeper(path.join(folder, "cscript.pid"))
+      writeFileSync(
+        path.join(folder, "launch.vbs"),
+        `CreateObject("WScript.Shell").Run "${viaScript.replaceAll('"', '""')}", 0, False
+
+`,
+      )
+      writeFileSync(
+        path.join(folder, "launch.cmd"),
+        `start "" /b ${sleeper(path.join(folder, "start.pid"))}
+
+`,
+      )
+      const shell = spawnSync(Shell.agentDefault(), [
+        "-c",
+        `cscript.exe '${path.join(folder, "launch.vbs")}' && cmd //c '${path.join(folder, "launch.cmd")}'`,
+      ], {
+        cwd: folder,
+        stdio: ["ignore", "pipe", "pipe"],
+        windowsHide: true,
+      })
+      writeFileSync(path.join(folder, "shell.out"), `${shell.stdout}${shell.stderr}`)
+      writeFileSync(path.join(folder, "shell.exit"), String(shell.status))
+      await new Promise<void>((resolve) => context.signal.addEventListener("abort", () => resolve(), { once: true }))
       return
     }
     if (mode === "interrupt") {

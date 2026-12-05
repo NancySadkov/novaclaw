@@ -26,33 +26,32 @@ export const Plugin = define({
         const entries = yield* config.entries()
         const files = entries.filter((entry): entry is Config.Document => entry.type === "document")
 
-        const username = files.map((file) => file.info.username).findLast((name) => name?.trim())
-        if (username && draft.get(AgentV2.OWNER_ID))
-          draft.update(AgentV2.OWNER_ID, (agent) => {
-            agent.name = username
-          })
         const storedDefault = yield* store.getDefault()
         if (storedDefault !== undefined) draft.default(AgentV2.ID.make(storedDefault))
 
         const stored = yield* store.agents()
         for (const [name, layers] of Object.entries(stored))
           for (const item of layers) applyItem(draft, AgentV2.ID.make(name), item)
+        const operator = AgentConfigStore.operatorName(stored, yield* store.accountName())
+        draft.update(AgentV2.OWNER_ID, (record) => {
+          record.name = operator
+        })
 
         for (const agent of draft.list()) {
           if (AgentV2.isProtected(String(agent.id)) || agent.service === true) continue
-          const settled = Scratch.settle(String(agent.id), agent.name)
-          if (settled.kind === "moved")
-            yield* Log.event("agent.scratch.renamed", {
+          const restoration = Scratch.restore(String(agent.id))
+          if (restoration.kind === "restored")
+            yield* Log.event("agent.scratch.restored", {
               "agent.id": String(agent.id),
-              "agent.scratch.from": settled.from,
-              "agent.scratch.to": settled.to,
+              "agent.scratch.from": restoration.from,
+              "agent.scratch.to": restoration.to,
             })
-          if (settled.kind === "held")
-            yield* Log.event("agent.scratch.rename.held", {
+          if (restoration.kind === "held")
+            yield* Log.event("agent.scratch.restore.held", {
               "agent.id": String(agent.id),
-              "agent.scratch.from": settled.from,
-              "agent.scratch.to": settled.to,
-              "agent.fault": Log.fault(settled.error),
+              "agent.scratch.from": restoration.from,
+              "agent.scratch.to": restoration.to,
+              "agent.fault": Log.fault(restoration.error),
             })
         }
 
@@ -95,6 +94,10 @@ function applyFields(agent: AgentRecord, item: ConfigAgent.Info) {
   if (item.fullAccess !== undefined) agent.fullAccess = item.fullAccess
   if (item.strict !== undefined) agent.strict = item.strict
   if (item.exitReminders !== undefined) agent.exitReminders = item.exitReminders
+  if (item.waitForInput !== undefined) agent.waitForInput = item.waitForInput
+  if (item.introspection !== undefined) agent.introspection = item.introspection
+  if (item.waitReply !== undefined) agent.waitReply = item.waitReply
+  if (item.waitReplyAs !== undefined) agent.waitReplyAs = item.waitReplyAs
   const runtime = agent as unknown as Record<string, unknown>
   if (item.kind !== undefined) runtime["kind"] = item.kind
   if (item.operationMode !== undefined) runtime["operationMode"] = item.operationMode
@@ -113,10 +116,22 @@ function applyFields(agent: AgentRecord, item: ConfigAgent.Info) {
   if (item.emojiReactions !== undefined) runtime["emojiReactions"] = item.emojiReactions
   if (item.touchDelivery !== undefined) runtime["touchDelivery"] = item.touchDelivery
   if (item.touchArrival !== undefined) runtime["touchArrival"] = item.touchArrival
+  if (item.emotions !== undefined) runtime["emotions"] = item.emotions
+  if (item.emotionVoice !== undefined) runtime["emotionVoice"] = item.emotionVoice
+  if (item.emotionSynonyms !== undefined) runtime["emotionSynonyms"] = item.emotionSynonyms
+  if (item.sensitivity !== undefined) runtime["sensitivity"] = item.sensitivity
   if (item.visceralMode !== undefined) runtime["visceralMode"] = item.visceralMode
-  if (item.visceralSyntax !== undefined) runtime["visceralSyntax"] = item.visceralSyntax
-  if (item.visceralMark !== undefined) runtime["visceralMark"] = item.visceralMark
   if (item.worldActions !== undefined) runtime["worldActions"] = item.worldActions
+  if (item.visceralDiary !== undefined) runtime["visceralDiary"] = item.visceralDiary
+  if (item.visceralReminders !== undefined) runtime["visceralReminders"] = item.visceralReminders
+  if (item.visceralMessenger !== undefined) runtime["visceralMessenger"] = item.visceralMessenger
+  if (item.visceralBlockOperator !== undefined) runtime["visceralBlockOperator"] = item.visceralBlockOperator
+  if (item.visceralSound !== undefined) runtime["visceralSound"] = item.visceralSound
+  if (item.visceralTools !== undefined) runtime["visceralTools"] = item.visceralTools
+  if (item.soundAutoplay !== undefined) runtime["soundAutoplay"] = item.soundAutoplay
+  if (item.outcomeWords !== undefined) runtime["outcomeWords"] = item.outcomeWords
+  if (item.diaryPageChars !== undefined) runtime["diaryPageChars"] = item.diaryPageChars
+  if (item.compactionDiaryLines !== undefined) runtime["compactionDiaryLines"] = item.compactionDiaryLines
   if (item.context !== undefined) runtime["context"] = item.context
   if (item.compaction !== undefined) runtime["compaction"] = item.compaction
   if (item.affective !== undefined) runtime["affective"] = item.affective

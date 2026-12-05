@@ -1,3 +1,4 @@
+import { Directory } from "./directory"
 import path from "path"
 import os from "os"
 import { randomUUID } from "crypto"
@@ -124,7 +125,7 @@ export namespace EffectFlock {
 
       const ensureDir = Effect.fnUntraced(function* (dir: string) {
         if (ensuredDirs.has(dir)) return
-        yield* fs.makeDirectory(dir, { recursive: true }).pipe(Effect.orDie)
+        yield* Directory.ensureEffect(dir).pipe(Effect.orDie)
         ensuredDirs.add(dir)
       })
 

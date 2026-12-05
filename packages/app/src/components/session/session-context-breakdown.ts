@@ -30,7 +30,7 @@ const charsFromAssistantContent = (content: AssistantContent): { assistant: numb
   if (state.status === "error") return { assistant: 0, tool: input + state.error.message.length }
 
   const output = state.content.reduce((sum, item) => sum + (item.type === "text" ? item.text.length : 0), 0)
-  return { assistant: 0, tool: input + output }
+  return { assistant: 0, tool: input + (output > 0 ? output : (JSON.stringify(state.structured ?? {})?.length ?? 0)) }
 }
 
 const build = (

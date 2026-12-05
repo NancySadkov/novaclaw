@@ -278,7 +278,7 @@ export function missingPolicyRefusal(missing: readonly string[], file: string, i
     `every tool call in this folder is refused rather than run unpoliced — retrying, or calling a ` +
     `different tool, will be refused the same way. ` +
     `Installed policies right now: ${installed.length === 0 ? "(none)" : installed.map((id) => `\`${id}\``).join(", ")}. ` +
-    `The user can fix this by installing the missing ${missing.length === 1 ? "policy" : "policies"} or by ` +
+    `The operator can fix this by installing the missing ${missing.length === 1 ? "policy" : "policies"} or by ` +
     `removing the entry from the \`policies\` section of that file; say so in your reply and stop retrying.`
   )
 }

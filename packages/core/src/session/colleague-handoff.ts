@@ -451,7 +451,7 @@ export const fromParts = (input: {
             paused: [recipient],
             refused:
               `NOT SENT. ${AgentV2.nameOf(recipient, roster)} is paused (set aside), so it takes no messages until it is resumed. ` +
-              `Tell the user it is paused, or have that officer's superior or the user resume it.`,
+              `Tell the operator it is paused, or have that officer's superior or the operator resume it.`,
           }
         const now = yield* Clock.currentTimeMillis
         if (route.kind === "officer") {
@@ -579,7 +579,7 @@ export const fromParts = (input: {
               refused:
                 `NOT SENT. ${[...pausedRecipients].map((id) => AgentV2.nameOf(id, roster)).join(", ")} ${pausedRecipients.size === 1 ? "is" : "are"} paused ` +
                 `(set aside), so ${pausedRecipients.size === 1 ? "it takes" : "they take"} no messages until resumed. ` +
-                `Tell the user, or have the user or a superior resume ${pausedRecipients.size === 1 ? "it" : "them"}.`,
+                `Tell the operator, or have the operator or a superior resume ${pausedRecipients.size === 1 ? "it" : "them"}.`,
             }
           return {
             delivered: [],

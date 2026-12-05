@@ -1,9 +1,10 @@
 export * as Senses from "./senses"
 
-import { and, asc, eq, gte, lte } from "drizzle-orm"
+import { and, asc, eq, gte, lte, ne, notLike, or } from "drizzle-orm"
 import { Effect } from "effect"
 import type { Database } from "../database/database"
 import { SessionSenseTable } from "./senses.sql"
+import { OwnVoice } from "./own-voice"
 
 type Db = Database.Interface["db"]
 
@@ -14,6 +15,7 @@ export interface Sensation {
 }
 
 export const MAX_FELT = 8
+export const KEPT_SOURCE = "reminder"
 export const FRESH_MS = 120_000
 export const MAX_TEXT_CHARS = 400
 export const POLL_MS = 250
@@ -23,23 +25,60 @@ export const worded = (text: string): string => text.replace(/\s+/g, " ").trim()
 export const feel = (
   db: Db,
   sessionID: string,
-  sensation: { readonly source: string; readonly text: string },
+  sensation: { readonly source: string; readonly text: string; readonly replaces?: boolean },
   now = Date.now(),
 ): Effect.Effect<boolean> => {
   const text = worded(sensation.text)
   if (text === "") return Effect.succeed(false)
-  return db
+  const insert = db
     .insert(SessionSenseTable)
     .values({ session_id: sessionID, source: sensation.source, text, at: now })
     .run()
-    .pipe(Effect.as(true), Effect.orDie)
+  const replaced =
+    sensation.replaces === true
+      ? db
+          .delete(SessionSenseTable)
+          .where(and(eq(SessionSenseTable.session_id, sessionID), eq(SessionSenseTable.source, sensation.source)))
+          .run()
+          .pipe(Effect.andThen(insert))
+      : insert
+  return replaced.pipe(Effect.as(true), Effect.orDie)
 }
 
-export const pending = (db: Db, sessionID: string, now = Date.now()): Effect.Effect<boolean> =>
+const fromOutside = OwnVoice.SOURCES.flatMap((prefix) => [
+  ne(SessionSenseTable.source, prefix),
+  notLike(SessionSenseTable.source, `${prefix}:%`),
+])
+
+const anyWaiting = (db: Db, sessionID: string, now: number, outsideOnly: boolean): Effect.Effect<boolean> =>
   db
     .select({ id: SessionSenseTable.id })
     .from(SessionSenseTable)
-    .where(and(eq(SessionSenseTable.session_id, sessionID), gte(SessionSenseTable.at, now - FRESH_MS)))
+    .where(
+      and(
+        eq(SessionSenseTable.session_id, sessionID),
+        or(gte(SessionSenseTable.at, now - FRESH_MS), eq(SessionSenseTable.source, KEPT_SOURCE)),
+        ...(outsideOnly ? fromOutside : []),
+      ),
+    )
+    .limit(1)
+    .get()
+    .pipe(
+      Effect.map((row) => row !== undefined),
+      Effect.orElseSucceed(() => false),
+    )
+
+export const pending = (db: Db, sessionID: string, now = Date.now()): Effect.Effect<boolean> =>
+  anyWaiting(db, sessionID, now, false)
+
+export const wakes = (db: Db, sessionID: string, now = Date.now()): Effect.Effect<boolean> =>
+  anyWaiting(db, sessionID, now, true)
+
+export const waiting = (db: Db, sessionID: string, source: string): Effect.Effect<boolean> =>
+  db
+    .select({ id: SessionSenseTable.id })
+    .from(SessionSenseTable)
+    .where(and(eq(SessionSenseTable.session_id, sessionID), eq(SessionSenseTable.source, source)))
     .limit(1)
     .get()
     .pipe(
@@ -62,7 +101,7 @@ export const take = (db: Db, sessionID: string, now = Date.now()): Effect.Effect
       .where(and(eq(SessionSenseTable.session_id, sessionID), lte(SessionSenseTable.id, last)))
       .run()
     return rows
-      .filter((row) => now - row.at <= FRESH_MS)
+      .filter((row) => row.source === KEPT_SOURCE || now - row.at <= FRESH_MS)
       .slice(-MAX_FELT)
       .map((row) => ({ source: row.source, text: row.text, at: row.at }))
   }).pipe(Effect.orElseSucceed((): readonly Sensation[] => []))
@@ -73,7 +112,7 @@ export const forget = (db: Db, sessionID: string): Effect.Effect<void> =>
 export interface Inbox {
   readonly sensed: () => boolean
   readonly notice: Effect.Effect<void>
-  readonly feel: Effect.Effect<readonly string[]>
+  readonly feel: Effect.Effect<readonly Sensation[]>
 }
 
 export const inbox = (db: Db, sessionID: string, clock: () => number = Date.now): Inbox => {
@@ -93,7 +132,7 @@ export const inbox = (db: Db, sessionID: string, clock: () => number = Date.now)
     }),
     feel: Effect.suspend(() => {
       waiting = false
-      return take(db, sessionID, clock()).pipe(Effect.map((felt) => felt.map((sensation) => sensation.text)))
+      return take(db, sessionID, clock())
     }),
   }
 }

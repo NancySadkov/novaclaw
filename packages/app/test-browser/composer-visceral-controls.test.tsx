@@ -8,8 +8,10 @@ import {
   BUBBLE_SLOW_FADE_MS,
   ComposerEmojiPicker,
   ComposerTouchPalette,
+  MANNER_STRENGTH,
   MAX_BUBBLES,
   TouchBubbles,
+  WIDE_PANEL_WIDTH,
   bubbleHoldMs,
   createTouchBubbles,
   palettePlacement,
@@ -97,6 +99,44 @@ describe("the composer's emoji picker", () => {
     expect(open()).toBe(false)
   })
 
+  test("search narrows the palette to matching emoji, Enter writes the best one, and clearing brings all back", () => {
+    const picked: string[] = []
+    mount(() => <ComposerEmojiPicker onPick={(emoji) => picked.push(emoji)} />)
+    press(document.body.querySelector('[data-action="prompt-emoji"]'))
+    const search = document.body.querySelector('[data-action="prompt-emoji-search"]') as HTMLInputElement
+    const offered = () =>
+      [...document.body.querySelectorAll('[data-action="prompt-emoji-pick"]')].map((cell) => cell.getAttribute("data-emoji"))
+    const type = (text: string) => {
+      search.value = text
+      search.dispatchEvent(new Event("input", { bubbles: true }))
+    }
+
+    type("wizard")
+    expect(offered()[0]).toBe("🧙")
+    expect(offered()).toContain("🪄")
+    expect(offered().length).toBeLessThan(10)
+    expect(document.body.querySelector('[data-emoji="🧙"]')?.getAttribute("title")).toBe("mage")
+    search.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }))
+    expect(picked).toEqual(["🧙"])
+
+    type("chess")
+    expect(offered()).toEqual(["♟️"])
+
+    type("qqzzx")
+    expect(offered()).toEqual([])
+    expect(document.body.querySelector('[data-slot="emoji-none"]')?.textContent).toContain("qqzzx")
+
+    type("")
+    expect(offered().length).toBeGreaterThan(EmojiPalette.ALL.length)
+  })
+
+  test("the emoji panel is wide on a desktop and never wider than a phone screen", () => {
+    expect(palettePlacement({ top: 700, left: 3 }, 800, WIDE_PANEL_WIDTH).width).toBe("min(30rem, 100vw - 1rem)")
+    expect(String(palettePlacement({ top: 700, left: 3 }, 800, WIDE_PANEL_WIDTH).left)).toContain(
+      "100vw - min(30rem, 100vw - 1rem)",
+    )
+  })
+
   test("every palette emoji is one the reaction rules accept, with no duplicates in a group", async () => {
     const { Reaction } = await import("@novaclaw/core/reaction")
     for (const emoji of [...EmojiPalette.ALL, ...EmojiPalette.FREQUENT]) expect(Reaction.isEmoji(emoji)).toBe(true)
@@ -123,10 +163,10 @@ describe("where a composer palette opens", () => {
 })
 
 describe("the composer's touch palette", () => {
-  test("offers every touch, sends the pick with the chosen intensity, and closes", () => {
+  test("offers every touch, sends the pick in the manner chosen from five buttons, and closes", () => {
     const sent: string[] = []
     const host = mount(() => (
-      <ComposerTouchPalette onTouch={(touch, intensity) => sent.push(`${touch.id}:${intensity}`)} />
+      <ComposerTouchPalette onTouch={(touch, manner) => sent.push(`${touch.id}:${manner}`)} />
     ))
     press(document.body.querySelector('[data-action="prompt-touch"]'))
     const offered = [...document.body.querySelectorAll('[data-action="prompt-touch-pick"]')].map((cell) =>
@@ -134,15 +174,38 @@ describe("the composer's touch palette", () => {
     )
     expect(offered).toEqual(Touch.PALETTE.map((kind) => kind.id))
 
-    const slider = document.body.querySelector('[data-action="prompt-touch-intensity"]') as HTMLInputElement
-    const level = () => document.body.querySelector('[data-slot="touch-level"]')?.textContent
-    expect([slider.min, slider.max, slider.step]).toEqual(["0.1", "1", "0.1"])
-    expect(level()).toBe("Gently")
-    slider.value = "0.8"
-    slider.dispatchEvent(new Event("input", { bubbles: true }))
-    expect(level()).toBe("Fervently")
+    const manners = [...document.body.querySelectorAll('[data-action="prompt-touch-manner"]')] as HTMLElement[]
+    expect(manners.map((button) => button.textContent)).toEqual(["Gently", "Casually", "Sensually", "Intensely", "Roughly"])
+    const chosen = () => manners.filter((button) => button.getAttribute("aria-checked") === "true").map((button) => button.dataset.manner)
+    expect(chosen()).toEqual(["gently"])
+    expect(document.body.querySelector('input[type="range"]')).toBeNull()
+    press(document.body.querySelector('[data-manner="intensely"]'))
+    expect(chosen()).toEqual(["intensely"])
     press(document.body.querySelector('[data-touch="kiss_cheek"]'))
-    expect(sent).toEqual(["kiss_cheek:0.8"])
+    expect(sent).toEqual(["kiss_cheek:intensely"])
+    expect(document.body.querySelector('[data-slot="touch-palette"]')).toBeNull()
+  })
+
+  test("search keeps only the touches that match, and Enter gives the first one", () => {
+    const sent: string[] = []
+    mount(() => <ComposerTouchPalette onTouch={(touch) => sent.push(touch.id)} />)
+    press(document.body.querySelector('[data-action="prompt-touch"]'))
+    const search = document.body.querySelector('[data-action="prompt-touch-search"]') as HTMLInputElement
+    const offered = () =>
+      [...document.body.querySelectorAll('[data-action="prompt-touch-pick"]')].map((cell) => cell.getAttribute("data-touch"))
+    const type = (text: string) => {
+      search.value = text
+      search.dispatchEvent(new Event("input", { bubbles: true }))
+    }
+    type("kiss")
+    expect(offered().length).toBeGreaterThan(0)
+    expect(offered().every((id) => id?.includes("kiss"))).toBe(true)
+    type("qqzzx")
+    expect(offered()).toEqual([])
+    expect(document.body.querySelector('[data-slot="touch-none"]')).not.toBeNull()
+    type("wave")
+    search.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }))
+    expect(sent).toEqual(["wave"])
     expect(document.body.querySelector('[data-slot="touch-palette"]')).toBeNull()
   })
 
@@ -180,15 +243,17 @@ describe("the touch bubble above the composer", () => {
     createRoot((release) => {
       const time = clock()
       const bubbles = createTouchBubbles(time.schedule)
-      bubbles.show("hug", 0.5)
-      expect(bubbles.bubbles().map((bubble) => [bubble.touch.id, bubble.fading])).toEqual([["hug", "no"]])
-      time.advance(bubbleHoldMs(0.5) - 1)
+      bubbles.show("hug", "sensually")
+      expect(bubbles.bubbles().map((bubble) => [bubble.touch.id, bubble.manner, bubble.fading])).toEqual([["hug", "sensually", "no"]])
+      time.advance(bubbleHoldMs(MANNER_STRENGTH.sensually) - 1)
       expect(bubbles.bubbles()[0]?.fading).toBe("no")
       time.advance(1)
       expect(bubbles.bubbles()[0]?.fading).toBe("slow")
       time.advance(BUBBLE_SLOW_FADE_MS)
       expect(bubbles.bubbles()).toEqual([])
-      expect(bubbleHoldMs(1)).toBeGreaterThan(bubbleHoldMs(0.1))
+      expect(bubbleHoldMs(MANNER_STRENGTH.roughly)).toBeGreaterThan(bubbleHoldMs(MANNER_STRENGTH.gently))
+      bubbles.show("wave", "0.7")
+      expect(bubbles.bubbles().at(-1)?.manner, "a touch without a known manner shows in its usual one").toBe("casually")
       release()
     })
   })
@@ -197,17 +262,17 @@ describe("the touch bubble above the composer", () => {
     createRoot((release) => {
       const time = clock()
       const bubbles = createTouchBubbles(time.schedule)
-      bubbles.show("hold_hand", 0.3)
-      bubbles.show("kiss_cheek", 0.9)
+      bubbles.show("hold_hand", "gently")
+      bubbles.show("kiss_cheek", "intensely")
       expect(bubbles.bubbles().map((bubble) => [bubble.touch.id, bubble.fading])).toEqual([
         ["hold_hand", "fast"],
         ["kiss_cheek", "no"],
       ])
       time.advance(BUBBLE_FAST_FADE_MS)
       expect(bubbles.bubbles().map((bubble) => bubble.touch.id)).toEqual(["kiss_cheek"])
-      bubbles.show("slap", 0.5)
+      bubbles.show("slap", "roughly")
       expect(bubbles.bubbles().map((bubble) => bubble.touch.id)).toEqual(["kiss_cheek"])
-      for (let index = 0; index < MAX_BUBBLES + 3; index++) bubbles.show("poke", 0.2)
+      for (let index = 0; index < MAX_BUBBLES + 3; index++) bubbles.show("poke", "casually")
       expect(bubbles.bubbles().length).toBeLessThanOrEqual(MAX_BUBBLES)
       release()
     })
@@ -220,17 +285,17 @@ describe("the touch bubble above the composer", () => {
       <TouchBubbles
         name="Asha"
         bubbles={[
-          { id: 1, touch: wave, intensity: 0.1, fading: "fast" },
-          { id: 2, touch: kiss, intensity: 0.9, fading: "no" },
+          { id: 1, touch: wave, manner: "gently", strength: MANNER_STRENGTH.gently, fading: "fast" },
+          { id: 2, touch: kiss, manner: "roughly", strength: MANNER_STRENGTH.roughly, fading: "no" },
         ]}
       />
     ))
     const shown = [...document.body.querySelectorAll('[data-slot="touch-bubble"]')] as HTMLElement[]
     expect(shown.map((bubble) => bubble.textContent?.replace(/\s+/g, " ").trim())).toEqual([
-      "👋Asha waves at you delicately",
-      "💋Asha kisses you on the lips intensely",
+      "👋Asha waves at you gently",
+      "💋Asha kisses you on the lips roughly",
     ])
-    expect(shown.map((bubble) => bubble.getAttribute("data-level"))).toEqual(["delicately", "intensely"])
+    expect(shown.map((bubble) => bubble.getAttribute("data-manner"))).toEqual(["gently", "roughly"])
     expect(shown[0]!.style.opacity).toBe("0")
     expect(shown[1]!.style.opacity).toBe("1")
     const glow = (bubble: HTMLElement) => Number(/0 0 (\d+)px/.exec(bubble.style.boxShadow)?.[1])

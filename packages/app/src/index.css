@@ -1253,6 +1253,10 @@ body[data-new-layout] [data-slot="dialog-container"] {
 .agent-settings-panels[data-active-tab="capabilities"] [data-settings-tab="capabilities"],
 .agent-settings-panels[data-active-tab="profile"] [data-settings-tab="profile"],
 .agent-settings-panels[data-active-tab="mind"] [data-settings-tab="mind"],
+.agent-settings-panels[data-active-tab="viscerals"] [data-settings-tab="viscerals"],
+.agent-settings-panels[data-active-tab="emotions"] [data-settings-tab="emotions"],
+.agent-settings-panels[data-active-tab="diary"] [data-settings-tab="diary"],
+.agent-settings-panels[data-active-tab="train"] [data-settings-tab="train"],
 .agent-settings-panels[data-active-tab="delivery"] [data-settings-tab="delivery"],
 .agent-settings-panels[data-active-tab="context"] [data-settings-tab="context"],
 .agent-settings-panels[data-active-tab="quality"] [data-settings-tab="quality"],
@@ -1847,6 +1851,48 @@ body[data-new-layout] [data-slot="dialog-container"] {
   display: grid;
   gap: 8px;
 }
+.nudge-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-bottom: 6px;
+}
+.nudge-tabs > button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--v2-border-border-muted);
+  background: transparent;
+  color: var(--v2-text-text-muted);
+  font-size: 12px;
+  cursor: pointer;
+}
+.nudge-tabs > button:hover {
+  color: var(--v2-text-text-base);
+}
+.nudge-tabs > button[data-active] {
+  border-color: var(--v2-border-border-accent, var(--v2-text-text-accent));
+  background: var(--v2-background-bg-layer-02);
+  color: var(--v2-text-text-accent);
+}
+.nudge-tab-count {
+  font-variant-numeric: tabular-nums;
+  opacity: 0.7;
+}
+.nudge-tab-about {
+  margin: 0 0 10px;
+  font-size: 12px;
+  color: var(--v2-text-text-muted);
+}
+.nudge-category-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--v2-text-text-muted);
+}
 /* Compact single-line row: name, actions and toggle share one line. */
 .nudge-card-top {
   align-items: center;
@@ -2013,4 +2059,191 @@ body[data-new-layout] [data-slot="dialog-container"] {
 *::-webkit-scrollbar:horizontal {
   display: none;
   height: 0;
+}
+
+.dataset-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0 16px 24px;
+}
+.dataset-editor-head {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 4px;
+  background: var(--v2-background-bg-layer-01);
+}
+.dataset-editor-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  font-size: 12px;
+  color: var(--v2-text-text-muted);
+}
+.dataset-editor-status[data-state="failed"] > span:first-child,
+.dataset-editor-problem {
+  color: var(--v2-state-fg-warning);
+}
+.dataset-editor-file {
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.dataset-editor-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  border-bottom: 1px solid #b9955c38;
+  padding-bottom: 8px;
+}
+.dataset-editor-tab {
+  padding: 6px 12px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  color: var(--v2-text-text-muted);
+  font-size: 13px;
+}
+.dataset-editor-tab[aria-selected="true"] {
+  border-color: #b9955c66;
+  background: linear-gradient(145deg, #b9955c22, #66458a1f);
+  color: var(--v2-text-text-base);
+}
+.dataset-editor-pane {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-width: 980px;
+}
+.dataset-editor-pair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 12px;
+}
+.dataset-editor-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.dataset-editor-label {
+  font-size: 12px;
+  color: var(--v2-text-text-muted);
+}
+.dataset-editor-hint {
+  font-size: 12px;
+  color: var(--v2-text-text-muted);
+}
+.dataset-editor-hint[data-invalid] {
+  color: var(--v2-state-fg-warning);
+}
+.dataset-editor-code textarea,
+.dataset-editor-card code {
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 12px;
+}
+.dataset-editor-card,
+.dataset-editor-message {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  border: 1px solid #b9955c38;
+  border-radius: 12px;
+  padding: 12px;
+  background: linear-gradient(145deg, #b9955c0d, #66458a0f);
+}
+.dataset-editor-card[data-slot="dataset-variable-builtin"] {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 6px 12px;
+  align-items: baseline;
+}
+.dataset-editor-card[data-slot="dataset-variable-builtin"] .dataset-editor-hint {
+  grid-column: 1 / -1;
+}
+.dataset-editor-message[data-role="user"] {
+  border-color: #6c8fd055;
+}
+.dataset-editor-message[data-role="tool"] {
+  border-color: #4fa98a55;
+}
+.dataset-editor-call {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  border-left: 2px solid #b9955c66;
+  padding-left: 10px;
+}
+.dataset-editor-flags {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 8px 16px;
+}
+.dataset-editor-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.dataset-editor-row > [data-component="text-input-v2"] {
+  flex: 1 1 200px;
+}
+.dataset-editor-spacer {
+  flex: 1;
+}
+.dataset-editor-insert {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+.dataset-editor-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.dataset-editor-item {
+  display: grid;
+  grid-template-columns: 3em 1fr;
+  gap: 2px 10px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  text-align: left;
+}
+.dataset-editor-item:hover {
+  border-color: #b9955c55;
+  background: #b9955c12;
+}
+.dataset-editor-item .dataset-editor-hint {
+  grid-column: 2;
+}
+.dataset-editor-number {
+  color: #b9955c;
+  font-variant-numeric: tabular-nums;
+}
+.dataset-editor-item-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dataset-editor [data-component="textarea-v2"],
+.dataset-editor-field > [data-component="text-input-v2"] {
+  width: 100%;
+}
+.dataset-editor [data-component="textarea-v2"] textarea {
+  width: 100%;
+  field-sizing: content;
+  min-height: 3.2em;
+  max-height: 60vh;
+  resize: vertical;
 }

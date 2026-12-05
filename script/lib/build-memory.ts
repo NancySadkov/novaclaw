@@ -21,7 +21,7 @@ export function buildEnvironment(env: NodeJS.ProcessEnv = process.env): NodeJS.P
 
 export async function buildMemoryBoundary(limitBytes = BUILD_MEMORY_LIMIT_BYTES) {
   if (!Number.isSafeInteger(limitBytes) || limitBytes <= 0 || limitBytes > BUILD_MEMORY_LIMIT_BYTES)
-    throw new Error("Build memory limit must be a positive integer no greater than 1280 MiB")
+    throw new Error(`Build memory limit must be a positive integer no greater than ${policy.budgetMiB} MiB`)
   if (process.platform !== "win32" || process.arch !== "x64")
     throw new Error("The desktop build memory boundary requires Windows x64")
   const { dlopen, ptr } = await import("bun:ffi")

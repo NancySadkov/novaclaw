@@ -34,6 +34,23 @@ const withWarnings = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
   })
 
 describe("AgentConfigStore", () => {
+  it.effect("names the operator by what they entered, else their account's full name, else the login name", () =>
+    Effect.gen(function* () {
+      const store = yield* AgentConfigStore.Service
+      const login = AgentConfigStore.operatorName({}, undefined)
+      expect(yield* AgentConfigStore.resolvedOperatorName(store)).toBe(login)
+      yield* store.setAccountName("  Ada Lovelace ")
+      expect(yield* store.accountName()).toBe("Ada Lovelace")
+      expect(yield* AgentConfigStore.resolvedOperatorName(store)).toBe("Ada Lovelace")
+      yield* store.setLayers("owner", [decodeAgent({ name: "Nancy" })])
+      expect(yield* AgentConfigStore.resolvedOperatorName(store)).toBe("Nancy")
+      yield* store.setLayers("owner", [])
+      yield* store.setAccountName(undefined)
+      expect(yield* store.accountName()).toBeUndefined()
+      expect(yield* AgentConfigStore.resolvedOperatorName(store)).toBe(login)
+    }),
+  )
+
   it.effect("🔴 a Chat officer promoted to Agent gets the shipped Nudges, even if it still carries the retired chat flag", () =>
     Effect.gen(function* () {
       const store = yield* AgentConfigStore.Service
@@ -204,18 +221,31 @@ describe("AgentConfigStore", () => {
 
       yield* AgentConfigSeed.seedFromDirectory(globalDir)
       const first = yield* store.agents()
-      expect(first.reviewer).toEqual([decodeAgent({ description: "global reviewer" }), decodeAgent({ hidden: true })])
-      expect(first.scribe).toEqual([decodeAgent({ description: "project scribe" })])
-      expect(yield* store.getDefault()).toBe("reviewer")
+      const reviewer = idNamed(first, "Reviewer")
+      const scribe = idNamed(first, "Scribe")
+      expect(reviewer).toMatch(/^agt_[0-9a-f]{16}$/)
+      expect(first[reviewer]).toEqual([
+        decodeAgent({ description: "global reviewer" }),
+        decodeAgent({ hidden: true }),
+        decodeAgent({ name: "Reviewer" }),
+      ])
+      expect(first[scribe]).toEqual([decodeAgent({ description: "project scribe" }), decodeAgent({ name: "Scribe" })])
+      expect(yield* store.getDefault()).toBe(reviewer)
 
-      yield* store.setLayers("reviewer", [decodeAgent({ description: "user edited" })])
-      yield* store.setDefault("scribe")
+      yield* store.setLayers(reviewer, [decodeAgent({ description: "user edited" })])
+      yield* store.setDefault(scribe)
       yield* AgentConfigSeed.seedFromDirectory(globalDir)
-      expect((yield* store.agents()).reviewer).toEqual([decodeAgent({ description: "user edited" })])
-      expect(yield* store.getDefault()).toBe("scribe")
+      expect((yield* store.agents())[reviewer]).toEqual([decodeAgent({ description: "user edited" })])
+      expect(yield* store.getDefault()).toBe(scribe)
     }),
   )
 })
+
+function idNamed(agents: Record<string, readonly { readonly name?: string }[]>, name: string): string {
+  const found = Object.entries(agents).find(([, layers]) => layers.some((layer) => layer.name === name))
+  if (found === undefined) throw new Error(`no seeded agent is named ${name}`)
+  return found[0]
+}
 
 describe("the roster a CLEAN install opens with", () => {
   it.effect("seeds the shipped colleagues with NO config file present", () =>
@@ -227,8 +257,10 @@ describe("the roster a CLEAN install opens with", () => {
       yield* Effect.promise(() => fs.mkdir(globalDir, { recursive: true }))
 
       yield* AgentConfigSeed.seedFromDirectory(globalDir)
-      const agents = yield* store.agents()
-      for (const id of ["xenia", "daedalus", "myron", "researcher"]) expect(Object.keys(agents), id).toContain(id)
+      const seeded = yield* store.agents()
+      const agents = Object.fromEntries(
+        ["Xenia", "Daedalus", "Myron", "Researcher"].map((name) => [name.toLowerCase(), seeded[idNamed(seeded, name)]]),
+      )
       for (const id of ["xenia", "daedalus", "myron", "researcher"])
         expect(agents[id]?.[0]?.superior, id).toBe("owner")
       expect(agents.xenia).toHaveLength(1)

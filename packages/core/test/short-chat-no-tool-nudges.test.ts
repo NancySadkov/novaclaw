@@ -19,7 +19,7 @@ describe("the gates: no tool-call nudge reaches a tool-less turn", () => {
   const runner = source("../src/session/runner/llm.ts")
 
   test("the announced-tool recovery is gated on the turn's tool horizon", () => {
-    expect(runner).toContain("const finishAnnounced = toolHorizon && announcedToolButCalledNone(context)")
+    expect(runner).toContain("const unanswered = toolHorizon && !announcedRecovered ? unansweredReply(context) : undefined")
     expect(runner).toContain("const toolHorizon = result.offeredTools.length > 0")
   })
 

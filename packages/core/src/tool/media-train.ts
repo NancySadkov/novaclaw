@@ -17,31 +17,30 @@ export { trainAvailable as available } from "./media-availability"
 export const name = "media_train"
 
 export const description =
-  "Train something of your own with NovaGarb, the user's local media studio, so it can be called by name afterwards. " +
-  "`image`: a LoRA of one character or one style from 8 to 40 pictures of it (your own face, a mascot, an art style); use it later with media_create `loras: [name]`. " +
-  "`voice`: a voice from a few minutes of recordings of one speaker; use it later with media_create `voice: name`. " +
-  "`music`: a LoRA of one musical style from recordings of it (experimental). " +
-  "Training takes minutes to hours and holds the user's GPU, so start one only when the user asked for it, and train only voices and likenesses the user has the right to use. " +
-  "The call returns while training still runs; ask again with `job` to see its progress and its result."
+  "Train named LoRA or voice on #<OPERATOR_NAME>'s local NovaGarb studio. " +
+  "image: one character or style, ideally 8-40 pictures; use via media_create `loras`. " +
+  "voice: few minutes of one speaker; use via media_create `voice`. music: one style, experimental. " +
+  "Takes minutes to hours and holds GPU: only when #<OPERATOR_NAME> asked, only voices and likenesses #<OPERATOR_NAME> may use. " +
+  "Returns while running; poll with `job`"
 
 export const Input = Schema.Struct({
-  kind: Schema.optional(Schema.Literals(["image", "voice", "music"])).annotate({ description: "What to train" }),
+  kind: Schema.optional(Schema.Literals(["image", "voice", "music"])).annotate({ description: "Kind" }),
   name: Schema.optional(Schema.String).annotate({
-    description: "The name it is called by afterwards (letters, digits, dashes)",
+    description: "Letters, digits, dashes",
   }),
   files: Schema.optional(Schema.Array(Schema.String)).annotate({
-    description: "image: 4 or more pictures. voice, music: recordings. File paths",
+    description: "Paths. image: min 4 pictures. voice, music: recordings",
   }),
   trigger: Schema.optional(Schema.String).annotate({
-    description: "image, music: words that call it up in a prompt (default: the name)",
+    description: "image, music: prompt trigger words, default name",
   }),
   caption: Schema.optional(Schema.String).annotate({
-    description: "image, music: one line that is true of every picture or recording",
+    description: "image, music: line true of every file",
   }),
-  steps: Schema.optional(PositiveInt).annotate({ description: "Training steps; leave out for the default" }),
-  language: Schema.optional(Schema.String).annotate({ description: "voice: language of the recordings as two letters" }),
+  steps: Schema.optional(PositiveInt).annotate({ description: "Omit for default" }),
+  language: Schema.optional(Schema.String).annotate({ description: "voice: two-letter code" }),
   job: Schema.optional(Schema.Int).annotate({
-    description: "The number of a training run started earlier, to see its progress or result",
+    description: "Earlier run number: progress or result",
   }),
 })
 

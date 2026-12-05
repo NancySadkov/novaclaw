@@ -14,14 +14,10 @@ export const name = "memo_set"
 
 export const metadata = {
   description:
-    "Keep one short named item in this session's memo area: the handful of facts that must survive a " +
-    "context rewrite (a path that matters, a decision already made, what the user is waiting for). " +
-    "Context space is extremely valuable, so the area is capped at " +
-    `${Durable.DURABLE_ITEMS_MAX} items, a name at ${Durable.DURABLE_NAME_MAX} characters and a value at ` +
-    `${Durable.DURABLE_VALUE_MAX}. Reusing a name replaces that item; nothing is evicted for you, so once ` +
-    "the area is full call `memo_clear` before `memo_set`. The area is rebuilt into your system prompt " +
-    "after each compaction, so a write here reaches the prompt from the next rewrite onwards — read it " +
-    'back sooner with the `session` tool (`kind: "durable"`).',
+    "Keep named item in session memo area; survives context rewrite (key path, decision, what #<OPERATOR_NAME> awaits). " +
+    `Max ${Durable.DURABLE_ITEMS_MAX} items, name ${Durable.DURABLE_NAME_MAX} chars, value ${Durable.DURABLE_VALUE_MAX} chars; keep only ${Durable.DURABLE_ITEMS_MAX} most important. ` +
+    "Value too big: save to file, filename as value. Same name replaces; no auto-eviction, when full `memo_clear` first. " +
+    'Reaches system prompt after next compaction; read sooner via `session` kind "durable". Clear chat empties it; not for memory beyond this chat',
   input: MemoTool.SetInput,
   output: MemoTool.Output,
 } as const

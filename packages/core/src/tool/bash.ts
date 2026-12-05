@@ -30,39 +30,39 @@ import { Tool } from "./tool"
 import { Tools } from "./tools"
 import { DEFAULT_TIMEOUT_MS, JOB_WAIT_DEFAULT_TIMEOUT_MS, MAX_TIMEOUT_MS } from "./bash-deadline"
 import { displayPath } from "../util/path"
+import { visceralOfCall } from "../session/notice"
+import { VisceralTools } from "../visceral/tools"
+import { VisceralScan } from "../visceral/scan"
+import { VisceralCommands } from "../visceral/commands"
+import { Scratch } from "../scratch"
 
 export { DEFAULT_TIMEOUT_MS, JOB_WAIT_DEFAULT_TIMEOUT_MS, MAX_TIMEOUT_MS } from "./bash-deadline"
 
 export const name = "bash"
+export const description = "Execute command"
 export const MAX_CAPTURE_BYTES = 1024 * 1024
 
 export const Input = Schema.Struct({
   title: Schema.String.pipe(Schema.optional).annotate({
-    description:
-      "One short line (3-8 words, imperative, no trailing period) saying what this command is FOR — " +
-      'e.g. "Run the schema tests", "Find who reads this field", "Restart the dev server". This is the ' +
-      "row's title in the transcript, so write what a colleague would need to understand it at a " +
-      "glance; never the literal command when the intent is broader. Required unless this officer has " +
-      "command captions switched off.",
+    description: 'Purpose in 3-8 imperative words, e.g. "Run schema tests"; transcript row title',
   }),
   command: Schema.String.pipe(Schema.optional).annotate({
-    description: "Shell command string to execute (omit when polling/controlling a job via `job`)",
+    description: "Shell command; omit with `job`",
   }),
   workdir: Schema.String.pipe(Schema.optional).annotate({
-    description: "Working directory. Defaults to the active Location; relative paths resolve from that Location.",
+    description: "Working directory, default active Location",
   }),
   timeout: PositiveInt.pipe(Schema.optional).annotate({
-    description: `Soft deadline in milliseconds (default ${DEFAULT_TIMEOUT_MS}; officer maximum defaults to ${MAX_TIMEOUT_MS} and is configurable). Larger requests are reduced to that maximum. A command that outlives it is NOT killed — it keeps running as a job and control returns to you. For \`action:"wait"\` this is how long to wait.`,
+    description: `Soft deadline ms, default ${DEFAULT_TIMEOUT_MS}, max ${MAX_TIMEOUT_MS}; command outliving it continues as job. With wait: how long to wait`,
   }),
   background: Schema.Boolean.pipe(Schema.optional).annotate({
-    description:
-      "Start the command as a background job and return immediately with its job id. Use this for services and other work that should continue while you do something else. Commands using a real POSIX & operator are recognized and supervised the same way.",
+    description: "Start as job, return its id at once",
   }),
   job: Schema.String.pipe(Schema.optional).annotate({
-    description: "A job id previously returned by this tool (a command that outlived its soft deadline)",
+    description: "Job id from earlier result",
   }),
   action: Schema.Literals(["status", "wait", "stop"]).pipe(Schema.optional).annotate({
-    description: `With \`job\`: "status" (default) reports immediately; "wait" blocks up to \`timeout\` ms for completion; "stop" terminates the job.`,
+    description: "With job: status (default), wait, or stop",
   }),
 })
 
@@ -74,6 +74,8 @@ const StructuredOutput = Schema.Struct({
   job: Schema.String.pipe(Schema.optional),
   running: Schema.Boolean.pipe(Schema.optional),
   survivors: Schema.Array(Schema.Number).pipe(Schema.optional),
+  pid: Schema.Number.pipe(Schema.optional),
+  tellsWhenDone: Schema.Boolean.pipe(Schema.optional),
 })
 
 const Output = Schema.Struct({
@@ -94,7 +96,14 @@ const modelOutput = (output: Output) => {
       `${prefix}The command's shell exited${output.exit === undefined ? "" : ` with code ${output.exit}`}, but ` +
       `${output.survivors.length} process${output.survivors.length === 1 ? "" : "es"} it started ` +
       `${output.survivors.length === 1 ? "is" : "are"} still alive (pid ${output.survivors.join(", ")}). ` +
-      `The job is not finished: terminate them with {"job": "${output.job}", "action": "stop"}.`
+      `The job is not finished: terminate them with ${output.tellsWhenDone ? VisceralTools.jobCall(output.job, "stop") : `{"job": "${output.job}", "action": "stop"}`}.`
+    )
+  if (output.running && output.job && output.tellsWhenDone)
+    return (
+      `${prefix}Still running in the background as job ${output.job}` +
+      `${output.pid === undefined ? "" : ` (pid ${output.pid})`}; the output above is only its start. ` +
+      `A ${VisceralScan.write(VisceralTools.SYSTEM, [])} note tells you when it ends: go on with other work meanwhile, ` +
+      `or ${VisceralTools.jobCall(output.job, "wait")} to wait for it.`
     )
   if (output.running && output.job)
     return (
@@ -109,7 +118,8 @@ const modelOutput = (output: Output) => {
   return `${prefix}Command exited with code ${output.exit}.`
 }
 
-const jobSnapshotOutput = (job: BashJobs.Snapshot): Output => ({
+const jobSnapshotOutput = (job: BashJobs.Snapshot, visceral: boolean): Output => ({
+  ...(visceral ? { tellsWhenDone: true } : {}),
   output: job.output || "(no output yet)",
   truncated: job.truncated,
   job: job.id,
@@ -167,7 +177,7 @@ export const layer = Layer.effectDiscard(
       .register({
         [name]: Tool.make({
           sideEffect: "external-unknown",
-          description: `Execute one shell command string with the host user's filesystem, process, and network authority. Prefer the dedicated \`read\`/\`edit\`/\`glob\`/\`grep\` tools over cat/sed/find/grep — they page and report limits safely. Output is capped at ${Math.round(MAX_CAPTURE_BYTES / 1024 / 1024)} MB: when the result says it was truncated, do not conclude from the missing span — re-run narrower (grep/head/tail). The active Location is the default working directory. Relative workdir values resolve from that Location. External workdir values require external_directory approval; best-effort command-argument path warnings are advisory only. Set \`background:true\` to start a service or other concurrent command and get its job id immediately. A command using a real POSIX \`&\` operator is recognized and supervised as background work too. Otherwise timeout is a SOFT deadline in milliseconds (default: ${DEFAULT_TIMEOUT_MS}; officer maximum defaults to ${MAX_TIMEOUT_MS} and is configurable): a command that outlives it is NOT killed — it keeps running as a job and you get its id plus output-so-far. Poll with {"job": "<id>"}, block with {"job": "<id>", "action": "wait", "timeout": 30000}, or terminate with {"job": "<id>", "action": "stop"}. Never re-run a command that yielded to a job — poll the job instead. NovaClaw selects its supplied POSIX shell and keeps the owning shell alive until all child processes settle.`,
+          description,
           input: Input,
           output: Output,
           structured: StructuredOutput,
@@ -179,6 +189,8 @@ export const layer = Layer.effectDiscard(
             ...(output.job === undefined ? {} : { job: output.job }),
             ...(output.running === undefined ? {} : { running: output.running }),
             ...(output.survivors === undefined ? {} : { survivors: output.survivors }),
+            ...(output.pid === undefined ? {} : { pid: output.pid }),
+            ...(output.tellsWhenDone === undefined ? {} : { tellsWhenDone: output.tellsWhenDone }),
           }),
           toModelOutput: ({ output }) => [
             { type: "text", text: output.output },
@@ -186,7 +198,12 @@ export const layer = Layer.effectDiscard(
           ],
           execute: (input, context) =>
             Effect.gen(function* () {
-              if ((input.title ?? "").trim() === "" && (yield* captionsCommands(String(context.agent))))
+              const fromShellVisceral = visceralOfCall(context.toolCallID) === VisceralTools.SHELL
+              if (
+                (input.title ?? "").trim() === "" &&
+                !fromShellVisceral &&
+                (yield* captionsCommands(String(context.agent)))
+              )
                 return yield* Effect.fail(
                   new ToolFailure({
                     message:
@@ -203,7 +220,7 @@ export const layer = Layer.effectDiscard(
                   : action === "wait"
                     ? bashJobs.wait(input.job, context.sessionID, input.timeout ?? JOB_WAIT_DEFAULT_TIMEOUT_MS)
                     : bashJobs.status(input.job, context.sessionID)
-                return jobSnapshotOutput(job)
+                return jobSnapshotOutput(job, fromShellVisceral)
               }
               if (!input.command)
                 return yield* Effect.fail(
@@ -295,7 +312,9 @@ export const layer = Layer.effectDiscard(
                 detached: process.platform !== "win32",
                 forceKillAfter: Duration.seconds(3),
               } as const
+              const ownBin = VisceralCommands.binOf(Scratch.forAgent(String(context.agent)))
               const spawnPlan = HostExec.plan({
+                overlay: { PATH: VisceralCommands.pathWith(ownBin, process.env["PATH"] ?? process.env["Path"]) },
                 shape: { kind: "shell-command", shell, command: commandText },
                 cwd: target.canonical,
                 worktree: location.directory,
@@ -344,12 +363,15 @@ export const layer = Layer.effectDiscard(
                 Effect.catchTag("BashJobs.NotFoundError", () => Effect.die("bash job vanished between start and wait")),
               )
               if (job.running) {
+                if (fromShellVisceral) yield* bashJobs.tellWhenDone(job.id, context.sessionID)
                 return {
                   output: job.output,
                   truncated: job.truncated,
                   ...(background ? { background: true } : { timeout: true }),
                   job: job.id,
                   running: true,
+                  ...(job.pid === undefined ? {} : { pid: job.pid }),
+                  ...(fromShellVisceral ? { tellsWhenDone: true } : {}),
                   ...(job.survivors === undefined ? {} : { survivors: job.survivors }),
                   ...(warnings.length ? { warnings } : {}),
                 }
@@ -357,7 +379,7 @@ export const layer = Layer.effectDiscard(
 
               if (job.interrupted)
                 return yield* new ToolFailure({
-                  message: `${job.interruptionReason ?? "The user stopped this command."} The agent is still running; reassess the task and continue safely.`,
+                  message: `${job.interruptionReason ?? "The operator stopped this command."} The agent is still running; reassess the task and continue safely.`,
                 })
 
               const output = job.output || "(no output)"

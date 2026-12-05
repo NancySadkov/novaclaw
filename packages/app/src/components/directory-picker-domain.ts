@@ -30,13 +30,13 @@ export function pickerMode(mode: "directory" | "file", base?: string) {
         return treeEntries(parent, nodes)
       },
       navigation(path: string) {
-        return treePathWithin(base, path) ? path : undefined
+        return !base || treePathWithin(base, path) ? path : undefined
       },
       result(root: string, selected: string) {
         return selected || undefined
       },
       selection(root: string, path: string) {
-        if (!treePathWithin(base, root)) return
+        if (base && !treePathWithin(base, root)) return
         return selectedTreePath(root, path, "file", base)
       },
     }
@@ -235,7 +235,7 @@ export function selectedTreePath(root: string, path: string, mode: "directory" |
   const directory = path.endsWith("/")
   if (mode === "file") {
     if (directory) return
-    if (!base) return path
+    if (!base) return nativePickerPath(absoluteTreePath(root, path))
     const absolute = absoluteTreePath(root, path)
     return pickerRelativePath(base, absolute)
   }

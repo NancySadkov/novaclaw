@@ -1,3 +1,4 @@
+import { Directory } from "@novaclaw/core/util/directory"
 import { SessionMessage } from "@novaclaw/core/session/message"
 import { SessionV2 } from "@novaclaw/core/session"
 import { NamedError } from "@novaclaw/core/util/error"
@@ -102,7 +103,7 @@ export const MessageHandler = handlerLayer(
             const name = chosen.endsWith(".md") ? chosen : `${chosen}.md`
             const target = yield* Effect.tryPromise({
               try: async () => {
-                await nodeFs.mkdir(folder, { recursive: true })
+                await Directory.ensure(folder)
                 const base = name.slice(0, -".md".length)
                 for (let attempt = 0; ; attempt++) {
                   const candidate = nodePath.join(folder, attempt === 0 ? name : `${base} (${attempt + 1}).md`)

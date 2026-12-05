@@ -13,13 +13,13 @@ name: "tool/media-listen",
 layer: LazyBuiltin.layer({
 definition: new ToolDefinition({
   "name": "media_listen",
-  "description": "Listen to an audio or video file with NovaGarb, the user's local media studio. You cannot hear; this is how you learn what a recording holds. `transcribe` returns the words that are spoken or sung, with the time of each phrase. `describe` returns a listening report: for music the tempo, key, loudness, tone and texture; for a voice its pitch, intonation, pace and the words. The report is measured, not guessed, and does not name instruments or moods. Use it on a recording the user attached or one in your working folder.",
+  "description": "Hear audio or video file via local NovaGarb. transcribe: timed spoken or sung words. describe: measured report; music: tempo, key, loudness, tone, texture; voice: pitch, intonation, pace, words. Never names instruments or moods",
   "inputSchema": {
     "type": "object",
     "properties": {
       "audio": {
         "type": "string",
-        "description": "The audio or video file to listen to. A file path"
+        "description": "Audio or video path"
       },
       "mode": {
         "anyOf": [
@@ -34,7 +34,7 @@ definition: new ToolDefinition({
             "type": "null"
           }
         ],
-        "description": "describe (default): the listening report. transcribe: only the words"
+        "description": "Default describe"
       },
       "focus": {
         "anyOf": [
@@ -50,7 +50,7 @@ definition: new ToolDefinition({
             "type": "null"
           }
         ],
-        "description": "describe: what to listen for (default auto: decided from what is heard)"
+        "description": "describe: default auto"
       },
       "language": {
         "anyOf": [
@@ -61,7 +61,7 @@ definition: new ToolDefinition({
             "type": "null"
           }
         ],
-        "description": "Language of the speech as two letters (en, nl, ja); leave out to have it detected"
+        "description": "Two-letter speech language; omit to detect"
       },
       "question": {
         "anyOf": [
@@ -72,7 +72,7 @@ definition: new ToolDefinition({
             "type": "null"
           }
         ],
-        "description": "describe: a question about the recording, quoted in the report"
+        "description": "describe: question quoted in report"
       }
     },
     "required": [

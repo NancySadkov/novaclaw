@@ -54,6 +54,12 @@ export const Reaction = Schema.Struct({
 }).annotate({ identifier: "Session.Message.Reaction" })
 export type Reaction = typeof Reaction.Type
 
+export const Sound = Schema.Struct({
+  path: Schema.String,
+  name: Schema.String,
+}).annotate({ identifier: "Session.Message.Sound" })
+export type Sound = typeof Sound.Type
+
 export interface AgentSwitched extends Schema.Schema.Type<typeof AgentSwitched> {}
 export const AgentSwitched = Schema.Struct({
   ...Base,
@@ -387,6 +393,7 @@ export const Assistant = Schema.Struct({
   emotion: Schema.String.pipe(optional),
   emotions: Schema.Array(Schema.Struct({ text: Schema.String, emotion: Schema.String })).pipe(optional),
   reactions: Schema.Array(Reaction).pipe(optional),
+  sounds: Schema.Array(Sound).pipe(optional),
   error: UnknownError.pipe(optional),
   time: Schema.Struct({
     created: DateTimeUtcFromMillis,

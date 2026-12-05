@@ -13,22 +13,22 @@ export const name = "docs"
 const ListOp = Schema.Struct({
   op: Schema.Literal("list"),
   topic: Schema.optional(Schema.String).annotate({
-    description: "Optional topic name: lists that page's sections instead of the topic list",
+    description: "Lists page's sections",
   }),
 })
 
 const ReadOp = Schema.Struct({
   op: Schema.Literal("read"),
-  topic: Schema.String.annotate({ description: "A topic name from the list in this tool's description" }),
+  topic: Schema.String.annotate({ description: "Topic from description" }),
   section: Schema.optional(Schema.String).annotate({
-    description: "Optional section heading from `list`: returns just that section",
+    description: "Heading from list",
   }),
 })
 
 const SearchOp = Schema.Struct({
   op: Schema.Literal("search"),
-  query: Schema.String.annotate({ description: "Words to find across all pages; returns matching lines" }),
-  k: Schema.optional(Schema.Finite).annotate({ description: "Max results (default 10)" }),
+  query: Schema.String.annotate({ description: "Words; returns matching lines" }),
+  k: Schema.optional(Schema.Finite).annotate({ description: "Default 10" }),
 })
 
 export const Input = Schema.Union([ListOp, ReadOp, SearchOp])
@@ -43,10 +43,7 @@ export const DEFAULT_SEARCH_LIMIT = 10
 const MAX_SEARCH_LIMIT = 30
 
 export const description = [
-  "The shipped NovaClaw manual — the same pages the user reads. Use it instead of guessing whenever",
-  "you need to know how NovaClaw itself works, or to explain it: settings, models, permissions,",
-  "sessions, recipes, where something lives, what to check when something breaks.",
-  "Ops: {op:'read',topic,section?} · {op:'list',topic?} · {op:'search',query}. Topics:",
+  "NovaClaw manual, same as #<OPERATOR_NAME>'s. Consult instead of guessing how NovaClaw works. Topics:",
   ...DocsIndex.promptLines(),
 ].join("\n")
 

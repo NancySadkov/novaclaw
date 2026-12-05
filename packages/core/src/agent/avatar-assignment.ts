@@ -1,5 +1,6 @@
 export * as AvatarAssignment from "./avatar-assignment"
 
+import { Directory } from "../util/directory"
 import { createHash, randomUUID } from "node:crypto"
 import fs from "node:fs/promises"
 import path from "node:path"
@@ -89,7 +90,7 @@ export const claimIn = async (
 ): Promise<number | undefined> => {
   const root = rootIn(dataDirectory)
   return serialized(root, async () => {
-    await fs.mkdir(root, { recursive: true })
+    await Directory.ensure(root)
     return claimLocked(root, agentID, random)
   })
 }
@@ -101,7 +102,7 @@ export const activateIn = async (
 ): Promise<number | undefined> => {
   const root = rootIn(dataDirectory)
   return serialized(root, async () => {
-    await fs.mkdir(root, { recursive: true })
+    await Directory.ensure(root)
     await fs.rm(retiredPath(root, agentID), { force: true })
     return claimLocked(root, agentID, random)
   })
@@ -110,7 +111,7 @@ export const activateIn = async (
 export const reactivateIn = async (dataDirectory: string, agentID: string): Promise<void> => {
   const root = rootIn(dataDirectory)
   await serialized(root, async () => {
-    await fs.mkdir(root, { recursive: true })
+    await Directory.ensure(root)
     await fs.rm(retiredPath(root, agentID), { force: true })
   })
 }
@@ -125,7 +126,7 @@ export const releaseIn = async (dataDirectory: string, agentID: string): Promise
 export const retireIn = async (dataDirectory: string, agentID: string): Promise<void> => {
   const root = rootIn(dataDirectory)
   await serialized(root, async () => {
-    await fs.mkdir(root, { recursive: true })
+    await Directory.ensure(root)
     await fs.writeFile(retiredPath(root, agentID), "retired")
     await fs.rm(claimPath(root, agentID), { force: true })
   })

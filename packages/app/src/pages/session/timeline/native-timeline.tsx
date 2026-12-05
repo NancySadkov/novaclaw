@@ -3,7 +3,7 @@ import { NativeTranscript } from "@novaclaw/session-ui/v2/native-transcript"
 import type { ReasoningFoldMode } from "@novaclaw/session-ui/v2/reasoning-fold"
 import { useExpertise } from "@/context/expertise"
 import { useServerSync } from "@/context/server-sync"
-import { useServer } from "@/context/server"
+import { useServer, type ServerConnection } from "@/context/server"
 import { selectVisibleMessages } from "@/pages/session/revert-view"
 import {
   cancelPendingPrompt,
@@ -14,7 +14,7 @@ import {
 } from "@/utils/session-pending-api"
 import { useSettings } from "@/context/settings"
 import { useGlobal } from "@/context/global"
-import { instanceFetch } from "@/utils/instance-fetch"
+import { instanceFetch, instanceLocated } from "@/utils/instance-fetch"
 import { setAgentFileDirectory } from "@/apps/agent-file-link"
 import { createBottomPinController, navigationTargetIndex } from "./native-scroll"
 import { keepEqualRows, startPendingPoll } from "./pending-poll"
@@ -24,11 +24,20 @@ import { harnessWaitLabel, type HarnessWaitAttempt } from "../session-harness-wa
 import { useLanguage } from "@/context/language"
 import { voiceStation } from "@/components/voice-station"
 import { EmotionCapsule } from "@/components/emotion-capsule"
-import { currentEmotion, emotionFor } from "@/utils/reply-voice"
+import { currentEmotion, emotionMark, emotionFor } from "@/utils/reply-voice"
 import { emotionFace } from "@/utils/emotion-faces"
 import { createSettledResource } from "@/utils/settled-resource"
 import { Emotion } from "@novaclaw/core/emotion"
 import { useNovaGarbStatus } from "@/utils/novagarb-status"
+
+const AFFECT_FACE_MS = 5_000
+
+type AffectWanted = {
+  readonly http: ServerConnection.HttpBase
+  readonly sessionID: string
+  readonly tick: number
+  readonly count: number
+}
 
 export type NativeTimelineController = {
   navigateUser: (offset: number) => void
@@ -44,7 +53,7 @@ export type NativeTimelineViewport = {
 
 const REASONING_FOLD: Record<string, ReasoningFoldMode> = {
   normal: "collapsed",
-  advanced: "live",
+  advanced: "collapsed",
   developer: "open",
 }
 
@@ -95,7 +104,7 @@ export function NativeTimeline(props: {
     const connection = server.current
     if (!connection?.http || !props.directory)
       throw new Error("Connection lost. Your reply is kept here; reconnect and try again.")
-    await instanceFetch(connection.http, {
+    await instanceLocated<{ sessionID: string }>(connection.http, {
       route: "api/agent/owner/reply",
       method: "POST",
       directory: props.directory,
@@ -129,8 +138,32 @@ export function NativeTimeline(props: {
   const toolFold = createMemo<ReasoningFoldMode>(() => applyPref(settings.appearance.feedToolDisplay()))
   const stored = createMemo(() => serverSync().nativeMessages.messages(props.sessionID) ?? [])
   const messages = createMemo(() => selectVisibleMessages(stored(), props.revertMessageID))
+  const feelsAffect = () => officer()?.config?.["emotions"] === true && officer()?.config?.["visceralMode"] === true
+  const [affectTick, setAffectTick] = createSignal(0)
+  createEffect(() => {
+    if (!feelsAffect()) return
+    const timer = setInterval(() => setAffectTick((tick) => tick + 1), AFFECT_FACE_MS)
+    onCleanup(() => clearInterval(timer))
+  })
+  const [affectFace] = createSettledResource<string | undefined, AffectWanted>(
+    () => {
+      const connection = server.current
+      if (!feelsAffect() || !connection?.http) return undefined
+      return { http: connection.http, sessionID: props.sessionID, tick: affectTick(), count: messages().length }
+    },
+    (wanted, info) =>
+      instanceFetch<{ readonly face?: string }>(wanted.http, {
+        route: `api/session/${encodeURIComponent(wanted.sessionID)}/affect`,
+        timeoutMs: 15_000,
+      }).then((answer) => answer?.face ?? info.value),
+  )
+  const feltBeat = createMemo(() =>
+    !visualDelivery() ? undefined : feelsAffect() ? affectFace() : emotionMark(messages()),
+  )
   const feltNow = createMemo(() => {
-    const felt = visualDelivery() ? currentEmotion(messages()) : undefined
+    if (!visualDelivery()) return undefined
+    if (feelsAffect()) return affectFace()
+    const felt = currentEmotion(messages())
     return felt === undefined ? undefined : (Emotion.resolve(felt)?.id ?? felt)
   })
   const [feltFace] = createSettledResource(
@@ -456,8 +489,11 @@ export function NativeTimeline(props: {
         {(emotion) => (
           <EmotionCapsule
             emotion={Emotion.byId(emotion())?.name ?? emotion()}
-            title={language.t("session.emotion.capsule", { emotion: Emotion.byId(emotion())?.name ?? emotion() })}
+            title={language.t(feelsAffect() ? "session.emotion.capsule.felt" : "session.emotion.capsule", {
+              emotion: Emotion.byId(emotion())?.name ?? emotion(),
+            })}
             face={feltFace()}
+            beat={feltBeat()}
           />
         )}
       </Show>
@@ -524,7 +560,9 @@ export function NativeTimeline(props: {
                     voiceStation.listen(messageID, text, {
                       voice: voiceName(),
                       style: voiceStyle(),
-                      ...(emotional() ? { emotion: () => emotionFor(messages(), messageID, text) } : {}),
+                      ...(emotional()
+                        ? { emotion: () => (feelsAffect() ? affectFace() : emotionFor(messages(), messageID, text)) }
+                        : {}),
                     })
                 : undefined
             }

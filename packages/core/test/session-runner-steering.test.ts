@@ -6,6 +6,7 @@ import { SessionV2 } from "@novaclaw/core/session"
 import { SessionInput } from "@novaclaw/core/session/input"
 import { SessionExecution } from "@novaclaw/core/session/execution"
 import { Prompt } from "@novaclaw/core/session/prompt"
+import { applySteerProvenance } from "@novaclaw/core/session/steer-provenance"
 import { HARNESS_SESSION, drive, interruptAfter, makeLatch, makeRunnerHarness, resumeUntil, userTexts } from "./fixture/runner-harness"
 
 
@@ -540,5 +541,37 @@ describe("SessionRunnerLLM — steering", () => {
 
     expect(harness.requests).toHaveLength(2)
     expect(userTexts(harness.requests[1]!)).toEqual(["Start working", "Recover with this"])
+  })
+
+  test("🔴 a harness note waiting as a steer is not the operator: it neither cuts a reply nor ends the wait for the voice", async () => {
+    const harness = makeRunnerHarness({ turns: [] })
+    const seen = await drive(
+      harness,
+      Effect.gen(function* () {
+        const session = yield* SessionV2.Service
+        const { db } = yield* Database.Service
+        yield* session.prompt({ sessionID: HARNESS_SESSION, prompt: Prompt.make({ text: "Start" }), resume: false })
+        yield* session.prompt({
+          sessionID: HARNESS_SESSION,
+          prompt: Prompt.make({ text: applySteerProvenance("No one is going to reply. Continue on your own.") }),
+          delivery: "steer",
+          resume: false,
+        })
+        const noteOnly = {
+          any: yield* SessionInput.hasPending(db, HARNESS_SESSION, "steer"),
+          operator: yield* SessionInput.hasPendingFromOperator(db, HARNESS_SESSION),
+        }
+        yield* session.prompt({
+          sessionID: HARNESS_SESSION,
+          prompt: Prompt.make({ text: "Actually, stop and look at this." }),
+          delivery: "steer",
+          resume: false,
+        })
+        return { noteOnly, withOperator: yield* SessionInput.hasPendingFromOperator(db, HARNESS_SESSION) }
+      }),
+      "claim — only the operator's own steer interrupts",
+    )
+    expect(seen.noteOnly).toEqual({ any: true, operator: false })
+    expect(seen.withOperator).toBe(true)
   })
 })

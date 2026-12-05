@@ -31,10 +31,12 @@ describe("a thinking budget is enforced on the generated thought, never by telli
       .map((file) => file.label)
       .sort()
     expect(callers).toEqual(["session/runner/llm.ts", "session/runner/strict-drain.ts"])
-    for (const label of callers) {
-      const text = scan.find((file) => file.label === label)!.text
-      expect(text).toMatch(/reasoningBudget === 0 \? ProviderDispatch\.withoutHostedReasoning\(ordinaryRequest\) : ordinaryRequest/)
-    }
+    expect(scan.find((file) => file.label === "session/runner/strict-drain.ts")!.text).toMatch(
+      /reasoningBudget === 0 \? ProviderDispatch\.withoutHostedReasoning\(ordinaryRequest\) : ordinaryRequest/,
+    )
+    expect(scan.find((file) => file.label === "session/runner/llm.ts")!.text).toMatch(
+      /reasoningBudget === 0\s*\? ProviderDispatch\.withoutHostedReasoning\(ordinaryRequest\)\s*: ProviderDispatch\.withHostedReasoning\(ordinaryRequest\)/,
+    )
     const dispatch = scan.find((file) => file.label === "session/runner/provider-dispatch.ts")!.text
     expect(dispatch).toContain("if (CloseThinking.closable(request)) return request")
   })
@@ -43,8 +45,8 @@ describe("a thinking budget is enforced on the generated thought, never by telli
     const shortAnswer = scan.find((file) => file.label === "session/runner/short-answer.ts")!.text
     const compaction = scan.find((file) => file.label === "session/compaction.ts")!.text
     const budget = scan.find((file) => file.label === "session/runner/reasoning-budget.ts")!.text
-    expect(shortAnswer).toContain("ProviderDispatch.answerNow(asked)")
-    expect(compaction).toContain("ProviderDispatch.answerNow(input.request)")
+    expect(shortAnswer).toContain("ProviderDispatch.answerQuestion(asked)")
+    expect(compaction).toContain("ProviderDispatch.answerQuestion(input.request)")
     expect(budget).toContain("CloseThinking.continuing(opening, state.think")
   })
 })

@@ -13,6 +13,7 @@ import {
   type RecipeAssetContent,
   type RecipeArchivePreview,
 } from "@/utils/recipe-api"
+import { saveFile } from "@/utils/save-file"
 import { exportFilename } from "@/apps/recipes"
 
 type Check = <T>(operation: T | PromiseLike<T>) => Promise<T>
@@ -32,14 +33,6 @@ const lines = (value: string) =>
     .map((line) => line.trim())
     .filter(Boolean)
 const blank = (): Draft => ({ name: "", description: "", prompt: "", officers: [], needs: "", produces: "" })
-const download = (bytes: Uint8Array<ArrayBuffer>, name: string) => {
-  const url = URL.createObjectURL(new Blob([bytes], { type: "application/zip" }))
-  const link = document.createElement("a")
-  link.href = url
-  link.download = name
-  link.click()
-  setTimeout(() => URL.revokeObjectURL(url), 1000)
-}
 
 export function RecipeStudio(props: {
   api?: RecipeStudioApi
@@ -313,7 +306,7 @@ export function RecipeStudio(props: {
   const share = () =>
     perform(async (api, check) => {
       const recipe = await persist(api, check)
-      download(await check(api.export(recipe.slug)), exportFilename(recipe.slug))
+      saveFile(exportFilename(recipe.slug), await check(api.export(recipe.slug)), "application/zip")
     })
   const deploy = () =>
     perform(async (api, check) => {

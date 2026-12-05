@@ -54,11 +54,11 @@ describe("B7 tier-3 — the merged instance document is refreshed by a config wr
         yield* Config.use.get()
         const before = ConfigStoreWrite.reloadsDispatched("instance_config")
         const formatter = ConfigStoreWrite.reloadsDispatched("formatter")
-        yield* applyPatch({ username: "b7-tier3-probe" })
+        yield* applyPatch({ folder_bookmarks: ["b7-tier3-probe"] })
         expect(ConfigStoreWrite.reloadsDispatched("instance_config")).toBe(before)
         expect(ConfigStoreWrite.reloadsDispatched("formatter")).toBe(formatter)
       }),
-    { config: { username: "before" } },
+    { config: { folder_bookmarks: ["before"] } },
   )
 })
 

@@ -9,7 +9,6 @@ import { ProviderV2 } from "@novaclaw/core/provider"
 import { SessionV2 } from "@novaclaw/core/session"
 import { SessionMessage } from "@novaclaw/core/session/message"
 import { FileAttachment } from "@novaclaw/core/session/prompt"
-import { SessionRunnerModel } from "@novaclaw/core/session/runner/model"
 import {
   attachmentModality,
   attachmentSupport,
@@ -197,38 +196,6 @@ describe("unreadableTurnAttachments — position decides, not authorship", () =>
   })
 })
 
-describe("ModelInputUnsupportedError — a complete, true, user-facing sentence", () => {
-  test("names the model, the modality and the file, and prescribes both repairs", () => {
-    const error = new SessionRunnerModel.ModelInputUnsupportedError({
-      providerID: ProviderV2.ID.make("dgx-spark"),
-      modelID: ModelV2.ID.make("qwen3.6-35b"),
-      modality: "image",
-      files: ["screenshot.png"],
-    })
-    expect(error.message).toContain("qwen3.6-35b")
-    expect(error.message).not.toContain("dgx-spark")
-    expect(error.message).toContain("image")
-    expect(error.message).toContain("screenshot.png")
-    expect(error.message).toContain("Settings")
-    expect(error._tag).toBe("SessionRunnerModel.ModelInputUnsupportedError")
-    expect(error instanceof Error, "the refusal must be an Error or surfacePreTurnFailure discards its message").toBe(
-      true,
-    )
-    expect(error.message.length).toBeGreaterThan(0)
-  })
-
-  test("it is a member of the runner's model-error union", () => {
-    const value: SessionRunnerModel.Error = new SessionRunnerModel.ModelInputUnsupportedError({
-      providerID: ProviderV2.ID.make("p"),
-      modelID: ModelV2.ID.make("m"),
-      modality: "image",
-      files: [],
-    })
-    expect(value._tag).toBe("SessionRunnerModel.ModelInputUnsupportedError")
-  })
-})
-
-
 const runnerPath = path.join(
   path.resolve(fileURLToPath(new URL(".", import.meta.url)), "..", "src"),
   "session",
@@ -256,13 +223,13 @@ describe("runner/llm.ts is wired to the gate", () => {
     wired("toLLMMessages(", "the runner no longer lowers history — this ratchet is aimed at the wrong file")
   })
 
-  test("the turn's own input is gated before the request is built", () => {
+  test("the turn's own unreadable input is noted and recorded, never a refused turn", () => {
     wired(
       "unreadableTurnAttachments(context",
       "the runner never calls unreadableTurnAttachments — the gate is dead code",
     )
-    wired("ModelInputUnsupportedError({", "a blocked turn must raise ModelInputUnsupportedError, not fall through")
-    wired("surfacePreTurnFailure(refusal)", "the refusal must be surfaced in the CHAT, not only the server log")
+    wired('"session.attachment.unreadable"', "an unreadable attachment must be recorded when it is replaced by a note")
+    expect(flat.includes("ModelInputUnsupportedError"), "an attachment the model cannot read must never refuse the turn").toBe(false)
   })
 
   test("the capability evidence is read and handed to lowering", () => {
@@ -275,10 +242,4 @@ describe("runner/llm.ts is wired to the gate", () => {
     wired("modelCapabilities, modelImageLimit", "the image budget never reaches lowering")
   })
 
-  test("a capability refusal is not re-described as 'the model is unavailable'", () => {
-    wired(
-      "error instanceof SessionRunnerModel.ModelInputUnsupportedError",
-      "surfacePreTurnFailure must exempt the capability refusal from the model-identity template",
-    )
-  })
 })

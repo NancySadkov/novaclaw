@@ -1,9 +1,11 @@
+import { AnnouncedTool } from "@novaclaw/core/announced-tool"
 import { ButtonV2 } from "@novaclaw/ui/v2/button-v2"
 import { SelectV2 } from "@novaclaw/ui/v2/select-v2"
 import { Switch } from "@novaclaw/ui/v2/switch-v2"
 import { TextInputV2 } from "@novaclaw/ui/v2/text-input-v2"
 import { TextareaV2 } from "@novaclaw/ui/v2/textarea-v2"
-import type { ConfigNudge } from "@novaclaw/core/config/nudge"
+import { CATEGORIES, type ConfigNudge } from "@novaclaw/core/config/nudge"
+import { NudgeDefinition } from "@novaclaw/core/nudge-definition"
 import { For, Show, createMemo, createSignal, type Component } from "solid-js"
 import { unwrap } from "solid-js/store"
 import { useLanguage, type TranslationKey } from "@/context/language"
@@ -14,6 +16,7 @@ import { useConfirm } from "@/components/dialog-confirm"
 import { reportedWrite } from "@/utils/config-write"
 import { showToast } from "@/utils/toast"
 import { SettingsNumberFieldV2 } from "./parts/number-field"
+import { SettingsExplainV2 } from "./explain"
 import { planNudgeSave, type Refusal } from "./nudges-draft"
 
 type HookType = ConfigNudge.Hook["type"]
@@ -138,6 +141,15 @@ const HOOK_KEY: Record<HookType, TranslationKey> = {
   "working-folder": "settings.nudges.hook.working-folder",
   "empty-turn": "settings.nudges.hook.empty-turn",
   "announced-tool": "settings.nudges.hook.announced-tool",
+  "model-substituted": "settings.nudges.hook.model-substituted",
+  "model-fit": "settings.nudges.hook.model-fit",
+  "quality-unprovisioned": "settings.nudges.hook.quality-unprovisioned",
+  "textual-call": "settings.nudges.hook.textual-call",
+  "goal-drive": "settings.nudges.hook.goal-drive",
+  "carry-on": "settings.nudges.hook.carry-on",
+  "cut-reply": "settings.nudges.hook.cut-reply",
+  "unfinished-shell": "settings.nudges.hook.unfinished-shell",
+  "quality-failed": "settings.nudges.hook.quality-failed",
   "finish-audit": "settings.nudges.hook.finish-audit",
   "step-tokens": "settings.nudges.hook.step-tokens",
   "markdown-budget": "settings.nudges.hook.markdown-budget",
@@ -152,7 +164,7 @@ const RESOURCE_KEY = {
   floor: "settings.nudges.resource.floor",
 } satisfies Record<"either" | "warning" | "floor", TranslationKey>
 
-type CreatableHook = Exclude<HookType, "introspection" | "finish-audit">
+type CreatableHook = Exclude<HookType, "introspection" | "carry-on">
 
 const hookFor = (type: CreatableHook): ConfigNudge.Hook => {
   switch (type) {
@@ -197,6 +209,16 @@ const hookFor = (type: CreatableHook): ConfigNudge.Hook => {
     case "empty-turn":
       return { type, count: 1 }
     case "announced-tool":
+      return { type, phrases: [...AnnouncedTool.DEFAULT_PHRASES] }
+    case "model-substituted":
+    case "model-fit":
+    case "quality-unprovisioned":
+    case "textual-call":
+    case "goal-drive":
+    case "cut-reply":
+    case "unfinished-shell":
+    case "finish-audit":
+    case "quality-failed":
       return { type }
     case "step-tokens":
       return { type, channel: "answer", tokens: 4_000 }
@@ -209,13 +231,38 @@ const hookFor = (type: CreatableHook): ConfigNudge.Hook => {
   }
 }
 
-const blank = (): ConfigNudge.Info => ({
+const CATEGORY_KEY = {
+  drive: "settings.nudges.category.drive",
+  recovery: "settings.nudges.category.recovery",
+  guard: "settings.nudges.category.guard",
+  notice: "settings.nudges.category.notice",
+  team: "settings.nudges.category.team",
+  custom: "settings.nudges.category.custom",
+} satisfies Record<ConfigNudge.Category, TranslationKey>
+
+const CATEGORY_ABOUT_KEY = {
+  drive: "settings.nudges.category.drive.about",
+  recovery: "settings.nudges.category.recovery.about",
+  guard: "settings.nudges.category.guard.about",
+  notice: "settings.nudges.category.notice.about",
+  team: "settings.nudges.category.team.about",
+  custom: "settings.nudges.category.custom.about",
+} satisfies Record<ConfigNudge.Category, TranslationKey>
+
+const blank = (category: ConfigNudge.Category = "custom"): ConfigNudge.Info => ({
   id: `user-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
   name: "",
+  category,
   enabled: true,
   hook: hookFor("text-match"),
   text: "",
 })
+
+const NudgeFieldHelp: Component<{ label: string; summary: string; detail: string }> = (props) => (
+  <p class="settings-v2-field-description">
+    {props.summary} <SettingsExplainV2 label={props.label}>{props.detail}</SettingsExplainV2>
+  </p>
+)
 
 export const SettingsNudgesV2: Component<{ fixedAgentID: string }> = (props) => {
   const language = useLanguage()
@@ -232,7 +279,16 @@ export const SettingsNudgesV2: Component<{ fixedAgentID: string }> = (props) => 
   const selectedAgent = () => agentRows().find((agent) => agent.id === scope())
   const selectedAgentConfig = () => sync().data.config?.agents?.[scope()] ?? selectedAgent()?.config
   const nudges = () => [...((selectedAgentConfig()?.nudges as ConfigNudge.Info[] | undefined) ?? [])]
-  const visibleNudges = () => (showDefaults() ? nudges() : nudges().filter((n) => n.default !== true))
+  const [category, setCategory] = createSignal<ConfigNudge.Category>("drive")
+  const countIn = (value: ConfigNudge.Category) =>
+    nudges().filter((nudge) => NudgeDefinition.categoryOf(nudge) === value).length
+  const visibleNudges = () =>
+    nudges().filter(
+      (nudge) => NudgeDefinition.categoryOf(nudge) === category() && (showDefaults() || nudge.default !== true),
+    )
+  const categoryOptions = createMemo(() =>
+    CATEGORIES.map((value) => ({ value, label: language.t(CATEGORY_KEY[value]) })),
+  )
   const toolChoices = createMemo(() => {
     return [...new Set([...CORE_TOOLS])].sort((left, right) => left.localeCompare(right))
   })
@@ -272,6 +328,15 @@ export const SettingsNudgesV2: Component<{ fixedAgentID: string }> = (props) => 
         "working-folder",
         "empty-turn",
         "announced-tool",
+        "textual-call",
+        "goal-drive",
+        "cut-reply",
+        "unfinished-shell",
+        "finish-audit",
+        "quality-failed",
+        "model-substituted",
+        "model-fit",
+        "quality-unprovisioned",
         "step-tokens",
         "markdown-budget",
         "ask",
@@ -287,7 +352,9 @@ export const SettingsNudgesV2: Component<{ fixedAgentID: string }> = (props) => 
     )
 
   const open = (item?: ConfigNudge.Info) => {
-    const value = item ? structuredClone(unwrap(item)) : blank()
+    const value = item
+      ? { ...structuredClone(unwrap(item)), category: NudgeDefinition.categoryOf(item) }
+      : blank(category())
     setDraft(value)
     setVisibleProps(initialProps(value))
     setPropToAdd(undefined)
@@ -319,6 +386,9 @@ export const SettingsNudgesV2: Component<{ fixedAgentID: string }> = (props) => 
 
   const patchHook = (patch: Record<string, string>) =>
     setDraft((item) => ({ ...item, hook: { ...item.hook, ...patch } as ConfigNudge.Hook }))
+  const phrasesOf = () => (draft().hook as { phrases?: readonly string[] }).phrases ?? AnnouncedTool.DEFAULT_PHRASES
+  const setPhrases = (text: string) =>
+    setDraft((item) => ({ ...item, hook: { ...item.hook, phrases: text.split(/\r?\n/).map((line) => line.trim()).filter((line) => line !== "") } as ConfigNudge.Hook }))
   const remainingProps = () => PROP_DEFS.filter((def) => !visibleProps().includes(def.key))
   const addProp = () => {
     const key = propToAdd()
@@ -377,6 +447,27 @@ export const SettingsNudgesV2: Component<{ fixedAgentID: string }> = (props) => 
           <div class="settings-v2-section">
             <Show when={nudges().length === 0}>
               <p class="schedule-empty">This officer has no nudges yet. Add one to guide it at a useful moment.</p>
+            </Show>
+            <div class="nudge-tabs" role="tablist" aria-label={language.t("settings.nudges.categories")}>
+              <For each={CATEGORIES}>
+                {(value) => (
+                  <button
+                    type="button"
+                    role="tab"
+                    data-category={value}
+                    aria-selected={category() === value}
+                    data-active={category() === value ? "" : undefined}
+                    onClick={() => setCategory(value)}
+                  >
+                    <span>{language.t(CATEGORY_KEY[value])}</span>
+                    <span class="nudge-tab-count">{countIn(value)}</span>
+                  </button>
+                )}
+              </For>
+            </div>
+            <p class="nudge-tab-about">{language.t(CATEGORY_ABOUT_KEY[category()])}</p>
+            <Show when={visibleNudges().length === 0 && nudges().length > 0}>
+              <p class="schedule-empty">{language.t("settings.nudges.category.empty")}</p>
             </Show>
             <Show when={nudges().some((n) => n.default === true)}>
               <div class="nudge-filter-row">
@@ -437,6 +528,17 @@ export const SettingsNudgesV2: Component<{ fixedAgentID: string }> = (props) => 
               placeholder={language.t("settings.nudges.field.name")}
               onInput={(event) => setDraft((item) => ({ ...item, name: event.currentTarget.value }))}
             />
+            <div class="nudge-category-row">
+              <span>{language.t("settings.nudges.field.category")}</span>
+              <SelectV2
+                appearance="inline"
+                options={categoryOptions()}
+                current={categoryOptions().find((option) => option.value === NudgeDefinition.categoryOf(draft()))}
+                value={(option) => option.value}
+                label={(option) => option.label}
+                onSelect={(option) => option && setDraft((item) => ({ ...item, category: option.value }))}
+              />
+            </div>
             <SelectV2
               appearance="inline"
               options={hookOptions()}
@@ -484,7 +586,11 @@ export const SettingsNudgesV2: Component<{ fixedAgentID: string }> = (props) => 
                 spellcheck={false}
                 onInput={(event) => patchHook({ pattern: event.currentTarget.value })}
               />
-              <p class="settings-v2-field-description">{language.t("settings.nudges.shellPattern.description")}</p>
+              <NudgeFieldHelp
+                label={language.t("settings.nudges.field.shellPattern")}
+                summary={language.t("settings.nudges.shellPattern.description")}
+                detail={language.t("settings.nudges.shellPattern.description.more")}
+              />
             </Show>
             <Show when={draft().hook.type === "tool-call" || draft().hook.type === "shell-command"}>
               <div class="nudge-phase-picker" role="group" aria-label={language.t("settings.nudges.phase.title")}>
@@ -537,6 +643,27 @@ export const SettingsNudgesV2: Component<{ fixedAgentID: string }> = (props) => 
                 onInput={(event) => patchHook({ extension: event.currentTarget.value })}
               />
             </Show>
+            <Show when={draft().hook.type === "announced-tool"}>
+              <TextareaV2
+                class="settings-v2-textarea"
+                rows={6}
+                value={phrasesOf().join("\n")}
+                placeholder={language.t("settings.nudges.field.phrases")}
+                spellcheck={false}
+                data-action="nudge-phrases"
+                onChange={(event) => setPhrases(event.currentTarget.value)}
+              />
+              <Show when={AnnouncedTool.invalidPhrases(phrasesOf()).length > 0}>
+                <p class="text-[12px] text-v2-state-fg-danger" data-slot="nudge-phrases-invalid">
+                  {language.t("settings.nudges.phrases.invalid", { phrases: AnnouncedTool.invalidPhrases(phrasesOf()).join(", ") })}
+                </p>
+              </Show>
+              <NudgeFieldHelp
+                label={language.t("settings.nudges.field.phrases")}
+                summary={language.t("settings.nudges.phrases.description")}
+                detail={language.t("settings.nudges.phrases.description.more")}
+              />
+            </Show>
             <Show when={draft().hook.type === "javascript"}>
               <TextareaV2
                 class="settings-v2-textarea"
@@ -546,7 +673,11 @@ export const SettingsNudgesV2: Component<{ fixedAgentID: string }> = (props) => 
                 spellcheck={false}
                 onInput={(event) => patchHook({ code: event.currentTarget.value })}
               />
-              <p class="settings-v2-field-description">{language.t("settings.nudges.javascript.description")}</p>
+              <NudgeFieldHelp
+                label={language.t("settings.nudges.field.javascript")}
+                summary={language.t("settings.nudges.javascript.description")}
+                detail={language.t("settings.nudges.javascript.description.more")}
+              />
             </Show>
             <Show when={draft().hook.type === "resource-pressure"}>
               <SelectV2
@@ -590,7 +721,11 @@ export const SettingsNudgesV2: Component<{ fixedAgentID: string }> = (props) => 
                   ariaLabel={language.t("settings.nudges.field.interval")}
                 />
               </label>
-              <p class="settings-v2-field-description">{language.t("settings.nudges.interval.description")}</p>
+              <NudgeFieldHelp
+                label={language.t("settings.nudges.field.interval")}
+                summary={language.t("settings.nudges.interval.description")}
+                detail={language.t("settings.nudges.interval.description.more")}
+              />
             </Show>
             <Show when={draft().hook.type === "script"}>
               <TextInputV2
@@ -662,7 +797,11 @@ export const SettingsNudgesV2: Component<{ fixedAgentID: string }> = (props) => 
                   ariaLabel={language.t("settings.nudges.field.markdownCount")}
                 />
               </label>
-              <p class="settings-v2-field-description">{language.t("settings.nudges.markdownBudget.description")}</p>
+              <NudgeFieldHelp
+                label={language.t("settings.nudges.field.markdownCount")}
+                summary={language.t("settings.nudges.markdownBudget.description")}
+                detail={language.t("settings.nudges.markdownBudget.description.more")}
+              />
             </Show>
             <Show when={draft().hook.type === "step-tokens"}>
               <SelectV2
@@ -688,9 +827,14 @@ export const SettingsNudgesV2: Component<{ fixedAgentID: string }> = (props) => 
                   min={1}
                   max={1_000_000}
                   ariaLabel={language.t("settings.nudges.field.stepTokens")}
+                  tokens
                 />
               </label>
-              <p class="settings-v2-field-description">{language.t("settings.nudges.stepTokens.description")}</p>
+              <NudgeFieldHelp
+                label={language.t("settings.nudges.field.stepTokens")}
+                summary={language.t("settings.nudges.stepTokens.description")}
+                detail={language.t("settings.nudges.stepTokens.description.more")}
+              />
             </Show>
             <Show when={draft().hook.type === "ask"}>
               <TextareaV2
@@ -700,7 +844,11 @@ export const SettingsNudgesV2: Component<{ fixedAgentID: string }> = (props) => 
                 placeholder={language.t("settings.nudges.field.question")}
                 onInput={(event) => patchHook({ question: event.currentTarget.value })}
               />
-              <p class="settings-v2-field-description">{language.t("settings.nudges.ask.description")}</p>
+              <NudgeFieldHelp
+                label={language.t("settings.nudges.field.question")}
+                summary={language.t("settings.nudges.ask.description")}
+                detail={language.t("settings.nudges.ask.description.more")}
+              />
             </Show>
             <Show when={draft().hook.type === "prompt"}>
               <TextareaV2
@@ -710,7 +858,11 @@ export const SettingsNudgesV2: Component<{ fixedAgentID: string }> = (props) => 
                 placeholder={language.t("settings.nudges.field.request")}
                 onInput={(event) => patchHook({ request: event.currentTarget.value })}
               />
-              <p class="settings-v2-field-description">{language.t("settings.nudges.prompt.description")}</p>
+              <NudgeFieldHelp
+                label={language.t("settings.nudges.field.request")}
+                summary={language.t("settings.nudges.prompt.description")}
+                detail={language.t("settings.nudges.prompt.description.more")}
+              />
             </Show>
             <Show when={draft().hook.type !== "prompt"}>
               <TextareaV2
@@ -720,7 +872,11 @@ export const SettingsNudgesV2: Component<{ fixedAgentID: string }> = (props) => 
                 placeholder={language.t("settings.nudges.field.text")}
                 onInput={(event) => setDraft((item) => ({ ...item, text: event.currentTarget.value }))}
               />
-              <p class="settings-v2-field-description">{language.t("settings.nudges.text.description")}</p>
+              <NudgeFieldHelp
+                label={language.t("settings.nudges.field.text")}
+                summary={language.t("settings.nudges.text.description")}
+                detail={language.t("settings.nudges.text.description.more")}
+              />
             </Show>
             <TextInputV2
               appearance="base"
@@ -752,7 +908,11 @@ export const SettingsNudgesV2: Component<{ fixedAgentID: string }> = (props) => 
                       ×
                     </button>
                   </div>
-                  <p class="settings-v2-field-description">{language.t("settings.nudges.wake.description")}</p>
+                  <NudgeFieldHelp
+                    label={language.t("settings.nudges.field.wake")}
+                    summary={language.t("settings.nudges.wake.description")}
+                    detail={language.t("settings.nudges.wake.description.more")}
+                  />
                   <Switch
                     checked={draft().wake === true}
                     onChange={(wake) => setDraft((item) => ({ ...item, wake }))}
@@ -775,7 +935,11 @@ export const SettingsNudgesV2: Component<{ fixedAgentID: string }> = (props) => 
                       ×
                     </button>
                   </div>
-                  <p class="settings-v2-field-description">{language.t("settings.nudges.spammable.description")}</p>
+                  <NudgeFieldHelp
+                    label={language.t("settings.nudges.field.spammable")}
+                    summary={language.t("settings.nudges.spammable.description")}
+                    detail={language.t("settings.nudges.spammable.description.more")}
+                  />
                   <Switch
                     checked={draft().spammable === true}
                     onChange={(spammable) => setDraft((item) => ({ ...item, spammable }))}
@@ -863,6 +1027,7 @@ export const SettingsNudgesV2: Component<{ fixedAgentID: string }> = (props) => 
                       min={0}
                       max={1_000_000}
                       ariaLabel={language.t("settings.nudges.field.tokenRateTokens")}
+                      tokens
                     />
                     <SettingsNumberFieldV2
                       value={() => draft().tokenRate?.windowSeconds ?? 3_600}
@@ -965,9 +1130,11 @@ export const SettingsNudgesV2: Component<{ fixedAgentID: string }> = (props) => 
                       ×
                     </button>
                   </div>
-                  <p class="settings-v2-field-description">
-                    {language.t("settings.nudges.compactingBreak.description")}
-                  </p>
+                  <NudgeFieldHelp
+                    label={language.t("settings.nudges.field.compactingBreak")}
+                    summary={language.t("settings.nudges.compactingBreak.description")}
+                    detail={language.t("settings.nudges.compactingBreak.description.more")}
+                  />
                   <Switch
                     checked={draft().compactingBreak === true}
                     onChange={(compactingBreak) => setDraft((item) => ({ ...item, compactingBreak }))}
@@ -990,9 +1157,11 @@ export const SettingsNudgesV2: Component<{ fixedAgentID: string }> = (props) => 
                       ×
                     </button>
                   </div>
-                  <p class="settings-v2-field-description">
-                    {language.t("settings.nudges.stuckDetected.description")}
-                  </p>
+                  <NudgeFieldHelp
+                    label={language.t("settings.nudges.field.stuckDetected")}
+                    summary={language.t("settings.nudges.stuckDetected.description")}
+                    detail={language.t("settings.nudges.stuckDetected.description.more")}
+                  />
                   <Switch
                     checked={draft().stuckDetected === true}
                     onChange={(stuckDetected) => setDraft((item) => ({ ...item, stuckDetected }))}

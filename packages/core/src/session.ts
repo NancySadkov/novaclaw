@@ -156,6 +156,7 @@ type CreateInput = {
   title?: string
   metadata?: Record<string, unknown>
   openingPrompt?: SessionRecordEvent.OpeningPrompt
+  archived?: true
 }
 
 type CreateInputCarriesEveryConfigField = keyof SessionConfig extends keyof CreateInput
@@ -375,8 +376,8 @@ export const createSessionRecord = (
       return yield* new OwnerRequiredError({
         reason: `The internal role ${input.agent} has been removed. Choose an officer.`,
       })
-    const colleagueRoot =
-      input.parentID === undefined && input.agent !== undefined && !AgentV2.POSTURE_IDS.has(input.agent)
+    const liveRoot = input.parentID === undefined && input.agent !== undefined && input.archived !== true
+    const colleagueRoot = liveRoot && !AgentV2.POSTURE_IDS.has(input.agent!)
     const colleagueType = colleagueRoot ? (input.type ?? "interactive") : input.type
     const ensureColleagueLifecycle = (session: SessionSchema.Info) =>
       !colleagueRoot || session.type !== undefined
@@ -404,7 +405,7 @@ export const createSessionRecord = (
     const sessionID = colleagueRoot ? canonical! : (input.id ?? SessionSchema.ID.create())
     const recorded = yield* store.get(sessionID)
     if (recorded) return recorded
-    if (colleagueRoot && input.agent !== undefined) {
+    if (liveRoot && input.agent !== undefined) {
       const live = yield* liveRootFor(db, input.agent)
       if (live) {
         const existing = yield* store.get(SessionSchema.ID.make(live.id))
@@ -432,7 +433,11 @@ export const createSessionRecord = (
       ...SessionConfigColumns.configFromInput({ ...input, type: colleagueType }),
       cost: 0,
       tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
-      time: { created: DateTime.makeUnsafe(now), updated: DateTime.makeUnsafe(now) },
+      time: {
+        created: DateTime.makeUnsafe(now),
+        updated: DateTime.makeUnsafe(now),
+        ...(input.archived === true ? { archived: DateTime.makeUnsafe(now) } : {}),
+      },
     })
     const projected = yield* events
       .publish(

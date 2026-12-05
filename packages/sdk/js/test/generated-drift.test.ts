@@ -42,6 +42,14 @@ const NULLABLE_REQUEST_FIELDS = [
   "POST /api/session/{sessionID}/strict strict",
   "POST /api/session/{sessionID}/feature enabled",
   "POST /api/session/{sessionID}/model model",
+  "PUT /api/clock at",
+  "PUT /api/operator about (optional)",
+  "PUT /api/operator accountName (optional)",
+  "PUT /api/operator birthdate (optional)",
+  "PUT /api/train/plan/{agentID} memoryBudget (optional)",
+  "PUT /api/train/plan/{agentID} epochs (optional)",
+  "PUT /api/train/plan/{agentID} noThinkShare (optional)",
+  "PUT /api/train/plan/{agentID} sleepAt (optional)",
 ] as const
 
 const NULLABLE_REQUIRED_FLOOR = 37
@@ -63,7 +71,7 @@ function exportedType(source: string, name: string): string | undefined {
 
 const GENERATE_TIMEOUT_MS = 60_000
 
-const SCHEMA_NAME_FINGERPRINT = "995c930c2764b5b83037d273162108ceccb7cebbf69433fa8fcf9cb92f9dd5e8"
+const SCHEMA_NAME_FINGERPRINT = "0b3393ca5a0e19cd4f2d5dd3ad396e084c0a38ed5b669140d1f2fd59d99d1a9a"
 
 function describeDrift(committed: Document, fresh: Document): string {
   const lines: string[] = []

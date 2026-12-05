@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import { Emotion } from "../src/emotion"
+import { Sentence } from "../src/sentence"
 
 describe("the emotion states an agent can be in", () => {
   test("there are 100 of them, each named once", () => {
@@ -80,29 +81,29 @@ describe("the emotion of each sentence, not of the reply or the conversation", (
   const reply = "I'm so sorry about your dog. He had a wonderful life with you! Shall we look at the photos?"
 
   test("a reply is cut into the sentences that are spoken", () => {
-    expect(Emotion.sentences(reply)).toEqual([
+    expect(Sentence.split(reply)).toEqual([
       "I'm so sorry about your dog.",
       "He had a wonderful life with you!",
       "Shall we look at the photos?",
     ])
-    expect(Emotion.sentences("Version 3.5 is out. See e.g. the notes")).toEqual(["Version 3.5 is out.", "See e.g. the notes"])
-    expect(Emotion.sentences("Run:\n```sh\nnpm test. now\n```\nDone.")).toEqual(["Run:", "```sh\nnpm test. now\n```", "Done."].filter(Emotion.hasWords))
-    expect(Emotion.sentences("  ---  \n")).toEqual([])
+    expect(Sentence.split("Version 3.5 is out. See e.g. the notes")).toEqual(["Version 3.5 is out.", "See e.g. the notes"])
+    expect(Sentence.split("Run:\n```sh\nnpm test. now\n```\nDone.")).toEqual(["Run:", "```sh\nnpm test. now\n```", "Done."].filter(Sentence.hasWords))
+    expect(Sentence.split("  ---  \n")).toEqual([])
   })
 
   test("a title, an initial and a dotted word carry their period without ending the sentence", () => {
     const dursleys = "Mr. and Mrs. Dursley, of number four, Privet Drive, were proud to say that they were perfectly normal, thank you very much."
-    expect(Emotion.sentences(dursleys)).toEqual([dursleys])
-    expect(Emotion.sentences("Dr. Smith met Prof. Jones at St. Mungo's. They talked.")).toEqual([
+    expect(Sentence.split(dursleys)).toEqual([dursleys])
+    expect(Sentence.split("Dr. Smith met Prof. Jones at St. Mungo's. They talked.")).toEqual([
       "Dr. Smith met Prof. Jones at St. Mungo's.",
       "They talked.",
     ])
-    expect(Emotion.sentences("J. K. Rowling wrote it. It sold well.")).toEqual(["J. K. Rowling wrote it.", "It sold well."])
-    expect(Emotion.sentences("Call album.track or config.value at once. It works.")).toEqual([
+    expect(Sentence.split("J. K. Rowling wrote it. It sold well.")).toEqual(["J. K. Rowling wrote it.", "It sold well."])
+    expect(Sentence.split("Call album.track or config.value at once. It works.")).toEqual([
       "Call album.track or config.value at once.",
       "It works.",
     ])
-    expect(Emotion.sentences("Wait... What happened? Nothing.")).toEqual(["Wait...", "What happened?", "Nothing."])
+    expect(Sentence.split("Wait... What happened? Nothing.")).toEqual(["Wait...", "What happened?", "Nothing."])
   })
 
   test("🔴 the question names each sentence and offers the states to choose from", () => {
@@ -186,5 +187,26 @@ describe("the emotion visceral", () => {
     expect(Visceral.emotion.about).not.toContain("Ahegao")
     expect(Visceral.emotion.about).not.toContain("Speaking Ah")
     for (const wrong of ["Ahegao", "Speaking Ah", "affectionate", ""]) expect(Emotion.listed(wrong)).toBeUndefined()
+  })
+})
+
+describe("a state the colleague names in its own words", () => {
+  test("an unlisted word maps through the colleague's synonyms, then the built-in ones, then the closest mood", () => {
+    expect(Emotion.expressed("Lovestruck")?.id).toBe("lovestruck")
+    expect(Emotion.expressed("loving")?.id).toBe("lovestruck")
+    expect(Emotion.expressed("loving", { loving: "happy" })?.id).toBe("happy")
+    expect(Emotion.expressed("Heartbroken.")?.id).toBe("sobbing")
+    expect(Emotion.expressed("blushing")?.id).toBe("shy")
+    expect(Emotion.expressed("cheerful")?.kind).toBe("feeling")
+    expect(Emotion.expressed("xyzzy")).toBeUndefined()
+  })
+
+  test("stored synonyms keep only real words pointing at listed states, never shadowing a listed name", () => {
+    expect(Emotion.synonymsOf({ " Adoring ": "Lovestruck", happy: "sad", "": "happy", bad: "nope" })).toEqual({ adoring: "lovestruck" })
+    expect(Emotion.synonymsOf(["x"])).toEqual({})
+    for (const [word, state] of Object.entries(Emotion.DEFAULT_SYNONYMS)) {
+      expect(Emotion.listed(state)?.id).toBe(state)
+      expect(Emotion.listed(word)).toBeUndefined()
+    }
   })
 })

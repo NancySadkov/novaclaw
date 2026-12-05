@@ -1,6 +1,8 @@
 import { expect, test } from "bun:test"
 import type { SessionMessage, SessionMessageAssistant, SessionMessageAssistantTool } from "@novaclaw/sdk/v2"
-import { groupToolRuns, toolRunLead, toolRunSummary, type ToolRun } from "./tool-runs"
+import { STEER_PROVENANCE_PREFIX } from "@novaclaw/core/session/steer-provenance"
+import { FELT_PREFIX, VISCERAL_THOUGHT_PREFIX, VISCERAL_TOOL, visceralCallID } from "@novaclaw/core/session/notice"
+import { REASON_STEP, firstStepPartID, groupToolRuns, partSteps, toolRunLead, toolRunSummary, type ToolRun } from "./tool-runs"
 
 const tool = (id: string, name = "read") =>
   ({
@@ -32,9 +34,9 @@ test("counts each tool in first-use order across adjacent assistant steps", () =
   const rows = groupToolRuns([first, second])
   expect(rows).toHaveLength(1)
   const toolRun = run(rows[0])
-  expect(toolRunSummary(toolRun.tools)).toBe("Read 5x, Write 3x")
+  expect(toolRunSummary(toolRun.steps)).toBe("Read 5x, Write 3x")
   expect(toolRun.fragments.map((fragment) => fragment.message)).toEqual([first, second])
-  expect(toolRun.key).toBe("g:r1")
+  expect(toolRun.key).toBe("g:a1:r1")
 })
 
 test("prose, user messages and notices interrupt tool runs", () => {
@@ -60,7 +62,7 @@ test("a statement leads the tool calls it introduces, in one row instead of two"
   const rows = groupToolRuns([source])
   expect(rows.map((row) => row.kind)).toEqual(["tools"])
   const toolRun = run(rows[0])
-  expect(toolRunSummary(toolRun.tools)).toBe("Write, Bash")
+  expect(toolRunSummary(toolRun.steps)).toBe("Write, Bash")
   expect(toolRunLead(toolRun)).toBe("Both verified. Let me record this round.")
   expect(toolRun.fragments[0]!.lead).toBe(true)
   expect(toolRun.fragments[0]!.content).toEqual([text("p1", "Both verified. Let me record this round.")])
@@ -110,16 +112,49 @@ test("a statement with no tool after it stays its own row", () => {
   expect(toolRunLead(run(rows[2]))).toBeUndefined()
 })
 
-test("nested reasoning and empty streaming text do not break adjacent tool calls", () => {
+test("reasoning is a step of the run, in its place, and empty streaming text breaks nothing", () => {
   const reasoning = { id: "thinking", type: "reasoning" as const, text: "Inspect another file" }
   const source = message("a1", [tool("r1"), text("empty", " \n"), reasoning, tool("r2")])
   const rows = groupToolRuns([source])
   expect(rows).toHaveLength(1)
   const toolRun = run(rows[0])
   expect(toolRun.tools.map((tool) => tool.id)).toEqual(["r1", "r2"])
-  expect(toolRun.fragments[0]!.message).toBe(source)
-  expect(source.content).toContain(reasoning)
-  expect(toolRun.fragments[0]!.content.map((part) => part.id)).toEqual(["r1", "r2"])
+  expect(toolRun.fragments[0]!.content.map((part) => part.id)).toEqual(["r1", "thinking", "r2"])
+  expect(toolRun.steps).toEqual(["read", REASON_STEP, "read"])
+  expect(toolRunSummary(toolRun.steps)).toBe("Read 2x, Reason")
+})
+
+test("🔴 nudges and feelings between steps join the run instead of splitting it", () => {
+  const nudge = { id: "u2", type: "user", text: `${STEER_PROVENANCE_PREFIX}Keep going.`, time: { created: 3 } } as SessionMessage
+  const felt = { id: `${FELT_PREFIX}1`, type: "synthetic", text: "warmth", time: { created: 4 } } as SessionMessage
+  const thinking = { id: "t1", type: "reasoning" as const, text: "Run the tests" }
+  const rows = groupToolRuns([
+    message("a1", [{ id: "t0", type: "reasoning" as const, text: "Look first" }, tool("b1", "bash")]),
+    nudge,
+    felt,
+    message("a2", [thinking, tool("b2", "bash")]),
+  ])
+  expect(rows.map((row) => row.kind)).toEqual(["tools"])
+  const toolRun = run(rows[0])
+  expect(toolRun.entries.map((entry) => entry.kind)).toEqual(["fragment", "message", "message", "fragment"])
+  expect(toolRunSummary(toolRun.steps)).toBe("Reason 2x, Bash 2x, Nudge, Feel")
+  expect(firstStepPartID([text("x", "hi"), thinking, tool("b3", "bash")])).toBe("t1")
+  expect(firstStepPartID([text("x", "only words")])).toBeUndefined()
+})
+
+test("viscerals are named in Used, never lumped as Visceral", () => {
+  const touch = { id: `${VISCERAL_THOUGHT_PREFIX}1`, type: "reasoning" as const, text: "~touch hug 3~ Success." }
+  const handed = {
+    ...tool("visceral_m1k2", VISCERAL_TOOL),
+    state: { status: "completed", input: { written: "~message telegram Jason `hi`~" }, result: "ok" },
+  } as unknown as SessionMessageAssistantTool
+  const steps = run(
+    groupToolRuns([
+      message("a1", [touch, tool(visceralCallID("shell", "a"), "bash"), tool(visceralCallID("shell", "b"), "bash"), handed]),
+    ])[0],
+  ).steps
+  expect(toolRunSummary(steps)).toBe("Touch, Shell 2x, Message")
+  expect(partSteps(touch)).toEqual(["touch"])
 })
 
 test("faults remain outside folds and accepted exit ends a run", () => {
@@ -149,9 +184,20 @@ test("completed work folds the statement into the run and keeps the final answer
 })
 
 test("single uses omit the count and unknown tools retain their name", () => {
-  expect(toolRunSummary([tool("r1"), tool("w1", "write"), tool("x1", "custom_lookup")])).toBe(
-    "Read, Write, Custom lookup",
-  )
-  expect(toolRunSummary([tool("b1", "bash"), tool("b2", "bash"), tool("r1")])).toBe("Bash 2x, Read")
+  expect(toolRunSummary(["read", "write", "custom_lookup"])).toBe("Read, Write, Custom lookup")
+  expect(toolRunSummary(["bash", "bash", "read"])).toBe("Bash 2x, Read")
+  expect(toolRunSummary([REASON_STEP, "bash"], (step) => (step === REASON_STEP ? "Denken" : step))).toBe("Denken, bash")
   expect(groupToolRuns([message("single", [tool("one")])])[0]?.kind).toBe("tools")
+})
+
+test("🔴 part ids repeat across messages (reasoning-0 in every reply), so two runs never share a key", () => {
+  const think = (text: string) => ({ id: "reasoning-0", type: "reasoning" as const, text })
+  const rows = groupToolRuns([
+    message("a1", [think("first"), text("t1", "Said one.")]),
+    { id: "u1", type: "user", text: "Next", time: { created: 3 } } as SessionMessage,
+    message("a2", [think("second"), text("t2", "Said two.")]),
+  ])
+  const keys = rows.map((row) => row.key)
+  expect(new Set(keys).size).toBe(keys.length)
+  expect(rows.filter((row) => row.kind === "tools").map((row) => row.key)).toEqual(["g:a1:reasoning-0", "g:a2:reasoning-0"])
 })

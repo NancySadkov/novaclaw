@@ -304,12 +304,12 @@ describe("every key/value store (one factory, three tables)", () => {
     Effect.gen(function* () {
       const settings = yield* SettingsConfigStore.Service
       expect(yield* settings.isEmpty()).toBe(true)
-      yield* settings.set("username", "first")
+      yield* settings.set("folder_bookmarks", ["first"])
       yield* settings.set("snapshots", false)
-      expect(yield* settings.all()).toEqual({ username: "first", snapshots: false })
-      yield* settings.set("username", "second")
-      expect((yield* settings.all()).username).toBe("second")
-      yield* settings.remove("username")
+      expect(yield* settings.all()).toEqual({ folder_bookmarks: ["first"], snapshots: false })
+      yield* settings.set("folder_bookmarks", ["second"])
+      expect((yield* settings.all()).folder_bookmarks).toEqual(["second"])
+      yield* settings.remove("folder_bookmarks")
       yield* settings.remove("snapshots")
       expect(yield* settings.all()).toEqual({})
       expect(yield* settings.isEmpty()).toBe(true)

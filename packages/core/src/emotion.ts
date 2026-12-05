@@ -1,5 +1,6 @@
 export * as Emotion from "./emotion"
 
+import { Sentence } from "./sentence"
 import { NEUTRAL, STATES, byId, felt, named, neutral, type Family, type Kind, type State } from "./emotion/catalog"
 
 export { NEUTRAL, STATES, byId, felt, named, neutral }
@@ -257,113 +258,17 @@ export const temperature = (
   return Math.round(clamp(moved, TEMPERATURE_FLOOR, Math.min(TEMPERATURE_CEILING, ceiling)) * 1000) / 1000
 }
 
-const SENTENCE_END = /[.!?…]+["'”’)\]]*(?=\s)|\n/g
-// A word that carries a period without ending the sentence: titles, ordinary abbreviations and the
-// dotted forms. "Mr. and Mrs. Dursley" is one sentence, and so is "See e.g. the notes".
-const ABBREVIATION = new Set([
-  "mr",
-  "mrs",
-  "ms",
-  "mx",
-  "dr",
-  "prof",
-  "rev",
-  "hon",
-  "gen",
-  "col",
-  "lt",
-  "sgt",
-  "capt",
-  "cmdr",
-  "st",
-  "mt",
-  "jr",
-  "sr",
-  "vs",
-  "etc",
-  "no",
-  "nos",
-  "vol",
-  "fig",
-  "pp",
-  "ed",
-  "eds",
-  "approx",
-  "inc",
-  "ltd",
-  "co",
-  "corp",
-  "e.g",
-  "i.e",
-  "a.m",
-  "p.m",
-  "u.s",
-  "u.k",
-  "ph.d",
-])
-
-/** The word a period closes: letters, digits, dots, ampersands and apostrophes ("Mr", "e.g", "J", "U.S", "Mungo's"). */
-const wordBefore = (text: string, at: number): string =>
-  /([\p{L}\p{N}.&'’’]+)$/u.exec(text.slice(Math.max(0, at - 48), at))?.[1] ?? ""
-
-/**
- * Whether a punctuation run ends the sentence or only decorates a word.
- *
- * A period inside a word ("object.field", "3.5") never reaches here: the pattern already asks for
- * whitespace after it. What is left is the period that is followed by a space yet closes a title,
- * an initial or an abbreviation ("Mr. and Mrs. Dursley", "J. K. Rowling", "See e.g. the notes"), and a
- * period whose next word starts in lowercase, which no sentence does.
- */
-const endsSentence = (text: string, match: RegExpExecArray): boolean => {
-  const marks = match[0]
-  if (!marks.startsWith(".")) return true // "!", "?" and "…" end it, quotes or not
-  const word = wordBefore(text, match.index)
-  if (ABBREVIATION.has(word.toLowerCase())) return false
-  if (/^\p{Lu}$/u.test(word)) return false // an initial: "J. K. Rowling"
-  const next = /\S/u.exec(text.slice(match.index + marks.length))?.[0]
-  return next === undefined || !/\p{Ll}/u.test(next)
-}
-
-const FENCE = "```"
 const SENTENCE_LIMIT = 16
 const SENTENCE_LIMIT_CHARS = 400
-
-const insideFence = (text: string, offset: number): boolean => (text.slice(0, offset).split(FENCE).length - 1) % 2 === 1
-
-export const hasWords = (text: string): boolean =>
-  /[\p{L}\p{N}]/u.test(text.replace(/```[\s\S]*?(?:```|$)/g, " "))
-
-export const sentenceEnds = (text: string, from = 0): readonly number[] => {
-  const ends: number[] = []
-  SENTENCE_END.lastIndex = from
-  for (let match = SENTENCE_END.exec(text); match !== null; match = SENTENCE_END.exec(text)) {
-    const end = match.index + match[0].length
-    if (insideFence(text, end)) continue
-    if (!endsSentence(text, match)) continue
-    ends.push(end)
-  }
-  return ends
-}
-
-export const sentences = (text: string): readonly string[] => {
-  const pieces: string[] = []
-  let start = 0
-  for (const end of [...sentenceEnds(text), text.length]) {
-    const piece = text.slice(start, end).trim()
-    if (end > start && hasWords(piece)) pieces.push(piece)
-    start = end
-  }
-  return pieces
-}
 
 export interface SentenceEmotion {
   readonly text: string
   readonly emotion: string
 }
 
-export const judged = (reply: string): readonly string[] => sentences(reply).slice(0, SENTENCE_LIMIT)
+export const judged = (reply: string): readonly string[] => Sentence.split(reply).slice(0, SENTENCE_LIMIT)
 
-const ASKED_BY = "This is a question from the harness about your own words, not a message from the user."
+const ASKED_BY = "This is a question from the harness about your own words, not a message from the operator."
 
 export const VOCABULARY = felt.map((state) => state.name).join(", ")
 
@@ -399,6 +304,57 @@ export const listed = (raw: string): State | undefined => {
   if (byName !== undefined) return byName
   const byIdOrName = named(phrase)
   return byIdOrName !== undefined && FELT_IDS.has(byIdOrName.id) ? byIdOrName : undefined
+}
+
+export const MAX_SYNONYMS = 64
+
+export const wordOf = (raw: string): string => phraseOf(raw).slice(0, 40)
+
+export const synonymsOf = (raw: unknown): Readonly<Record<string, string>> => {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return {}
+  const kept: [string, string][] = []
+  for (const [word, target] of Object.entries(raw as Record<string, unknown>)) {
+    const key = wordOf(word)
+    const state = typeof target === "string" ? listed(target) : undefined
+    if (key === "" || state === undefined || listed(key) !== undefined) continue
+    kept.push([key, state.id])
+    if (kept.length >= MAX_SYNONYMS) break
+  }
+  return Object.fromEntries(kept)
+}
+
+export const DEFAULT_SYNONYMS: Readonly<Record<string, string>> = {
+  loving: "lovestruck",
+  "in love": "lovestruck",
+  adoring: "lovestruck",
+  joyous: "delight",
+  joyful: "delight",
+  elated: "ecstatic",
+  heartbroken: "sobbing",
+  tearful: "crying",
+  furious: "enraged",
+  livid: "enraged",
+  nervous: "anxious",
+  exhausted: "drowsy",
+  giddy: "goofy",
+  playful: "mischievous",
+  flirty: "seductive",
+  sorry: "sheepish",
+  grateful: "touched",
+  peaceful: "content",
+  calm: "content",
+  proud: "smug",
+  blushing: "shy",
+}
+
+export const expressed = (raw: string, synonyms: Readonly<Record<string, string>> = {}): State | undefined => {
+  const exact = listed(raw)
+  if (exact !== undefined) return exact
+  const word = wordOf(raw)
+  const mapped = synonyms[word] ?? DEFAULT_SYNONYMS[word]
+  if (mapped !== undefined) return listed(mapped)
+  const near = resolve(raw)
+  return near !== undefined && FELT_IDS.has(near.id) ? near : undefined
 }
 
 export const pickOne = (answer: string): State => {

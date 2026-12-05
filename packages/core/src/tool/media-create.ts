@@ -19,63 +19,52 @@ export const name = "media_create"
 export const MAX_ITEMS = 16
 
 export const description =
-  "Make pictures, video, music, sound effects or speech with NovaGarb, the user's local media studio (it runs on their own GPU; nothing leaves their network). " +
-  "Give `items`, one per thing to make; several items run as one batch, in order. Kinds: " +
-  "`image` (prompt: what to draw; `loras`: names of trained avatars or styles, e.g. your own trained face), " +
-  "`edit` (image: the picture to change, prompt: the change), " +
-  "`video` (prompt: what happens, picture and sound; optional `image` as the first frame and `last_image` as the last), " +
-  "`music` (prompt: the style: genre, instruments, voice, mood; `lyrics` with [Verse] / [Chorus] marks, or none for an instrumental), " +
-  "`cover` (a cover or variation of a theme: `audio`, the recording that carries it; prompt: the new style; optional `tempo` in beats per minute, `seconds` (longer than the theme extends it) and `lyrics`. The melody and chords are kept, everything else may change: use it for the same leitmotif at different moments of a story, or when the user asks for a cover, a remix, a variation or another version of a tune), " +
-  "`sound` (prompt: what is heard, one event or ambience), " +
-  "`speech` (prompt: the text to speak; `voice`: a voice name). " +
-  "Results are saved as files in your working folder (under `media/` unless `save_to` says otherwise) and their full paths are returned. " +
-  "To show one to the user, put its full path in your reply: a picture as a markdown image, audio and video as a markdown link (the user plays it in the chat). " +
-  "Look at a picture yourself with `read`. " +
-  "NovaGarb makes each kind with the model its user picked for that job, so there is no model to choose. " +
-  "Call with no items to learn what is available right now (trained LoRAs, voices). " +
-  "A job that is still running when this call must return is reported with its number: collect it later with `jobs: [number]`, never by starting it again."
+  "Make image, video, music, sound or speech on #<OPERATOR_NAME>'s local NovaGarb studio (own GPU, offline). " +
+  "`items` run as one ordered batch. cover: new version of `audio` theme keeping melody and chords; use for leitmotif reuse, remix, variation. " +
+  "Model fixed per kind. Files saved under `media/` or `save_to`; full paths returned. " +
+  "Show #<OPERATOR_NAME>: full path in reply, image as markdown image, audio/video as markdown link. View image with `read`. " +
+  "No items: list LoRAs and voices. Unfinished job returns its number: collect with `jobs`, never restart"
 
 const Item = Schema.Struct({
-  kind: Schema.Literals(["image", "edit", "video", "music", "cover", "sound", "speech"]).annotate({ description: "What to make" }),
+  kind: Schema.Literals(["image", "edit", "video", "music", "cover", "sound", "speech"]).annotate({ description: "Kind" }),
   prompt: Schema.String.annotate({
     description:
-      "image: what to draw. edit: the change to make. video: what happens. music: the style. cover: the new style. sound: what is heard. speech: the text to speak",
+      "image: scene. edit: change. video: action, picture, sound. music, cover: style (genre, instruments, voice, mood). sound: event or ambience. speech: text",
   }),
-  lyrics: Schema.optional(Schema.String).annotate({ description: "music, cover: the lyrics; leave out for an instrumental" }),
-  audio: Schema.optional(Schema.String).annotate({ description: "cover: the recording that carries the theme. A file path" }),
+  lyrics: Schema.optional(Schema.String).annotate({ description: "music, cover: [Verse]/[Chorus] marks; omit for instrumental" }),
+  audio: Schema.optional(Schema.String).annotate({ description: "cover: theme recording path" }),
   tempo: Schema.optional(Schema.Finite.check(Schema.isBetween({ minimum: 30, maximum: 300 }))).annotate({
-    description: "cover: beats per minute of the new version (default: as the recording)",
+    description: "cover: BPM, default as recording",
   }),
   image: Schema.optional(Schema.String).annotate({
-    description: "edit: the picture to change. video: the first frame. A file path",
+    description: "edit: source image path. video: first frame path",
   }),
-  last_image: Schema.optional(Schema.String).annotate({ description: "video: the last frame. A file path" }),
+  last_image: Schema.optional(Schema.String).annotate({ description: "video: last frame path" }),
   loras: Schema.optional(Schema.Array(Schema.String)).annotate({
-    description: "image, music: names of trained LoRAs to use (avatars, styles); their trigger words are added for you",
+    description: "image, music: trained LoRA names (avatars, styles); trigger words auto-added",
   }),
-  voice: Schema.optional(Schema.String).annotate({ description: "speech: the voice to speak in" }),
+  voice: Schema.optional(Schema.String).annotate({ description: "speech: voice name" }),
   count: Schema.optional(PositiveInt.check(Schema.isLessThanOrEqualTo(8))).annotate({
-    description: "image, music, cover, sound: how many takes (default 1)",
+    description: "image, music, cover, sound: takes, default 1",
   }),
-  width: Schema.optional(PositiveInt).annotate({ description: "image, edit, video: width in pixels" }),
-  height: Schema.optional(PositiveInt).annotate({ description: "image, edit, video: height in pixels" }),
+  width: Schema.optional(PositiveInt).annotate({ description: "image, edit, video: px" }),
+  height: Schema.optional(PositiveInt).annotate({ description: "image, edit, video: px" }),
   seconds: Schema.optional(Schema.Finite).annotate({
-    description:
-      "video (up to 20), music and cover (up to 360), sound (up to 20): length in seconds. A cover longer than its theme extends it: the theme is played through again until it fills the length",
+    description: "Length: video, sound max 20; music, cover max 360. Cover longer than theme repeats theme",
   }),
-  seed: Schema.optional(Schema.Int).annotate({ description: "Repeat a result exactly by giving its seed" }),
+  seed: Schema.optional(Schema.Int).annotate({ description: "Reproduce result" }),
 })
 type Item = typeof Item.Type
 
 export const Input = Schema.Struct({
   items: Schema.optional(Schema.Array(Item).check(Schema.isMaxLength(MAX_ITEMS))).annotate({
-    description: `What to make, up to ${MAX_ITEMS} items in one batch`,
+    description: `Max ${MAX_ITEMS}`,
   }),
   jobs: Schema.optional(Schema.Array(Schema.Int)).annotate({
-    description: "Numbers of earlier jobs to collect instead of starting new ones",
+    description: "Earlier job numbers to collect",
   }),
   save_to: Schema.optional(Schema.String).annotate({
-    description: "Folder for the results, relative to your working folder (default media)",
+    description: "Output folder relative to working folder, default media",
   }),
 })
 

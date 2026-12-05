@@ -9,5 +9,10 @@ test("the context manager exposes manual compaction", () => {
 })
 
 test("the system prompt container opts back into text selection", () => {
-  expect(source).toContain("select-text overflow-x-auto rounded-md bg-v2-background-bg-layer-01")
+  expect(source).toMatch(/data-component="system-prompt-raw"\s+class="[^"]*\bselect-text\b[^"]*"/)
+})
+
+test("the system prompt is shown exactly as the model gets it, never rendered as Markdown", () => {
+  expect(source).not.toContain("@novaclaw/session-ui/markdown")
+  expect(source).toMatch(/<pre\s+data-component="system-prompt-raw"[\s\S]*?\{prompt\(\)\}\s*<\/pre>/)
 })

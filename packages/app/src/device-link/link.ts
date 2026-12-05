@@ -1,4 +1,6 @@
-export type Capability = "shell" | "files" | "upload" | "download"
+import type { DeviceLink } from "@novaclaw/core/device-link/device-link"
+
+export type Capability = DeviceLink.Capability
 export type DevicePlatformName = "desktop" | "browser" | "android" | "ios"
 
 export interface Identity {

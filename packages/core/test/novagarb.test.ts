@@ -42,6 +42,7 @@ const fullCapabilities = (): Record<NovaGarbClient.Kind, NovaGarbClient.Capabili
   "train-image": ready,
   "train-music": ready,
   "train-voice": { ready: false, reason: "The audio node is not running." },
+  classify: { ready: true, models: [{ id: "laya", name: "Laya" }], defaultModel: "laya" },
 })
 
 interface FakeJob extends Omit<NovaGarbClient.Job, "status" | "files" | "error" | "text"> {
@@ -241,7 +242,7 @@ describe("the NovaGarb connection", () => {
         const refused = yield* novaGarb.status()
         expect(refused.state).toBe("unavailable")
         expect(refused.url).toBe("http://192.168.1.20:7862")
-        expect(refused.reason).toContain("refused the token")
+        expect(refused.reason).toContain("refused the password")
 
         setup.fake.state.protocol = "novagarb/9"
         yield* store.set("novagarb", { enabled: true, url: "http://192.168.1.20:7862", token: "secret" })

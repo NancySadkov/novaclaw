@@ -18,7 +18,7 @@ name: "tool/configure",
 layer: LazyBuiltin.layer({
 definition: new ToolDefinition({
   "name": "configure",
-  "description": "Repair or change THIS instance's own configuration — provider endpoints, models, presets, and every instance setting — without editing files or restarting. Ops: {\"op\":\"schema\"} — every configuration key in one line: what it is and what changing it costs · {\"op\":\"schema\",\"keys\":[\"models\"],\"depth\":2} — one key's FIELDS: what each means, its legal values, and the exact shape a write must take · {\"op\":\"read\"} — what this instance currently HOLDS, every key · {\"op\":\"read\",\"keys\":[\"models\"]} — one key's current value in full · {\"op\":\"set\",\"config\":{\"models\":{\"qwen\":{\"url\":\"http://192.168.1.5:8000/v1\"}}}} — write · {\"op\":\"remove\",\"paths\":[[\"mcp\",\"servers\",\"filesystem\"]]} — DELETE. {\"op\":\"retry\",\"capability\":\"messenger\"} — retry one cached capability failure after repairing it. ASK FOR THE SCHEMA BEFORE YOU WRITE A KEY YOU HAVE NOT WRITTEN BEFORE: `read` shows a VALUE and shows nothing at all for a key that was never set, while `schema` always names the fields, says which are required, and says whether a fragment is enough — some keys refuse a partial patch outright, so a guessed fragment is rejected whole. A field name this instance does not have is refused by name rather than quietly dropped. Values MERGE into what is stored (objects merge, arrays replace wholesale), so `set` can never remove anything — a null SETS null. Use `remove`, whose paths are ARRAYS OF SEGMENTS, never dotted strings. Most writes ask the user first and say so before anything is stored; a write that is refused changes nothing at all. Credentials are writable and never read back.",
+  "description": "Change this instance's configuration (providers, models, presets, settings) without files or restart. Ops: schema: every key, one line · schema+keys: fields, legal values, write shape · read: current values · set: merge patch · remove: delete paths · retry: rerun one cached capability failure after repair. Call schema before writing a key first time: read shows nothing for unset keys, and some keys refuse partial patches. set never removes; null sets null. Most writes ask #<OPERATOR_NAME> first; refused write changes nothing. Credentials writable, never read back",
   "inputSchema": {
     "anyOf": [
       {
@@ -42,7 +42,7 @@ definition: new ToolDefinition({
                 "type": "null"
               }
             ],
-            "description": "Configuration keys to describe in full, e.g. [\"models\",\"mcp\"]. Omit to survey every key, one line each."
+            "description": "Keys to describe in full, e.g. [\"models\",\"mcp\"]; omit for one line per key"
           },
           "depth": {
             "anyOf": [
@@ -75,7 +75,7 @@ definition: new ToolDefinition({
                 "type": "null"
               }
             ],
-            "description": "How many levels of nested fields to expand under each requested key. Default 1, maximum 4; a larger value is clamped, not refused. Only meaningful together with `keys`."
+            "description": "Nested field levels to expand, default 1, max 4 (clamped); only with `keys`"
           }
         },
         "required": [
@@ -104,7 +104,7 @@ definition: new ToolDefinition({
                 "type": "null"
               }
             ],
-            "description": "Configuration keys to show in full, e.g. [\"models\",\"model\"]. Omit to survey every key (values abbreviated)."
+            "description": "Keys to show in full, e.g. [\"models\",\"model\"]; omit for all keys abbreviated"
           }
         },
         "required": [
@@ -123,7 +123,7 @@ definition: new ToolDefinition({
           },
           "config": {
             "type": "object",
-            "description": "A configuration patch: top-level configuration keys mapped to their new values, exactly the shape `read` shows. Example: {\"models\":{\"qwen\":{\"url\":\"http://192.168.1.5:8000/v1\"}}}. Objects merge into what is stored; arrays replace wholesale. A key or a field this instance does not have is refused and named, so read the key first if you are unsure of its shape."
+            "description": "Patch of top-level keys in `read` shape, e.g. {\"models\":{\"qwen\":{\"url\":\"http://192.168.1.5:8000/v1\"}}}. Objects merge, arrays replace. Unknown key or field refused by name"
           }
         },
         "required": [
@@ -149,7 +149,7 @@ definition: new ToolDefinition({
                 "type": "string"
               }
             },
-            "description": "Configuration locations to delete, each an ARRAY OF SEGMENTS (never a dotted string — config ids contain dots and slashes). Examples: [\"mcp\",\"servers\",\"filesystem\"] removes one MCP server; [\"models\",\"holo3.1\"] removes one stale model and keeps its endpoint; [\"model\"] clears the default model. Applied all-or-nothing: if any path names nothing, NOTHING is removed and the reply says which one."
+            "description": "Paths to delete, each array of segments, never dotted string (ids contain dots), e.g. [\"mcp\",\"servers\",\"filesystem\"], [\"model\"]. All-or-nothing: any missing path removes nothing and is named"
           }
         },
         "required": [
@@ -169,7 +169,7 @@ definition: new ToolDefinition({
           },
           "capability": {
             "type": "string",
-            "description": "The exact capability name from its unavailable notice, e.g. \"messenger\" or \"schedule-scheduler\". Retries one cached startup failure after its repair; it does not restart the instance."
+            "description": "Exact capability name from unavailable notice, e.g. \"messenger\"; no instance restart"
           }
         },
         "required": [

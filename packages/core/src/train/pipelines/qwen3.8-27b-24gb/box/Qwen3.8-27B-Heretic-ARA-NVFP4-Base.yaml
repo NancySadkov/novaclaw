@@ -1,0 +1,85 @@
+name: Qwen3.8-27B-Heretic-ARA-NVFP4-Base
+description: >-
+  vLLM serving lyf/Qwen3.8-27B-Heretic-ARA-NVFP4-MTP-VL (Heretic/ARA
+  abliteration of Qwen3.8-27B; compressed-tensors NVFP4 W4A4 language model
+  with the BF16 vision tower and BF16 MTP head in the SAME checkpoint) with
+  MTP speculative decoding, fp8 KV cache and 131072 context on port 8010.
+  Replaces Qwen3.8-27B-Heretic-RVN-Q8-GGUF (llama.cpp Q8_0), which was too
+  slow; the served model name is unchanged so clients need no edit.
+  ~20.6 GB of weights, so it still runs beside ComfyUI renders.
+recipe_version: "1"
+
+model: lyf/Qwen3.8-27B-Heretic-ARA-NVFP4-MTP-VL
+runtime: vllm
+min_nodes: 1
+max_nodes: 1
+cluster_only: false
+solo_only: false
+
+# The model card validates on vllm/vllm-openai:qwen38-x86_64-cu130, which is
+# x86-only. This is the newest local aarch64 vLLM build (0.28.1rc1 d61b6e18,
+# built for Holo3.1): it has the NVFP4 linear kernels, qwen3_5 + qwen3_5_mtp
+# and the qwen3 reasoning / qwen3_xml tool parsers this checkpoint needs.
+container: vllm-node-holo31-b12x-auto-d61b6e
+
+env:
+  HF_HUB_OFFLINE: "1"
+  VLLM_USE_FLASHINFER_SAMPLER: "1"
+  PYTORCH_CUDA_ALLOC_CONF: expandable_segments:True
+
+defaults:
+  host: 0.0.0.0
+  port: 8010
+  tensor_parallel: 1
+  served_model_name: qwen3.8-27b-heretic
+  lora_modules: probe=/cache/huggingface/lora/serve/probe
+  max_lora_rank: 16
+  max_loras: 1
+  extra_args: ""
+
+  # Fraction of TOTAL unified memory (121 GiB), not of what is free.
+  # 0.28 = ~34 GiB: ~19 GiB weights + vision tower + fp8 KV. That is below the
+  # 38.6 GiB the Q8 llama.cpp server held, so ComfyUI keeps its headroom.
+  # Do not raise toward the card's 0.92-0.96 (written for a dedicated 5090).
+  gpu_memory_utilization: 0.28
+
+  # Same 128K as the recipe this replaces. Native context is 262144.
+  max_model_len: 131072
+  max_num_seqs: 2
+  max_num_batched_tokens: 4096
+
+# Vision is ON: do NOT add --language-model-only (the card's text-only
+# profiles use it; it drops the vision tower and every image request fails).
+# Images go in as OpenAI `image_url` content parts.
+#
+# MTP draft length 2, MEASURED here 2026-11-12 (600-token prose, temp 0.7,
+# thinking off, GPU otherwise idle):
+#   n=3 (the card's value)  15.8 tok/s  per-position acceptance .67/.37/.19
+#   n=2                     17.7 tok/s  per-position acceptance .67/.36
+# One target forward is ~92 ms and each draft pass ~11 ms on the GB10, so the
+# third draft token (accepted 19% of the time) costs more than it returns.
+# The old Q8 llama.cpp recipe measured 10.4-14.0 tok/s on the same prompt.
+# The number is literal in the JSON because sparkrun does not template there.
+#
+# Thinking is ON by default (Qwen3.8 template); reasoning lands in
+# `reasoning_content`. For straight prose, send per request:
+#   "chat_template_kwargs": {"enable_thinking": false}
+command: |
+  vllm serve {model} \
+    --served-model-name {served_model_name} \
+    --host {host} \
+    --port {port} \
+    --tensor-parallel-size {tensor_parallel} \
+    --gpu-memory-utilization {gpu_memory_utilization} \
+    --max-model-len {max_model_len} \
+    --max-num-seqs {max_num_seqs} \
+    --max-num-batched-tokens {max_num_batched_tokens} \
+    --kv-cache-dtype fp8 \
+    --enable-chunked-prefill \
+    --enable-prefix-caching \
+    --trust-remote-code \
+    --reasoning-parser qwen3 \
+    --enable-auto-tool-choice \
+    --tool-call-parser qwen3_xml \
+    --limit-mm-per-prompt '{"image": 8, "video": 0}' \
+    --speculative-config '{"method":"mtp","num_speculative_tokens":2}' {extra_args}

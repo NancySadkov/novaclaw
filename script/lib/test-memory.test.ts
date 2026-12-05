@@ -42,10 +42,7 @@ describe("test memory boundary", () => {
   })
 
   test("planning shares the hard allowance and still respects lower host headroom", () => {
-    expect(boundedTestHeadroom({ commitBytes: 64 * 1024 ** 3, residentBytes: 3 })).toEqual({
-      commitBytes: TEST_MEMORY_ALLOCATION_BYTES,
-      residentBytes: 3,
-    })
+    expect(boundedTestHeadroom({ commitBytes: 64 * 1024 ** 3 })).toEqual({ commitBytes: TEST_MEMORY_ALLOCATION_BYTES })
     expect(boundedTestHeadroom({ commitBytes: 3 })).toEqual({ commitBytes: 3 })
   })
 

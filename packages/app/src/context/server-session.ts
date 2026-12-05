@@ -20,6 +20,7 @@ import * as LiveRate from "./global-sync/live-rate"
 import { reportBootPhase } from "../utils/boot-phase"
 import { dropSessionCaches, pickSessionCacheEvictions, SESSION_CACHE_LIMIT } from "./global-sync/session-cache"
 import { withRequestDeadline } from "@/utils/request-deadline"
+import { SessionStatusEvent } from "@novaclaw/schema/session-status-event"
 
 const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0)
 const sessionInfoLimit = 2_048
@@ -119,7 +120,7 @@ export function createServerSession(
         ...inflightDiff.keys(),
         ...inflightTodo.keys(),
         ...Object.entries(data.session_status)
-          .filter(([, status]) => status.type !== "idle")
+          .filter(([, status]) => !SessionStatusEvent.settled(status))
           .map(([sessionID]) => sessionID),
       ])
       for (const sessionID of preserve) {
@@ -224,7 +225,7 @@ export function createServerSession(
       ...inflightDiff.keys(),
       ...inflightTodo.keys(),
       ...Object.entries(data.session_status)
-        .filter(([, status]) => status.type !== "idle")
+        .filter(([, status]) => !SessionStatusEvent.settled(status))
         .map(([sessionID]) => sessionID),
     ])
 
@@ -344,7 +345,7 @@ export function createServerSession(
       case "session.status": {
         const props = event.properties as { sessionID: string; status: SessionStatus }
         setData("session_status", props.sessionID, reconcile(props.status))
-        if (props.status.type === "idle" || props.status.type === "exited") clearLive(props.sessionID)
+        if (SessionStatusEvent.settled(props.status)) clearLive(props.sessionID)
         return
       }
     }

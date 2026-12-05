@@ -1,6 +1,7 @@
 export * as SessionStrict from "./strict"
 
 
+import { Directory } from "../../util/directory"
 import { Effect } from "effect"
 import crypto from "node:crypto"
 import fs from "node:fs"
@@ -448,7 +449,7 @@ export async function forkWorkspace(
     return {
       refused: `the folder is ${(bytes / 1e6).toFixed(0)} MB (racing forks are capped at ${MAX_FORK_BYTES / 1e6} MB)`,
     }
-  await fs.promises.mkdir(Global.Path.tmp, { recursive: true })
+  await Directory.ensure(Global.Path.tmp)
   const dir = await fs.promises.mkdtemp(path.join(Global.Path.tmp, `jh-attempt${attempt}-`))
   await fs.promises.cp(src, dir, { recursive: true, filter: (p) => path.basename(p) !== ".git" })
   return { dir }
@@ -469,7 +470,7 @@ export async function applyBack(
     }
     if (baseline.get(f.rel) === sha1(content)) continue
     const target = path.join(dst, f.rel)
-    await fs.promises.mkdir(path.dirname(target), { recursive: true })
+    await Directory.ensure(path.dirname(target))
     await fs.promises.writeFile(target, content)
     applied.push(f.rel)
   }

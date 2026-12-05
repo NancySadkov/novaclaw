@@ -1,8 +1,11 @@
 export * as SessionCompaction from "./compaction"
 
-import { LLM, LLMError, LLMEvent, Message, type FinishReason, type LLMRequest, type Model } from "@novaclaw/llm"
+export { DEFAULT_PROMPT, SUMMARY_OPERATION, SUMMARY_TEMPLATE } from "./compaction-prompt"
+
+import { LLM, LLMError, LLMEvent, Message, contextLimitFrom, type FinishReason, type LLMRequest, type Model } from "@novaclaw/llm"
 import { Cause, DateTime, Duration, Effect, Exit, Stream } from "effect"
 import { OldContext } from "./old-context"
+import { DEFAULT_PROMPT, SUMMARY_OPERATION, SUMMARY_TEMPLATE } from "./compaction-prompt"
 import { displayPath } from "../util/path"
 import type { ConfigCompaction } from "../config/compaction"
 import type { EventV2 } from "../event"
@@ -33,7 +36,7 @@ const DEFAULT_KEEP_TOKENS = 8_000
 const DEFAULT_COMPACTION_THRESHOLD = 100
 const TOOL_OUTPUT_MAX_CHARS = 2_000
 
-const STEER_LABEL = "[Automated harness check — not the user]: "
+const STEER_LABEL = "[Automated harness check — not the operator]: "
 const SUMMARY_OUTPUT_TOKENS = 4_096
 
 const SUMMARY_HEAD_REMOVED = "[Older summary content removed to fit the summary budget.]"
@@ -56,47 +59,7 @@ export const COMPACTION_REASONING_BUDGET = ((): number => {
   const raw = Number(Flag.NOVACLAW_COMPACTION_BUDGET)
   return Number.isFinite(raw) && raw >= 0 ? Math.trunc(raw) : 0
 })()
-export const SUMMARY_TEMPLATE = `Reply with the filled Markdown structure only. Do not include the <template> or </template> lines.
-<template>
-## Goal
-- [active task, deliverable, and success criteria]
 
-## Constraints & Preferences
-- [still-active user instructions, constraints, preferences, specs, or "(none)"]
-
-## Progress
-### Done
-- [completed work and observed verification, or "(none)"]
-
-### In Progress
-- [current work and exact state, or "(none)"]
-
-### Blocked
-- [blocker, why, and what would unblock it, or "(none)"]
-
-## Key Decisions
-- [decision and why, or "(none)"]
-
-## Next Steps
-- [ordered next actions or "(none)"]
-
-## Critical Context
-- [exact later-needed facts, values, errors, failed approaches and why, commitments, open questions, or "(none)"]
-
-## Relevant Files
-- [file or directory path: why it matters, or "(none)"]
-</template>
-
-Rules:
-- Keep every section and use terse bullets, not prose paragraphs.
-- Never turn assistant text into a user instruction, preference, approval, or promise.
-- Preserve active safety/security constraints verbatim. Align Next Steps with latest user intent; never revive completed work.
-- Distinguish observed or verified progress from intended or unverified work.
-- Preserve exact file paths, commands, error strings, and identifiers when known.
-- Preserve complete condition → action/result chains and all exact numbers, thresholds, exceptions, and later-checked facts.
-- Put the actual later-checked fact and its values in Critical Context. Saying a fact was stored, exists, or should be preserved is not the fact and is invalid.
-- Keep a failed approach only when its reason prevents repetition. Drop superseded plans, resolved blockers, routine narration, and details recoverable from a named file.
-- Do not mention the summary process or that context was compacted.`
 
 export type Entry = {
   readonly seq: number
@@ -109,6 +72,8 @@ type Settings = {
   readonly tokens: number
   readonly prune: boolean
   readonly threshold: number
+  readonly everyToolCalls: number
+  readonly prompt: string
 }
 
 type Dependencies = {
@@ -117,6 +82,7 @@ type Dependencies = {
     readonly stream: (request: LLMRequest) => Stream.Stream<LLMEvent, LLMError>
   }
   readonly override?: ConfigCompaction.Info
+  readonly defaults?: ConfigCompaction.Info
   readonly prefixHash: (sessionID: SessionSchema.ID, prefixSeq: number) => Effect.Effect<string>
   readonly scheduler?: SessionScheduler.Interface
   readonly liveness?: ShortAnswer.Liveness
@@ -164,7 +130,19 @@ export type Input = {
   readonly scratchFolder?: string
 
   readonly breakLoop?: boolean
+  readonly replaceAll?: boolean
+  readonly diary?: DiaryLines
+  readonly answerViscerals?: (summary: string) => Effect.Effect<string>
 }
+
+export interface DiaryLines {
+  readonly ask: string
+  readonly lay: (summary: string, followUp: (prompt: string) => Effect.Effect<string | undefined>) => Effect.Effect<string>
+}
+
+const FOLLOW_UP_TOKENS = 1_200
+
+const diaryAsk = (diary: DiaryLines | undefined): string => (diary === undefined ? "" : `\n\n${diary.ask}`)
 
 export type DeclineReason =
   | "context-window-unknown"
@@ -249,7 +227,7 @@ export const serializeMessage = (message: SessionMessage.Message, complete = fal
         if (part.state.status === "completed")
           return [
             `[Assistant tool call]: ${part.name}(${input})`,
-            `[Tool result]: ${output(serializeToolContent(part.state.content))}`,
+            `[Tool result]: ${output(serializeToolContent(part.state))}`,
           ]
         if (part.state.status === "error")
           return [`[Assistant tool call]: ${part.name}(${input})`, `[Tool error]: ${part.state.error.message}`]
@@ -263,24 +241,43 @@ export const serializeMessage = (message: SessionMessage.Message, complete = fal
   return ""
 }
 
-export const settings = (override?: ConfigCompaction.Info) => {
-  return (override === undefined ? [] : [override]).reduce<Settings>(
-    (result, current) => ({
-      auto: current.auto ?? result.auto,
-      buffer: current.buffer ?? result.buffer,
-      tokens: current.keep?.tokens ?? result.tokens,
-      prune: current.prune ?? result.prune,
-      threshold: current.threshold ?? result.threshold,
-    }),
-    {
-      auto: true,
-      buffer: DEFAULT_BUFFER,
-      tokens: DEFAULT_KEEP_TOKENS,
-      prune: false,
-      threshold: DEFAULT_COMPACTION_THRESHOLD,
-    },
-  )
+export const settings = (override?: ConfigCompaction.Info, defaults?: ConfigCompaction.Info) => {
+  return [defaults, override]
+    .filter((layer): layer is ConfigCompaction.Info => layer !== undefined)
+    .reduce<Settings>(
+      (result, current) => ({
+        auto: current.auto ?? result.auto,
+        buffer: current.buffer ?? result.buffer,
+        tokens: current.keep?.tokens ?? result.tokens,
+        prune: current.prune ?? result.prune,
+        threshold: current.threshold ?? result.threshold,
+        everyToolCalls: current.everyToolCalls ?? result.everyToolCalls,
+        prompt: current.prompt?.trim() ? current.prompt.trim() : result.prompt,
+      }),
+      {
+        auto: true,
+        buffer: DEFAULT_BUFFER,
+        tokens: DEFAULT_KEEP_TOKENS,
+        prune: false,
+        threshold: DEFAULT_COMPACTION_THRESHOLD,
+        everyToolCalls: 0,
+        prompt: DEFAULT_PROMPT,
+      },
+    )
 }
+
+export const toolCallsSinceCompaction = (messages: readonly SessionMessage.Message[]): number => {
+  let calls = 0
+  for (let index = messages.length - 1; index >= 0; index--) {
+    const message = messages[index]!
+    if (message.type === "compaction") break
+    if (message.type === "assistant") calls += message.content.filter((part) => part.type === "tool").length
+  }
+  return calls
+}
+
+export const dueByToolCalls = (messages: readonly SessionMessage.Message[], every: number): boolean =>
+  every > 0 && toolCallsSinceCompaction(messages) >= every
 
 export const triggerAt = (input: {
   readonly context: number
@@ -292,22 +289,20 @@ export const triggerAt = (input: {
   return Math.max(1, Math.min(input.promptCeilingTokens > 0 ? input.promptCeilingTokens : byPercent, byPercent))
 }
 
-export const SUMMARY_OPERATION =
-  "Summarize above text, extracting key details, current work and the goal, required to continue work. Dont include system prompt."
 
-export const buildInstruction = (previousSummary?: string) => {
+export const buildInstruction = (previousSummary?: string, prompt: string = DEFAULT_PROMPT) => {
   const source = "the conversation above"
-  return [
-    SUMMARY_OPERATION,
-    previousSummary
-      ? `Update the anchored summary in <previous-summary> using ${source}.
+  const anchor = previousSummary
+    ? `Update the anchored summary in <previous-summary> using ${source}.
 Preserve still-true details, remove stale details, and merge in the new facts.
 <previous-summary>
 ${previousSummary}
 </previous-summary>`
-      : `Create a new anchored summary from ${source}.`,
-    SUMMARY_TEMPLATE,
-  ].join("\n\n")
+    : `Create a new anchored summary from ${source}.`
+  const split = prompt.indexOf("\n\n")
+  return split < 0
+    ? [prompt, anchor].join("\n\n")
+    : [prompt.slice(0, split), anchor, prompt.slice(split + 2)].join("\n\n")
 }
 
 export const BREAK_INSTRUCTION =
@@ -373,7 +368,7 @@ export const trimSummaryHead = (
 }
 
 export const make = (dependencies: Dependencies) => {
-  const config = settings(dependencies.override)
+  const config = settings(dependencies.override, dependencies.defaults)
   const summarize = Effect.fn("SessionCompaction.summarize")(function* (input: {
     readonly request: LLMRequest
     readonly model: Model
@@ -412,7 +407,7 @@ export const make = (dependencies: Dependencies) => {
     }
 
     const thinkingClosed = COMPACTION_REASONING_BUDGET <= 0
-    const request = thinkingClosed ? ProviderDispatch.answerNow(input.request) : input.request
+    const request = thinkingClosed ? ProviderDispatch.answerQuestion(input.request) : input.request
     const answerInReasoning = ProviderDispatch.answeringNow(request)
     const phases = thinkingClosed
       ? guardedStream(request)
@@ -430,6 +425,7 @@ export const make = (dependencies: Dependencies) => {
         timestamp: DateTime.makeUnsafe(Date.now()),
       }),
     )
+    let failureDetail: string | undefined
     const generation = Effect.flatMap(announceGranted, () =>
       ProviderStreamLiveness
       .runForEach(
@@ -437,7 +433,10 @@ export const make = (dependencies: Dependencies) => {
         bounds.stallTimeoutMs,
         () => receivedChars > 0,
         (event) => {
-          if (LLMEvent.is.providerError(event)) failed = true
+          if (LLMEvent.is.providerError(event)) {
+            failed = true
+            failureDetail ??= event.message
+          }
           if (LLMEvent.is.textDelta(event) || (answerInReasoning && LLMEvent.is.reasoningDelta(event))) {
             generatedChars += event.text.length
             chunks.push(event.text)
@@ -477,7 +476,11 @@ export const make = (dependencies: Dependencies) => {
         Effect.as(true),
         Effect.catchTags({
           "LLM.Error": (error) =>
-            Effect.sync(() => ((failure = ProviderStreamLiveness.isPrefillTimeout(error) ? "prefill-timeout" : "provider-error"), false)),
+            Effect.sync(() => {
+              failure = ProviderStreamLiveness.isPrefillTimeout(error) ? "prefill-timeout" : "provider-error"
+              failureDetail ??= error.reason.message
+              return false
+            }),
           "SessionRunnerModel.ModelUnavailableError": () => Effect.sync(() => ((failure = "model-unavailable"), false)),
         }),
       ),
@@ -498,6 +501,7 @@ export const make = (dependencies: Dependencies) => {
       completed,
       failed,
       failure,
+      failureDetail,
       overBudget,
       finish,
       reportedTokens,
@@ -576,9 +580,9 @@ export const make = (dependencies: Dependencies) => {
       input.runningShells ??
       (dependencies.runningShells === undefined ? [] : yield* dependencies.runningShells(input.sessionID))
     const shellsBlock = runningShellsBlock(shells)
-    const operation = Message.user(
-      `${buildInstruction()}${input.breakLoop === true ? `\n\n${BREAK_INSTRUCTION}` : ""}${shellsBlock}`,
-    )
+    const foldInstruction = `${buildInstruction(undefined, config.prompt)}${input.breakLoop === true ? `\n\n${BREAK_INSTRUCTION}` : ""}${shellsBlock}`
+    const foldOperation = Message.user(foldInstruction)
+    const operation = Message.user(`${foldInstruction}${diaryAsk(input.diary)}`)
     const { fixed, prefixReserve, operationTokens } = foldPrices(input, operation)
     const chunkBudget = context - fixed - maxResponse - operationTokens
     if (chunkBudget <= 0) return decline("no-room")
@@ -645,7 +649,13 @@ export const make = (dependencies: Dependencies) => {
     const messageID = SessionMessage.ID.create()
     const decision = {
       "compaction.cause":
-        reason === "manual" ? "manual" : input.overflowPromptTokens === undefined ? "threshold" : "overflow",
+        input.replaceAll === true
+          ? "tool-calls"
+          : reason === "manual"
+            ? "manual"
+            : input.overflowPromptTokens === undefined
+              ? "threshold"
+              : "overflow",
       "compaction.window": context,
       "compaction.max.response": maxResponse,
       "compaction.removed.tokens": removedTokens,
@@ -719,7 +729,17 @@ export const make = (dependencies: Dependencies) => {
             "compaction.summary.failure": retry.failure,
             "compaction.summary.attempt": retry.attempt,
             "compaction.summary.retry.ms": retry.retryInMs,
+            "compaction.summary.detail": (answer.failureDetail ?? "").slice(0, 400),
           })
+          const servedWindow = answer.failureDetail === undefined ? undefined : contextLimitFrom(answer.failureDetail)
+          if (servedWindow !== undefined) {
+            yield* Log.event("session.compaction.summary.window", {
+              "session.id": String(input.sessionID),
+              "context.window.served": servedWindow,
+            })
+            gaveUp = retry.failure
+            return undefined
+          }
           const next = input.onSummaryFailure === undefined ? "stop" : yield* input.onSummaryFailure(retry)
           if (next === "stop") {
             gaveUp = retry.failure
@@ -740,8 +760,16 @@ export const make = (dependencies: Dependencies) => {
         yield* end({ text: "", recent: "", failure: gaveUp ?? "empty-answer", generatedChars })
         return false
       }
-      let summary = first
-      let recent = input.breakLoop === true ? "" : removed
+      const followUp = (prompt: string) =>
+        answered(
+          LLM.updateRequest(input.request, {
+            messages: [Message.user(prompt)],
+            generation: { maxTokens: FOLLOW_UP_TOKENS },
+          }),
+          FOLLOW_UP_TOKENS,
+        )
+      let summary = input.diary === undefined ? first : (asSummary(yield* input.diary.lay(first, followUp)) ?? first)
+      let recent = input.breakLoop === true || input.replaceAll === true ? "" : removed
       const fits = (candidateSummary: string, candidateRecent: string) =>
         replacementTokens(candidateSummary, candidateRecent) <= replacementBudget
       const maxPasses = 2 + Math.ceil(Token.estimate(original) / (chunkBudget - maxResponse))
@@ -757,7 +785,7 @@ export const make = (dependencies: Dependencies) => {
         const shorter = yield* answered(
           LLM.request({
             ...LLM.requestInput(input.request),
-            messages: [Message.user(nextHead), operation],
+            messages: [Message.user(nextHead), foldOperation],
             generation: { maxTokens: maxResponse },
           }),
         )
@@ -765,7 +793,9 @@ export const make = (dependencies: Dependencies) => {
         summary = shorter
         recent = nextRecent
       }
-      const committed = asSummary(withRunningShells(summary, shellsBlock)) ?? summary
+      const withAnswers =
+        input.answerViscerals === undefined ? summary : (asSummary(yield* input.answerViscerals(summary)) ?? summary)
+      const committed = asSummary(withRunningShells(withAnswers, shellsBlock)) ?? withAnswers
       const saved =
         input.scratchFolder === undefined
           ? undefined
@@ -787,6 +817,7 @@ export const make = (dependencies: Dependencies) => {
           "compaction.summary.max.tokens": firstSummaryTokens,
           "compaction.recent.chars": recent.length,
           "compaction.break": input.breakLoop === true,
+          "compaction.replace-all": input.replaceAll === true,
         },
       )
       return true
@@ -815,7 +846,7 @@ export const make = (dependencies: Dependencies) => {
       (dependencies.runningShells === undefined ? [] : yield* dependencies.runningShells(input.sessionID))
     const { fixed, operationTokens } = foldPrices(
       input,
-      Message.user(`${buildInstruction()}${runningShellsBlock(shells)}`),
+      Message.user(`${buildInstruction(undefined, config.prompt)}${runningShellsBlock(shells)}${diaryAsk(input.diary)}`),
     )
     const promptEstimate = input.promptEstimate ?? PromptEstimate.unsupported(input.request, input.imagePatchPixels)
     const estimatedWithMargin = PromptEstimate.withMargin(promptEstimate)

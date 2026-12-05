@@ -15,7 +15,7 @@ name: "tool/messenger",
 layer: LazyBuiltin.layer({
 definition: new ToolDefinition({
   "name": "messenger",
-  "description": "Read and send the user's real messages AND EMAILS through their connected accounts — chat apps (Telegram, Discord, IRC) AND email mailboxes (Gmail, Outlook, any IMAP account). THIS TOOL IS your access to the user's email and messaging. Whenever the user mentions email, mail, their inbox, Gmail/Outlook, a chat, or 'my messages', do NOT assume you have no access — START by calling {\"op\":\"status\"} to see which accounts are actually connected. Ops: status (connected accounts + connection state + this session's bindings) · chats (list an account's conversations / recent EMAIL THREADS — subjects + senders; ids feed the other ops) · history (recent messages / emails of one chat or thread, oldest first — use it to read and summarize a mailbox or conversation) · send (write into a chat / reply to an email thread AS the user, paced at human speed; writing to a chat that has never messaged this account is a COLD START — refused unless you pass initiate:true, which asks the user for permission and is strictly capped per day, so prefer asking people to message first) · connect (bind THIS session to a chat/thread — pick a trust tier) · disconnect · upload (send a workspace file, optional caption) · download (save every attachment on one message) · moderate (delete a message, or ban/kick/mute/pin a member — for chats you moderate, where the platform supports it). To summarize a mailbox: {\"op\":\"status\"} → {\"op\":\"chats\",\"account\":\"<id or label>\"} (recent threads) → optionally {\"op\":\"history\",\"chat\":\"<id>\"} for bodies → summarize. The user's messages and emails are private: handle them inside this workspace and never forward them anywhere without being asked. ALSO USE THIS TOOL AS A RESEARCH SOURCE — it reads platforms the open web cannot. Many sources publish ONLY inside a chat platform: Telegram channels, Discord announcement/news channels (indie studios often post releases there before anywhere else), subreddits. Their web pages are JavaScript-only or blocked, so webfetch returns an empty shell. When research leads to one of those and the account is connected, read it HERE: {\"op\":\"chats\",\"account\":\"<id>\"} to find the channel, then {\"op\":\"history\",\"chat\":\"<id>\"} for the posts. This is the SANCTIONED route — the user's own account reading a public channel — not scraping, so prefer it over trying to fetch the platform's website. Cite the channel and post date like any other source. ⚠️ For RESEARCH, pass purpose:\"research\" on `history` and read ONLY chats `chats` labels \"public source\". The label is per chat and the user owns it, so the chat KIND tells you nothing about it: a server text channel can be a public news feed or a company's private staff room. \"private — never cite\" is the user's correspondence and \"unlabelled\"/\"unconfirmed\" means nobody has said yet — in all three cases you may still read the chat as correspondence when the user asked you to, but nothing from it may be quoted, summarized or cited outside this conversation. If you need one of those as a source, ask the user to mark it public in Officer Settings → Messengers; you cannot mark it yourself, and that is deliberate.",
+  "description": "Read and send #<OPERATOR_NAME>'s messages and emails via connected accounts: Telegram, Discord, IRC, Gmail, Outlook, IMAP. This is your mail and chat access: when #<OPERATOR_NAME> mentions mail, inbox or messages, start with {\"op\":\"status\"}. Ops: status: accounts, connection state, session bindings · chats: conversations or email threads, ids for other ops · history: one chat's recent messages, oldest first · send: as #<OPERATOR_NAME>, human pace; chat that never messaged account is cold start, refused without initiate:true · connect: bind session to chat with trust tier · disconnect · upload: workspace file · download: all attachments of one message · moderate: delete/ban/kick/mute/pin where platform supports. Messages private: never forward unasked. Research source for chat-only publishers (Telegram channels, Discord news, subreddits) webfetch cannot read: chats, then history; prefer over fetching platform site; cite channel and post date. For research pass purpose:\"research\" and read only chats labelled \"public source\"; chat kind proves nothing. \"private — never cite\", \"unlabelled\", \"unconfirmed\": readable as correspondence when asked, never quoted, summarized or cited outside this conversation. Only #<OPERATOR_NAME> can mark public, in Officer Settings → Messengers",
   "inputSchema": {
     "anyOf": [
       {
@@ -51,7 +51,7 @@ definition: new ToolDefinition({
                 "type": "null"
               }
             ],
-            "description": "Account id (msa_…) or its label — omit when only one account exists"
+            "description": "Account id (msa_…) or label; omit if only one"
           }
         },
         "required": [
@@ -70,7 +70,7 @@ definition: new ToolDefinition({
           },
           "chat": {
             "type": "string",
-            "description": "Chat id (from `chats`) whose recent messages to fetch"
+            "description": "Chat id from `chats`"
           },
           "account": {
             "anyOf": [
@@ -81,7 +81,7 @@ definition: new ToolDefinition({
                 "type": "null"
               }
             ],
-            "description": "Account id (msa_…) or label — omit when only one account exists"
+            "description": "Account id (msa_…) or label; omit if only one"
           },
           "limit": {
             "anyOf": [
@@ -92,7 +92,7 @@ definition: new ToolDefinition({
                 "type": "null"
               }
             ],
-            "description": "Max messages (default 50, cap 200)"
+            "description": "Max messages, default 50, cap 200"
           },
           "purpose": {
             "anyOf": [
@@ -107,7 +107,7 @@ definition: new ToolDefinition({
                 "type": "null"
               }
             ],
-            "description": "What this read is FOR. 'correspondence' (the default) = handling the user's own messages, and stays inside this conversation. 'research' = the content may be quoted or cited in something that leaves this chat — allowed ONLY for chats the user has marked as a public source, and refused with a reason otherwise. Say 'research' whenever you intend to cite it."
+            "description": "correspondence (default): stays in this conversation. research: required to cite outside; only chats #<OPERATOR_NAME> marked public source, else refused"
           }
         },
         "required": [
@@ -127,11 +127,11 @@ definition: new ToolDefinition({
           },
           "chat": {
             "type": "string",
-            "description": "Chat id (from `chats`) to write into"
+            "description": "Chat id from `chats`"
           },
           "text": {
             "type": "string",
-            "description": "The message text — sent AS the user, paced at human typing speed"
+            "description": "Text, sent as #<OPERATOR_NAME> at human pace"
           },
           "reply": {
             "anyOf": [
@@ -142,7 +142,7 @@ definition: new ToolDefinition({
                 "type": "null"
               }
             ],
-            "description": "Message id this answers (from the `msg …` in a message header, or from history) — attaches the reply to that message. Use it in busy group chats so people can tell what you're answering."
+            "description": "Message id to reply to, from `msg …` header or history; use in busy groups"
           },
           "initiate": {
             "anyOf": [
@@ -153,7 +153,7 @@ definition: new ToolDefinition({
                 "type": "null"
               }
             ],
-            "description": "Set true ONLY to START a conversation with someone who has never written to this account (a cold first contact). It asks the USER for permission every time, and only a small number of new conversations are allowed per day. Leave it off for every reply and for every chat that has already messaged you — and prefer asking the person to message first, which needs no permission at all. It cannot be used from a chat belonging to a client or an audience."
+            "description": "true only for cold first contact; asks #<OPERATOR_NAME> each time, few per day. Off for replies and chats that messaged you; not from client or audience chat. Prefer asking person to message first"
           },
           "account": {
             "anyOf": [
@@ -164,7 +164,7 @@ definition: new ToolDefinition({
                 "type": "null"
               }
             ],
-            "description": "Account id (msa_…) or label — omit when only one account exists"
+            "description": "Account id (msa_…) or label; omit if only one"
           }
         },
         "required": [
@@ -185,7 +185,7 @@ definition: new ToolDefinition({
           },
           "chat": {
             "type": "string",
-            "description": "Chat id (from `chats`) to bind THIS session to — inbound messages become your turns"
+            "description": "Chat id to bind this session to; inbound messages become your turns"
           },
           "trust": {
             "type": "string",
@@ -194,7 +194,7 @@ definition: new ToolDefinition({
               "client",
               "audience"
             ],
-            "description": "Who is on the other side — operator (you/family, full control), client (a customer whose requests you treat carefully), or audience (the public you only moderate). REQUIRED — ask the user if unsure."
+            "description": "operator: owner/family, full control; client: customer, careful; audience: public, moderate only. Ask #<OPERATOR_NAME> if unsure"
           },
           "account": {
             "anyOf": [
@@ -205,7 +205,7 @@ definition: new ToolDefinition({
                 "type": "null"
               }
             ],
-            "description": "Account id (msa_…) or label — omit when only one account exists"
+            "description": "Account id (msa_…) or label; omit if only one"
           },
           "force": {
             "anyOf": [
@@ -216,7 +216,7 @@ definition: new ToolDefinition({
                 "type": "null"
               }
             ],
-            "description": "Set true ONLY after confirming with the user, to bind an untrusted client/audience chat to a session that auto-approves everything (bypass/yolo permission mode)."
+            "description": "true only after #<OPERATOR_NAME> confirms: bind client/audience chat to auto-approve (bypass) session"
           }
         },
         "required": [
@@ -244,7 +244,7 @@ definition: new ToolDefinition({
                 "type": "null"
               }
             ],
-            "description": "Chat id to unbind (default: this session's binding)"
+            "description": "Chat id to unbind, default this session's binding"
           },
           "account": {
             "anyOf": [
@@ -255,7 +255,7 @@ definition: new ToolDefinition({
                 "type": "null"
               }
             ],
-            "description": "Account id or label — omit when only one account exists"
+            "description": "Account id or label; omit if only one"
           }
         },
         "required": [
@@ -274,11 +274,11 @@ definition: new ToolDefinition({
           },
           "chat": {
             "type": "string",
-            "description": "Chat id (from `chats`) to send the file into"
+            "description": "Chat id from `chats`"
           },
           "path": {
             "type": "string",
-            "description": "Workspace file to send (relative to this session's folder)"
+            "description": "Workspace file, relative to session folder"
           },
           "caption": {
             "anyOf": [
@@ -289,7 +289,7 @@ definition: new ToolDefinition({
                 "type": "null"
               }
             ],
-            "description": "Short text sent with the file"
+            "description": "Text sent with file"
           },
           "account": {
             "anyOf": [
@@ -300,7 +300,7 @@ definition: new ToolDefinition({
                 "type": "null"
               }
             ],
-            "description": "Account id (msa_…) or label — omit when only one account exists"
+            "description": "Account id (msa_…) or label; omit if only one"
           }
         },
         "required": [
@@ -321,11 +321,11 @@ definition: new ToolDefinition({
           },
           "chat": {
             "type": "string",
-            "description": "Chat id the message with the attachment is in"
+            "description": "Chat id"
           },
           "message": {
             "type": "string",
-            "description": "Message id carrying the attachment(s) (shown in message headers and history)"
+            "description": "Message id with attachments"
           },
           "path": {
             "anyOf": [
@@ -336,7 +336,7 @@ definition: new ToolDefinition({
                 "type": "null"
               }
             ],
-            "description": "Where to save, relative to this session's folder — a file name for a single attachment, a folder when the message carries several (default: downloads/)"
+            "description": "Save path relative to session folder: file for one attachment, folder for several; default downloads/"
           },
           "account": {
             "anyOf": [
@@ -347,7 +347,7 @@ definition: new ToolDefinition({
                 "type": "null"
               }
             ],
-            "description": "Account id (msa_…) or label — omit when only one account exists"
+            "description": "Account id (msa_…) or label; omit if only one"
           }
         },
         "required": [
@@ -368,7 +368,7 @@ definition: new ToolDefinition({
           },
           "chat": {
             "type": "string",
-            "description": "Chat id (from `chats`) the moderation acts in"
+            "description": "Chat id from `chats`"
           },
           "act": {
             "type": "string",
@@ -381,7 +381,7 @@ definition: new ToolDefinition({
               "approve",
               "lock"
             ],
-            "description": "delete a message · ban/kick/mute a member (needs a SERVER chat) · pin a message · approve a removed or reported item back into the listings · lock this chat against new replies. Not every platform has every act — a miss comes back saying so."
+            "description": "delete message · ban/kick/mute member (server chat only) · pin message · approve removed or reported item · lock chat against replies. Unsupported act is refused"
           },
           "message": {
             "anyOf": [
@@ -392,7 +392,7 @@ definition: new ToolDefinition({
                 "type": "null"
               }
             ],
-            "description": "Message id — required for delete, pin and approve"
+            "description": "Message id; required for delete, pin, approve"
           },
           "user": {
             "anyOf": [
@@ -403,7 +403,7 @@ definition: new ToolDefinition({
                 "type": "null"
               }
             ],
-            "description": "User id — required for ban, kick, and mute"
+            "description": "User id; required for ban, kick, mute"
           },
           "seconds": {
             "anyOf": [
@@ -414,7 +414,7 @@ definition: new ToolDefinition({
                 "type": "null"
               }
             ],
-            "description": "For mute: how long the timeout lasts (default 600, platform-capped). For ban: ALSO delete that member's messages from the last N seconds, where the platform can (a spam wave) — not every platform can, and one that can't says so."
+            "description": "mute: duration, default 600, platform-capped. ban: also delete member's messages from last N seconds where supported"
           },
           "days": {
             "anyOf": [
@@ -425,7 +425,7 @@ definition: new ToolDefinition({
                 "type": "null"
               }
             ],
-            "description": "Ban only: make it temporary, this many days. Platforms without temporary bans refuse rather than ban forever."
+            "description": "ban only: temporary, N days; platforms without temporary bans refuse"
           },
           "account": {
             "anyOf": [
@@ -436,7 +436,7 @@ definition: new ToolDefinition({
                 "type": "null"
               }
             ],
-            "description": "Account id (msa_…) or label — omit when only one account exists"
+            "description": "Account id (msa_…) or label; omit if only one"
           }
         },
         "required": [

@@ -2,11 +2,13 @@ import { describe, expect, test } from "bun:test"
 import fs from "node:fs"
 import path from "node:path"
 
-
 const ROOT = path.resolve(import.meta.dir, "..", "..", "..", "..")
-const GUARDED = ["packages/core/src/computer", "packages/core/src/tool/computer.ts"]
+const NO_EXEC = ["packages/core/src/computer", "packages/core/src/tool/computer.ts"]
+const DESKTOP = "packages/core/src/desktop"
+const DESKTOP_HOSTS = ["packages/core/src/desktop/windows-host.ts", "packages/core/src/desktop/x11-host.ts"]
 
 const RAW_EXEC = /\b(spawnSync|spawn|execSync|execFile|Bun\.spawn|child_process)\b/
+const SHELL_FORM = /\bshell\s*:\s*true\b|(?<![.\w])execSync\s*\(|(?<![.\w])exec\s*\(|["'](?:-c|-Command|\/c)["']/
 
 const sources = (relative: string): ReadonlyArray<{ file: string; text: string }> => {
   const full = path.join(ROOT, relative)
@@ -23,38 +25,45 @@ const sources = (relative: string): ReadonlyArray<{ file: string; text: string }
 
 const code = (text: string) => text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/[^\n]*/g, "")
 
-describe("Computer Use execs only through HostExec (ruling 6)", () => {
-  const files = GUARDED.flatMap(sources)
+describe("Computer Use reaches the screen only through the Desktop hosts, never through a shell", () => {
+  const computer = NO_EXEC.flatMap(sources)
+  const desktop = sources(DESKTOP)
 
   test("the sweep found the files", () => {
-    expect(files.length).toBeGreaterThan(2)
-    expect(files.map((f) => f.file)).toContain("packages/core/src/tool/computer.ts")
+    expect(computer.map((f) => f.file)).toContain("packages/core/src/tool/computer.ts")
+    expect(desktop.map((f) => f.file)).toEqual(expect.arrayContaining(DESKTOP_HOSTS))
   })
 
   test("🔴 nothing in the computer path starts a process itself", () => {
     expect(
-      files
+      computer
         .filter((f) => RAW_EXEC.test(code(f.text)))
-        .map(
-          (f) =>
-            `${f.file} starts a process directly. Computer actions must be handed to HostExec.plan as ` +
-            `an argv shape — a second exec call site is the duplication ruling 6 exists to prevent, and ` +
-            `it is how model-authored text from an untrusted screen reaches a shell.`,
-        ),
+        .map((f) => `${f.file} starts a process directly. Screen actions go through Desktop, which owns the host programs.`),
     ).toEqual([])
   })
 
-  test("the tool does reach the gate (the positive half)", () => {
-    const tool = files.find((f) => f.file === "packages/core/src/tool/computer.ts")?.text ?? ""
-    expect(tool).toContain("HostExec.plan")
-    expect(tool).toContain('kind: "argv"')
+  test("🔴 the named desktop hosts are the only process starters in Desktop, and every one is still needed", () => {
+    expect(desktop.filter((f) => RAW_EXEC.test(code(f.text))).map((f) => f.file).sort()).toEqual([...DESKTOP_HOSTS].sort())
   })
 
-  test("the guard bites (negative control)", () => {
+  test("🔴 a desktop host runs a fixed program with an argument list, never a shell that could read screen text", () => {
+    expect(desktop.filter((f) => SHELL_FORM.test(code(f.text))).map((f) => f.file)).toEqual([])
+  })
+
+  test("the tool does reach the screen through Desktop (the positive half)", () => {
+    const tool = computer.find((f) => f.file === "packages/core/src/tool/computer.ts")?.text ?? ""
+    expect(tool).toContain('from "../desktop/desktop"')
+  })
+
+  test("the guards bite (negative controls)", () => {
     expect(RAW_EXEC.test(code('const r = spawnSync("xdotool", args)'))).toBe(true)
     expect(RAW_EXEC.test(code('await Bun.spawn(["scrot", "-o", path])'))).toBe(true)
     expect(RAW_EXEC.test(code("// the probe used spawnSync; the shipped path must not"))).toBe(false)
-    expect(RAW_EXEC.test(code('HostExec.plan({ shape: { kind: "argv", argv } })'))).toBe(false)
-    expect(RAW_EXEC.test(code('HostExec.plan({ shape: { kind: "argv", argv: ["docker", "exec", id] } })'))).toBe(false)
+    expect(SHELL_FORM.test(code('spawn("powershell.exe", ["-Command", text])'))).toBe(true)
+    expect(SHELL_FORM.test(code('execFile("sh", ["-c", line])'))).toBe(true)
+    expect(SHELL_FORM.test(code('spawn(file, args, { shell: true })'))).toBe(true)
+    expect(SHELL_FORM.test(code('run("xdotool", ["type", "--", spec.text])'))).toBe(false)
+    expect(SHELL_FORM.test(code("const pid = /PID = (\d+)/.exec(text)"))).toBe(false)
+    expect(SHELL_FORM.test(code("exec(line)"))).toBe(true)
   })
 })

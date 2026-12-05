@@ -40,3 +40,11 @@ test("🔴 every settings tab has the stylesheet rule that shows its sections", 
   )
   expect(missing, "a tab without this rule opens empty").toEqual([])
 })
+
+describe("every officer settings tab can be seen", () => {
+  test("the stylesheet shows each tab's sections when that tab is active", async () => {
+    const css = await Bun.file(path.join(SRC, "index.css")).text()
+    const missing = OFFICER_SETTINGS_TABS.filter((tab) => !css.includes(`.agent-settings-panels[data-active-tab="${tab}"] [data-settings-tab="${tab}"]`))
+    expect(missing).toEqual([])
+  })
+})

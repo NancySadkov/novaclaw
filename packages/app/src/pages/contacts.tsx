@@ -58,6 +58,7 @@ import { sessionExecutions, type SessionExecutionInfo } from "@/utils/session-ex
 import { formatTokensPerSecond } from "@/utils/token-rate"
 import { useChatsAttention } from "@/apps/chats-attention"
 import { unseenOfficerSessions } from "@/apps/attention-ids"
+import { SessionStatusEvent } from "@novaclaw/schema/session-status-event"
 
 
 const RATE_WINDOW_MINUTES = 10
@@ -161,7 +162,7 @@ export function ContactsPage() {
     if (!current) return undefined
     const terminal = Object.entries(current.sync.session.data.session_status)
       .flatMap(([sessionID, status]) =>
-        status.type === "idle" || status.type === "exited" ? [`${sessionID}:${status.type}`] : [],
+        SessionStatusEvent.settled(status) ? [`${sessionID}:${status.type}`] : [],
       )
       .sort()
       .join("|")

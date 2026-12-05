@@ -8,11 +8,11 @@ import type { ReasoningBudget } from "./reasoning-budget"
 
 export const oneWay = <E, R>(
   stream: Stream.Stream<LLMEvent, E, R>,
-  viscera: Pick<ReasoningBudget.Viscera, "arity" | "run" | "syntax">,
+  viscera: Pick<ReasoningBudget.Viscera, "arity" | "run">,
 ): Stream.Stream<LLMEvent, E, R> => {
   const scanners: Record<ReasoningBudget.Channel, VisceralScan.Scanner> = {
-    thinking: VisceralScan.scanner(new Map([...viscera.arity, [Visceral.RESULT, 1]]), viscera.syntax),
-    speaking: VisceralScan.scanner(new Map([...viscera.arity, [Visceral.RESULT, 1]]), viscera.syntax),
+    thinking: VisceralScan.scanner(new Map([...viscera.arity, [Visceral.RESULT, 1]])),
+    speaking: VisceralScan.scanner(new Map([...viscera.arity, [Visceral.RESULT, 1]])),
   }
   let textID: string | undefined
   let ended = false

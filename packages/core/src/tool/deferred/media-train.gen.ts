@@ -13,7 +13,7 @@ name: "tool/media-train",
 layer: LazyBuiltin.layer({
 definition: new ToolDefinition({
   "name": "media_train",
-  "description": "Train something of your own with NovaGarb, the user's local media studio, so it can be called by name afterwards. `image`: a LoRA of one character or one style from 8 to 40 pictures of it (your own face, a mascot, an art style); use it later with media_create `loras: [name]`. `voice`: a voice from a few minutes of recordings of one speaker; use it later with media_create `voice: name`. `music`: a LoRA of one musical style from recordings of it (experimental). Training takes minutes to hours and holds the user's GPU, so start one only when the user asked for it, and train only voices and likenesses the user has the right to use. The call returns while training still runs; ask again with `job` to see its progress and its result.",
+  "description": "Train named LoRA or voice on #<OPERATOR_NAME>'s local NovaGarb studio. image: one character or style, ideally 8-40 pictures; use via media_create `loras`. voice: few minutes of one speaker; use via media_create `voice`. music: one style, experimental. Takes minutes to hours and holds GPU: only when #<OPERATOR_NAME> asked, only voices and likenesses #<OPERATOR_NAME> may use. Returns while running; poll with `job`",
   "inputSchema": {
     "type": "object",
     "properties": {
@@ -31,7 +31,7 @@ definition: new ToolDefinition({
             "type": "null"
           }
         ],
-        "description": "What to train"
+        "description": "Kind"
       },
       "name": {
         "anyOf": [
@@ -42,7 +42,7 @@ definition: new ToolDefinition({
             "type": "null"
           }
         ],
-        "description": "The name it is called by afterwards (letters, digits, dashes)"
+        "description": "Letters, digits, dashes"
       },
       "files": {
         "anyOf": [
@@ -56,7 +56,7 @@ definition: new ToolDefinition({
             "type": "null"
           }
         ],
-        "description": "image: 4 or more pictures. voice, music: recordings. File paths"
+        "description": "Paths. image: min 4 pictures. voice, music: recordings"
       },
       "trigger": {
         "anyOf": [
@@ -67,7 +67,7 @@ definition: new ToolDefinition({
             "type": "null"
           }
         ],
-        "description": "image, music: words that call it up in a prompt (default: the name)"
+        "description": "image, music: prompt trigger words, default name"
       },
       "caption": {
         "anyOf": [
@@ -78,7 +78,7 @@ definition: new ToolDefinition({
             "type": "null"
           }
         ],
-        "description": "image, music: one line that is true of every picture or recording"
+        "description": "image, music: line true of every file"
       },
       "steps": {
         "anyOf": [
@@ -94,7 +94,7 @@ definition: new ToolDefinition({
             "type": "null"
           }
         ],
-        "description": "Training steps; leave out for the default"
+        "description": "Omit for default"
       },
       "language": {
         "anyOf": [
@@ -105,7 +105,7 @@ definition: new ToolDefinition({
             "type": "null"
           }
         ],
-        "description": "voice: language of the recordings as two letters"
+        "description": "voice: two-letter code"
       },
       "job": {
         "anyOf": [
@@ -116,7 +116,7 @@ definition: new ToolDefinition({
             "type": "null"
           }
         ],
-        "description": "The number of a training run started earlier, to see its progress or result"
+        "description": "Earlier run number: progress or result"
       }
     },
     "additionalProperties": false

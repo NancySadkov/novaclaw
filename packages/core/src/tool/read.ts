@@ -22,7 +22,7 @@ import { Tools } from "./tools"
 export const name = "read"
 
 const SHARED_TAIL =
-  "Prefer this over bash cat/head/tail. Continue paged reads with `offset` until complete; never conclude from a partial view. A complete lossless text read returns the observation token `write` needs to replace that existing file; pages accumulate only while its version is unchanged. Binary files give a `read-hex` hint. Relative paths use the current location. You may read your project folder, your scratch folder and files the user attached; anywhere else needs full access. An observation proves freshness, not write permission."
+  "Prefer over bash cat/head/tail. Page with `offset` until complete; never conclude from partial view. Complete lossless text read returns observation token `write` needs to replace file; pages count only while file unchanged. Binary: use `read-hex`. Readable: project and scratch folders, files #<OPERATOR_NAME> attached; elsewhere needs full access. Observation proves freshness, not write permission"
 
 export const readFailureMessage = (error: unknown, path: string): string => {
   const shownPath = displayPath(path)
@@ -62,10 +62,10 @@ export const readFailureMessage = (error: unknown, path: string): string => {
 }
 
 export const DESCRIPTION =
-  "Read a file, LOOK AT an image, page through large UTF-8 text, or list a directory. An image (png/jpeg/gif/webp) arrives as a picture you can see — use it for what a file LOOKS like. " +
+  "Read file, list directory, page UTF-8 text, or view image (png/jpeg/gif/webp arrives as picture). " +
   SHARED_TAIL
 
-export const DESCRIPTION_TEXT_ONLY = "Read a file, page through large UTF-8 text, or list a directory. " + SHARED_TAIL
+export const DESCRIPTION_TEXT_ONLY = "Read file, list directory, or page UTF-8 text. " + SHARED_TAIL
 
 export const heldImageNotice = (path: string, limit: number): string =>
   `[Not opened: ${displayPath(path)}. This model accepts only ${limit} image${limit === 1 ? "" : "s"} per request, and you are already holding ${limit} that you have not described yet. Opening another would push one of them out of this conversation, and it would be gone. FIRST write down what each image you are holding shows — one line each is enough — then read this file again; the pictures you have described survive as your own text even after the pixels go.]`
@@ -78,10 +78,10 @@ const SUPPORTED_IMAGE_MIMES = new Set(["image/jpeg", "image/png", "image/gif", "
 const LocationInput = Schema.Struct({
   path: Schema.String,
   offset: ReadToolFileSystem.PageInput.fields.offset.annotate({
-    description: "The 1-based directory entry or text line offset to start reading from",
+    description: "1-based start entry or line",
   }),
   limit: ReadToolFileSystem.PageInput.fields.limit.annotate({
-    description: "The maximum number of directory entries or text lines to read",
+    description: "Max entries or lines",
   }),
 })
 const Input = LocationInput

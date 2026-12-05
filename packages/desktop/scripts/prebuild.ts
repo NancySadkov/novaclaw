@@ -3,7 +3,7 @@ import { $ } from "bun"
 
 import { buildMemoryBoundary } from "../../../script/lib/build-memory"
 import { enforce } from "../../../script/lib/heavy-guard"
-import { MINIMUM_FREE_BYTES } from "./build-memory"
+import { MINIMUM_COMMIT_BYTES } from "./build-memory"
 import { sweepStrayServers } from "../../../script/lib/stray-servers"
 import { resolveChannel } from "./utils"
 import { prepareW64devkit } from "./prepare-w64devkit"
@@ -14,8 +14,8 @@ import { prepareRipgrep } from "./prepare-ripgrep"
 const boundary = await buildMemoryBoundary()
 if (!boundary.inherited)
   enforce("a desktop prebuild", process.argv, {
-    minimumFreeBytes: MINIMUM_FREE_BYTES,
-    committedReservationBytes: MINIMUM_FREE_BYTES,
+    minimumCommitBytes: MINIMUM_COMMIT_BYTES,
+    committedReservationBytes: MINIMUM_COMMIT_BYTES,
     requireMeasurement: true,
   })
 sweepStrayServers({ reason: "a desktop build" })

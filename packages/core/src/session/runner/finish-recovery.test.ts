@@ -138,11 +138,12 @@ describe("runner/llm.ts wiring", () => {
     expect(runnerSource).toContain("FinishRecovery.decide(result.finish, result.needsContinuation, finishRecovery)")
   })
 
-  test("the continuation reaches the model ONLY through the provenance-stamping steer primitive", () => {
-    expect(runnerSource.replace(/\s+/g, " ")).toMatch(
-      /Steering\.inject\(db, events, \{ sessionID: input\.sessionID, reason: "truncation", text: truncation\.message,? \}\)/,
-    )
+  test("the continuation reaches the model ONLY as the cut-reply nudge, through the provenance-stamping steer primitive", () => {
+    const flat = runnerSource.replace(/\s+/g, " ")
+    expect(flat).toContain('deliverNudges(input.sessionID, handoff.agent, { type: "cut-reply",')
+    expect(flat).toContain("values: { CUT_REPLY: truncation.message },")
     expect(runnerSource.split("truncation.message").length - 1).toBe(1)
+    expect(runnerSource).toContain('yield* Steering.inject(db, events, { sessionID, reason: "nudge", text: Nudge.prompt(nudge, event) })')
     expect(steeringSource).toContain("applySteerProvenance(injection.text)")
   })
 

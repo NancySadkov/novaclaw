@@ -15,6 +15,7 @@ import { tmpdirPath } from "./fixture/tmpdir"
 import { testEffect } from "./lib/effect"
 
 const LEAK_FIXTURE = path.join(import.meta.dir, "fixture/leak-child.ts")
+const ORPHAN_FIXTURE = path.join(import.meta.dir, "fixture/process-job-tree.ts")
 
 const alive = (pid: number): boolean => {
   try {
@@ -104,6 +105,43 @@ describe("BashJobs durability (live process)", () => {
         expect(stopped.running).toBe(false)
       }),
     20_000,
+  )
+})
+
+describe("BashJobs stop reaches what the shell orphaned", () => {
+  itLive.live(
+    "stopping a job kills a grandchild whose own parent already exited",
+    () =>
+      Effect.gen(function* () {
+        if (process.platform !== "win32") return
+        const bashJobs = yield* BashJobs.Service
+        const pidFile = path.join(tmpdirPath("bash-jobs-orphan"), "grandchild.pid")
+        fs.mkdirSync(path.dirname(pidFile), { recursive: true })
+        fs.rmSync(pidFile, { force: true })
+        const script =
+          `const c = Bun.spawn([process.execPath, ${JSON.stringify(ORPHAN_FIXTURE)}, "orphan", ${JSON.stringify(pidFile)}]);` +
+          ` await c.exited; await Bun.sleep(30000)`
+        const { id } = yield* bashJobs.start({
+          owner: "ses_orphan",
+          command: ChildProcess.make(process.execPath, ["-e", script], { stdin: "ignore" }),
+          commandText: "orphan probe",
+          maxOutputBytes: 4096,
+        })
+        let grandchild = 0
+        for (let i = 0; i < 100 && !grandchild; i++) {
+          yield* Effect.sleep(Duration.millis(100))
+          grandchild = Number.parseInt(fs.existsSync(pidFile) ? fs.readFileSync(pidFile, "utf8") : "", 10) || 0
+        }
+        expect(grandchild).toBeGreaterThan(0)
+        yield* Effect.sleep(Duration.millis(1_500))
+        expect(alive(grandchild)).toBe(true)
+        yield* bashJobs.stop(id, "ses_orphan")
+        for (let i = 0; i < 100 && alive(grandchild); i++) yield* Effect.sleep(Duration.millis(50))
+        const survived = alive(grandchild)
+        if (survived) process.kill(grandchild, "SIGKILL")
+        expect(survived).toBe(false)
+      }),
+    30_000,
   )
 })
 

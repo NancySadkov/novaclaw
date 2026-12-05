@@ -3,6 +3,7 @@ import { ButtonV2 } from "@novaclaw/ui/v2/button-v2"
 import { Switch } from "@novaclaw/ui/v2/switch-v2"
 import { usePlatform } from "@/context/platform"
 import { useServer } from "@/context/server"
+import { saveFile } from "@/utils/save-file"
 import * as Link from "./link"
 
 const MAX_PICK_BYTES = 20 * 1024 * 1024
@@ -12,6 +13,10 @@ const CAPABILITY_TEXT: Record<Link.Capability, { title: string; detail: string }
   files: { title: "Files", detail: "Its agents can list, read and write files on this computer." },
   upload: { title: "Ask you for files", detail: "Its agents can ask you to pick a file to send. Nothing leaves unless you pick it." },
   download: { title: "Hand you files", detail: "Its agents can offer you a file, which arrives as an ordinary download." },
+  desktop: {
+    title: "Use the screen",
+    detail: "Its agents can list this computer's windows, see them and type or click into them. A covered window may flash to the front for a moment.",
+  },
 }
 
 const ACTION_VERB: Record<string, string> = {
@@ -21,6 +26,7 @@ const ACTION_VERB: Record<string, string> = {
   write: "is writing",
   pick: "asks for a file",
   save: "sends a file",
+  desktop: "is using the screen",
 }
 
 const hashKey = async (text: string) => {
@@ -47,12 +53,7 @@ const offerDownload = (name: string, data: string) => {
   const binary = atob(data)
   const bytes = new Uint8Array(binary.length)
   for (let index = 0; index < binary.length; index++) bytes[index] = binary.charCodeAt(index)
-  const url = URL.createObjectURL(new Blob([bytes]))
-  const anchor = document.createElement("a")
-  anchor.href = url
-  anchor.download = name
-  anchor.click()
-  setTimeout(() => URL.revokeObjectURL(url), 60_000)
+  saveFile(name, bytes)
 }
 
 interface PickRequest {
@@ -121,7 +122,7 @@ export function DeviceLinkLayer() {
 
   const execute: Link.Executor = (call, signal) => {
     const device = platform.device
-    if (device !== undefined && (call.capability === "shell" || call.capability === "files")) {
+    if (device !== undefined && (call.capability === "shell" || call.capability === "files" || call.capability === "desktop")) {
       signal.addEventListener("abort", () => void device.cancel(call.id), { once: true })
       return device.execute(call)
     }

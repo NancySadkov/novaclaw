@@ -7,8 +7,16 @@ import { SessionMessage } from "@novaclaw/core/session/message"
 import { SessionOrigin } from "@novaclaw/core/session/origin"
 import { applyHarnessProvenance } from "@novaclaw/core/session/steer-provenance"
 import { AgentAttachment, FileAttachment } from "@novaclaw/core/session/prompt"
-import { budgetImages, freshImageCount, toLLMMessages } from "@novaclaw/core/session/runner/to-llm-message"
+import {
+  attachmentSupport,
+  budgetImages,
+  effectiveCapabilities,
+  freshImageCount,
+  toLLMMessages,
+  unreadableAttachmentNotice,
+} from "@novaclaw/core/session/runner/to-llm-message"
 import { SessionV2 } from "@novaclaw/core/session"
+import { SessionRunnerModel } from "@novaclaw/core/session/runner/model"
 import { DateTime } from "effect"
 
 const created = DateTime.makeUnsafe(0)
@@ -27,6 +35,29 @@ describe("toLLMMessages", () => {
 
     expect(freshImageCount([current])).toBe(2)
     expect(budgetImages([current], 1)).toEqual([current])
+  })
+
+  test("a learned image limit expires, so a model re-served with vision is tried with images again", () => {
+    let now = 1_000
+    const learned = SessionRunnerModel.learnedLimits(600_000, () => now)
+    learned.set("spark/qwen", 0)
+    expect(learned.get("spark/qwen")).toBe(0)
+    now += 599_999
+    expect(learned.get("spark/qwen")).toBe(0)
+    now += 1
+    expect(learned.get("spark/qwen")).toBeUndefined()
+    expect(learned.get("other/model")).toBeUndefined()
+  })
+
+  test("a model that takes no images reads as having no image input, so images become a note and the turn still runs", () => {
+    expect(effectiveCapabilities(undefined, 0)).toEqual({ input: ["text"] })
+    expect(effectiveCapabilities({ input: ["text", "image", "audio"] }, 0)).toEqual({ input: ["text", "audio"] })
+    expect(effectiveCapabilities({ input: ["text", "image"] }, 4)).toEqual({ input: ["text", "image"] })
+    expect(effectiveCapabilities(undefined, undefined)).toBeUndefined()
+    const photo = { mime: "image/png", name: "photo.png" }
+    expect(attachmentSupport(effectiveCapabilities(undefined, 0), photo)).toBe("unsupported")
+    expect(attachmentSupport(effectiveCapabilities({ input: ["text", "image"] }, 4), photo)).toBe("supported")
+    expect(unreadableAttachmentNotice(photo)).toContain("cannot read image input")
   })
 
   test("omits empty assistant turns", () => {

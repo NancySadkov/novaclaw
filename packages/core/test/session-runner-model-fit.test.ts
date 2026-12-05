@@ -24,7 +24,7 @@ const transcriptOf = (context: { readonly messages?: readonly unknown[] }): stri
 
 describe("SessionRunnerLLM — role/model fit", () => {
   test("a colleague whose model is BENEATH its declared class is told, in its own chat", async () => {
-    const harness = makeRunnerHarness({ turns: [completeTurn("call_1", "Working on it")] })
+    const harness = makeRunnerHarness({ turns: [completeTurn("call_1", "Working on it"), completeTurn("call_2", "Noted, carrying on")] })
     harness.controls.modelTaxonomy = "fast"
 
     const context = await drive(
@@ -37,13 +37,14 @@ describe("SessionRunnerLLM — role/model fit", () => {
           prompt: Prompt.make({ text: "Take on the quarterly close" }),
           resume: false,
         })
-        yield* resumeUntil("Working on it")
+        yield* resumeUntil("Noted, carrying on")
         return yield* session.context(HARNESS_SESSION)
       }),
       "fit — a colleague beneath its class is told",
     )
 
     const transcript = transcriptOf(context as never)
+    console.log("DEBUG", transcript.slice(-1500))
     expect(transcript).toContain(AgentModelFit.opening(HARNESS_MODEL_NAME))
     expect(transcript.toLowerCase()).toContain("carry on")
   })

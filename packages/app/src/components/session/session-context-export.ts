@@ -7,17 +7,6 @@ export function serializeSessionTranscript(messages: readonly SessionMessage[]):
   return serialize(messages)
 }
 
-export function downloadPlainText(filename: string, contents: string): void {
-  const url = URL.createObjectURL(new Blob([contents], { type: "text/plain;charset=utf-8" }))
-  const anchor = document.createElement("a")
-  anchor.href = url
-  anchor.download = filename
-  document.body.appendChild(anchor)
-  anchor.click()
-  anchor.remove()
-  setTimeout(() => URL.revokeObjectURL(url), 0)
-}
-
 export function serializeContextSegment(input: {
   key: SessionContextBreakdownKey
   messages: readonly SessionMessage[]

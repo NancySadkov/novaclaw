@@ -2,7 +2,7 @@ import { SelectV2 } from "@novaclaw/ui/v2/select-v2"
 import { TextInputV2 } from "@novaclaw/ui/v2/text-input-v2"
 import { createMemo } from "solid-js"
 import { useLanguage } from "@/context/language"
-import { PRESETS, optId, optLabel, numFromText, type FieldKey, type Opt } from "./preset-value"
+import { PRESETS, optId, optLabel, numFromText, shownNumber, TOKEN_FIELDS, type FieldKey, type Opt } from "./preset-value"
 
 export interface PresetFieldProps {
   readonly field: FieldKey
@@ -24,7 +24,7 @@ export const PresetFieldV2 = (p: PresetFieldProps) => {
       ? {
           id: "custom",
           num: currentNum(),
-          label: `${language.t("settings.models.config.preset.custom")} (${currentNum()})`,
+          label: `${language.t("settings.models.config.preset.custom")} (${shownNumber(p.field, currentNum()!)})`,
         }
       : undefined
   const allOptions = () => {
@@ -50,12 +50,12 @@ export const PresetFieldV2 = (p: PresetFieldProps) => {
           class="w-full"
           type="text"
           appearance="base"
-          inputmode="decimal"
+          inputmode={TOKEN_FIELDS.has(p.field) ? "text" : "decimal"}
           value={p.value()}
           onInput={(event) => (p.commit ?? "input") === "input" && p.onValue(event.currentTarget.value)}
           onChange={(event) => (p.commit ?? "input") === "change" && p.onValue(event.currentTarget.value)}
           onFocus={(event) => event.currentTarget.select()}
-          placeholder={language.t("settings.models.config.defaultPlaceholder")}
+          placeholder={TOKEN_FIELDS.has(p.field) ? "256K" : language.t("settings.models.config.defaultPlaceholder")}
           spellcheck={false}
           autocorrect="off"
           autocomplete="off"

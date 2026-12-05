@@ -2,6 +2,7 @@ export * as Avatar from "./avatar"
 
 /// <reference path="../assets.d.ts" />
 
+import { Directory } from "../util/directory"
 import { createHash, randomUUID } from "node:crypto"
 import fs from "node:fs/promises"
 import path from "node:path"
@@ -132,7 +133,7 @@ export const writeIn = async (
     }
   }
   const root = rootIn(dataDirectory)
-  await fs.mkdir(root, { recursive: true })
+  await Directory.ensure(root)
   const blob = blobPath(root, agentID, hash, format)
   const manifest = manifestPath(root, agentID)
   const blobTemp = `${blob}.tmp-${randomUUID()}`

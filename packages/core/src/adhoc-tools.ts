@@ -1,5 +1,6 @@
 export * as AdhocTools from "./adhoc-tools"
 
+import { Directory } from "./util/directory"
 import fs from "node:fs/promises"
 import { randomUUID } from "node:crypto"
 import path from "node:path"
@@ -75,7 +76,7 @@ const readStored = async (file: string): Promise<Stored> => {
 const lockFile = async (file: string): Promise<() => Promise<void>> => {
   const lock = `${file}.lock`
   const started = Date.now()
-  await fs.mkdir(path.dirname(file), { recursive: true })
+  await Directory.ensure(path.dirname(file))
   while (true) {
     try {
       await fs.mkdir(lock)

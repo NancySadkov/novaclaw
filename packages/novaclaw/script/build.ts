@@ -125,7 +125,10 @@ const allTargets: {
   },
 ]
 
-const targets = singleFlag
+const targetFlag = process.argv.includes("--target") ? process.argv[process.argv.indexOf("--target") + 1] : undefined
+const targets = targetFlag !== undefined
+  ? allTargets.filter((item) => `${item.os === "win32" ? "windows" : item.os}-${item.arch}` === targetFlag && item.abi === undefined && item.avx2 !== false)
+  : singleFlag
   ? allTargets.filter((item) => {
       if (item.os !== process.platform || item.arch !== process.arch) {
         return false

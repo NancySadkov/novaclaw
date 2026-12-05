@@ -801,3 +801,19 @@ describe("a malformed assistant row is an event, not a crash", () => {
     expect(() => mergeNativeMessages(messages, [])).not.toThrow()
   })
 })
+describe("a sound a colleague played", () => {
+  test("lands on its assistant message in order, so the turn can show a player for each", () => {
+    const messages = fold(
+      [assistantMsg("msg_a", 1)],
+      ev("session.next.sounded", { timestamp: 2, sessionID: "ses_1", messageID: "msg_a", sound: { path: "C:/n/sounds/alarm.wav", name: "alarm.wav" }, autoplay: true }),
+      ev("session.next.sounded", { timestamp: 3, sessionID: "ses_1", messageID: "msg_a", sound: { path: "C:/n/song.mp3", name: "song.mp3" }, autoplay: false }),
+      ev("session.next.sounded", { timestamp: 4, sessionID: "ses_1", messageID: "msg_missing", sound: { path: "C:/n/x.mp3", name: "x.mp3" }, autoplay: true }),
+    )
+    const assistant = messages[0] as Extract<SessionMessage, { type: "assistant" }>
+    expect(assistant.sounds).toEqual([
+      { path: "C:/n/sounds/alarm.wav", name: "alarm.wav" },
+      { path: "C:/n/song.mp3", name: "song.mp3" },
+    ])
+    expect(messages.length).toBe(1)
+  })
+})

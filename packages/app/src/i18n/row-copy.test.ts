@@ -16,7 +16,7 @@ const SPLIT = [
   "settings.recovery.row.resetUi",
   "settings.recovery.row.snapshots",
   "settings.confinement.probe",
-  "settings.profile.enabled",
+  "settings.operator.shared",
   "settings.storage.logs.level",
 ]
 
@@ -57,7 +57,7 @@ describe("settings row copy stays scannable", () => {
     let sites = 0
     for (const f of files) {
       const src = fs.readFileSync(path.join(SETTINGS_SRC, f), "utf8")
-      for (const m of src.matchAll(/language\.t\("(settings\.[^"{}]+|officer\.[^"{}]+|policies\.[^"{}]+)"\)/g)) {
+      for (const m of src.matchAll(/(?:language\.|\b)t\("(settings\.[^"{}]+|officer\.[^"{}]+|policies\.[^"{}]+)"\)/g)) {
         sites += 1
         if (typeof t[m[1]!] !== "string") missing.push(`${f}: ${m[1]}`)
       }
@@ -74,7 +74,7 @@ describe("settings row copy stays scannable", () => {
     for (const f of files)
       for (const m of fs
         .readFileSync(path.join(COMPONENTS_SRC, f), "utf8")
-        .matchAll(/language\.t\("([^"{}]+\.more)"\)/g))
+        .matchAll(/(?:language\.|\b)t\("([^"{}]+\.more)"[,)]/g))
         rendered.add(m[1]!)
     const englishMore = Object.keys(t).filter((key) => key.endsWith(".more"))
     expect(englishMore.length).toBeGreaterThan(10)

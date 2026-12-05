@@ -2,8 +2,6 @@ export type StopLedgerAction =
   | "abort"
   /** The click fell through to the form submit (button did not read working). */
   | "submit-path"
-  /** `handleSubmit` itself stopped on an empty composer while working. */
-  | "submit-abort"
   /** `handleSubmit` queued a follow-up while working. */
   | "submit-send"
 

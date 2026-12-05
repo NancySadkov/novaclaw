@@ -9,10 +9,9 @@ const source = () =>
     .join("\n")
 
 describe("the composer Stop control", () => {
-  test("🔴 is a Stop whenever the agent is WORKING, not only when the composer is blank", () => {
-    expect(source(), "the stop predicate moved — re-point this test, do not delete it").toContain(
-      "const stopping = createMemo(() => working())",
-    )
+  test("🔴 the button's face comes from submitButtonOf, whose contract submit-button.test.ts pins", () => {
+    expect(source()).toContain("submitButtonOf({ working: working(), blank: blank(), resuming: resuming(), stopFlight: stopFlight() })")
+    expect(source()).toContain('const stopping = createMemo(() => shownButton() === "stop")')
   })
 
   test("🔴 its click runs abort() — Esc's path — and a stuck stop cannot disable it", () => {

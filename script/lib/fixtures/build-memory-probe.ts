@@ -1,4 +1,4 @@
-import { buildEnvironment, buildMemoryBoundary } from "../build-memory"
+import { BUILD_MEMORY_LIMIT_BYTES, buildEnvironment, buildMemoryBoundary } from "../build-memory"
 import { dlopen } from "bun:ffi"
 
 const MB = 1024 ** 2
@@ -9,13 +9,14 @@ const api = dlopen("kernel32.dll", {
 if (process.argv[2] === "allocate") {
   const boundary = await buildMemoryBoundary()
   const allocations = []
-  for (let i = 0; i < 64; i++) {
+  const attempts = Math.ceil(BUILD_MEMORY_LIMIT_BYTES / (16 * MB)) + 4
+  for (let i = 0; i < attempts; i++) {
     const allocation = api.VirtualAlloc(null, 16 * MB, 0x3000, 4)
     if (!allocation) break
     allocations.push(allocation)
   }
   for (const allocation of allocations) api.VirtualFree(allocation, 0, 0x8000)
-  const result = { denied: allocations.length < 64, allocatedBytes: allocations.length * 16 * MB, ...boundary.read() }
+  const result = { denied: allocations.length < attempts, allocatedBytes: allocations.length * 16 * MB, ...boundary.read() }
   console.log(JSON.stringify(result))
 } else {
   const boundary = await buildMemoryBoundary(1024 * MB)

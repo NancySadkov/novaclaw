@@ -50,6 +50,7 @@ export const DialogNewModel: Component<{
   http: ServerConnection.HttpBase
   directory: string
   initialEndpoint?: string
+  onTrainable?: () => void
 }> = (props) => {
   const dialog = useDialog()
   const language = useLanguage()
@@ -577,6 +578,25 @@ export const DialogNewModel: Component<{
                   runtime store and a user's own entry — a Spark on the LAN, a box at 10.0.0.5 — belongs
                   here exactly as before. On a clean install it renders nothing, which is why the two cards
                   above it are the whole first screen and must remain self-sufficient. */}
+              <Show when={props.onTrainable}>
+                {(open) => (
+                  <button
+                    type="button"
+                    data-action="new-model-trainable"
+                    class="flex flex-col items-start gap-1.5 rounded-xl px-3.5 py-3 text-left ring-1 ring-v2-text-text-accent hover:bg-v2-background-bg-layer-01 transition-colors"
+                    onClick={() => {
+                      dialog.close()
+                      open()()
+                    }}
+                  >
+                    <span class="flex items-center gap-2">
+                      <Icon name="brain" size="normal" class="shrink-0 text-v2-icon-icon-accent" />
+                      <span class="text-[13px] font-semibold text-v2-text-text-base">{t("settings.models.new.trainable.name")}</span>
+                    </span>
+                    <span class="text-[11px] leading-snug text-v2-text-text-faint">{t("settings.models.new.trainable.card")}</span>
+                  </button>
+                )}
+              </Show>
               <button
                 type="button"
                 data-action="new-model-custom"

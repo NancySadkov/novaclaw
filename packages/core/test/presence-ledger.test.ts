@@ -52,11 +52,19 @@ const LEDGER: readonly Entry[] = [
     why: "includes the active segment in a list when it is there; an omission is a shorter list, not a verdict.",
   },
   {
-    file: "core/src/scratch.ts",
+    file: "core/src/train/lora-package.ts",
     kind: "fallback",
     why:
-      "decides whether an officer's id alias still has to be created next to its named scratch folder; a " +
-      "wrong `false` only makes the link attempt fail with EEXIST, which is ignored.",
+      "includes the training dataset in an exported LoRA package when the file is there; a wrong `false` ships the " +
+      "adapter without its dataset, which import already accepts.",
+  },
+  {
+    file: "core/src/train/service.ts",
+    kind: "fallback",
+    why:
+      "picks the next unused `<slug>-N.persona.json` name for a new dataset, and offers the dataset to an export when " +
+      "its file is there; a wrong `false` on the name is the one overwrite risk, reached only on an unreadable folder " +
+      "the write itself then fails on.",
   },
   {
     file: "core/src/session/runner/strict.ts",
@@ -64,6 +72,14 @@ const LEDGER: readonly Entry[] = [
     why:
       "🔴 FIXED 2026-08-19. `fileExists` fed jh's verifier, which turned a `false` into the model- and " +
       "user-facing verdict “file not found: <path>” — a failed verification built on a permission refusal.",
+  },
+  {
+    file: "core/src/train/box.ts",
+    kind: "fallback",
+    why:
+      "offers the user's standard SSH keys that are there (a miss leaves that key unoffered, and ssh reports the " +
+      "refusal), and makes NovaClaw's own key when none is there; a wrong `false` makes ssh-keygen refuse to " +
+      "overwrite the key, which is reported, never a silent new key.",
   },
   {
     file: "core/src/util/kill-tree.ts",

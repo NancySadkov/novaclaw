@@ -11,7 +11,7 @@ name: "tool/db-registry",
 layer: LazyBuiltin.layer({
 definition: new ToolDefinition({
   "name": "registry",
-  "description": "Browse and edit THIS instance's SQLite database directly — the same surface the Developer-mode\nRegistry app gives a person. Use it to inspect or repair state that lives only in the database and\nhas no other tool, after you have established from the log what is actually wrong.\nOps: {op:'tables'} — every table with its row count (start here);\n{op:'rows',table,limit?,offset?} — a page of rows, each with the `rowid` the write ops take;\n{op:'insert',table,values} · {op:'update',table,rowid,values} · {op:'delete',table,rowid}.\nConfiguration tables are read-only here — change settings with `configure`. The\nschema-migration journal is read-only to everyone.\nStored credentials come back redacted — passwords, API tokens, peer tokens and signing keys are\nreplaced with a placeholder, so a value you read here is never one you can use.\nBrowsing is free. Inserting, updating or deleting needs full access, so read first and write once.",
+  "description": "Browse/edit this instance's SQLite database (Developer Registry app surface), for state no other tool reaches, after log shows what is wrong.\nOps: tables (row counts; start here); rows {table,limit?,offset?} (page, each row with rowid for writes);\ninsert {table,values}; update {table,rowid,values}; delete {table,rowid}.\nConfig tables read-only: use configure. Migration journal read-only.\nCredentials come back redacted as placeholders, unusable.\nWrites need full access: read first, write once",
   "inputSchema": {
     "anyOf": [
       {
@@ -40,7 +40,7 @@ definition: new ToolDefinition({
           },
           "table": {
             "type": "string",
-            "description": "Table name, exactly as {op:'tables'} reports it"
+            "description": "Name from tables op"
           },
           "limit": {
             "anyOf": [
@@ -51,7 +51,7 @@ definition: new ToolDefinition({
                 "type": "null"
               }
             ],
-            "description": "Rows to return (default 50)"
+            "description": "Default 50"
           },
           "offset": {
             "anyOf": [
@@ -62,7 +62,7 @@ definition: new ToolDefinition({
                 "type": "null"
               }
             ],
-            "description": "Rows to skip, for paging"
+            "description": "Rows to skip"
           }
         },
         "required": [
@@ -85,7 +85,7 @@ definition: new ToolDefinition({
           },
           "values": {
             "type": "object",
-            "description": "Column → value. Unknown columns are dropped, never interpolated."
+            "description": "Column → value; unknown columns dropped"
           }
         },
         "required": [
@@ -111,7 +111,7 @@ definition: new ToolDefinition({
             "type": "number",
             "allOf": [
               {
-                "description": "The `rowid` {op:'rows'} returned for this row"
+                "description": "rowid from rows op"
               }
             ]
           },

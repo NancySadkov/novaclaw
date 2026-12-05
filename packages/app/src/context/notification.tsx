@@ -14,6 +14,8 @@ import { EventSessionError } from "@novaclaw/sdk/v2"
 import { Persist, persisted } from "@/utils/persist"
 import { sameDirectory } from "@/utils/path-key"
 import { playSoundById } from "@/utils/sound"
+import { playSounded, soundedOf } from "@/apps/visceral-sound"
+import { dismissToast, showToast } from "@/utils/toast"
 import { useGlobal } from "./global"
 import { ServerConnection, useServer } from "./server"
 import { type DraftTab, useTabs } from "./tabs"
@@ -505,8 +507,31 @@ function createServerNotificationState(input: {
     })
   }
 
+  const announceSound = (properties: unknown) => {
+    const sounded = soundedOf(properties)
+    if (sounded === undefined || !sounded.autoplay) return
+    let ended = false
+    let toastID: number | undefined
+    void playSounded(sounded, () => {
+      ended = true
+      if (toastID !== undefined) dismissToast(toastID)
+    }).then((stop) => {
+      if (stop === undefined || ended) return
+      toastID = showToast({
+        title: language.t("visceral.sound.playing", { name: sounded.name }),
+        icon: "play",
+        persistent: true,
+        actions: [{ label: language.t("visceral.sound.stop"), onClick: stop }],
+      })
+    })
+  }
+
   const unsub = serverSDK().event.listen((e) => {
     const event = e.details
+    if ((event.type as string) === "session.next.sounded") {
+      announceSound((event as { properties?: unknown }).properties)
+      return
+    }
     if (event.type === "session.deleted") {
       const sessionID = event.properties.info?.id
       if (sessionID) purgeSession(sessionID)

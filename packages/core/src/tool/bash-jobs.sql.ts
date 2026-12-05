@@ -13,6 +13,9 @@ export const BashJobTable = sqliteTable(
     truncated: integer({ mode: "boolean" }).notNull().default(false),
     time_started: integer().notNull(),
     time_done: integer(),
+    pid: integer(),
+    notify: integer({ mode: "boolean" }).notNull().default(false),
+    notified: integer({ mode: "boolean" }).notNull().default(false),
   },
   (table) => [
     index("bash_job_owner_idx").on(table.owner),

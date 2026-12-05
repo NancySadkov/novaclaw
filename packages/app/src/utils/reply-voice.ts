@@ -1,6 +1,8 @@
 import { createSignal, type Accessor } from "solid-js"
 import * as Timestamp from "@novaclaw/schema/time"
 import { Emotion } from "@novaclaw/core/emotion"
+import { Sentence } from "@novaclaw/core/sentence"
+import { isAsidePart } from "@novaclaw/core/session/notice"
 import { stripAutomatedEcho } from "@novaclaw/core/session/steer-provenance"
 import { EXIT_PART, answerText, exitOutcome } from "@novaclaw/session-ui/v2/answer-text"
 
@@ -10,7 +12,7 @@ export interface SpokenCandidate {
 }
 
 interface AssistantReply extends SpokenCandidate {
-  readonly content?: readonly { readonly type: string; readonly text?: string }[]
+  readonly content?: readonly { readonly type: string; readonly id?: string; readonly text?: string }[]
   readonly acceptedExit?: { readonly result: string }
   readonly emotion?: string
   readonly emotions?: readonly Emotion.SentenceEmotion[]
@@ -32,7 +34,7 @@ export interface SpeechChunk {
 export type SpeechCursor = Map<string, number>
 
 export function writtenSoFar(text: string, from: number): number {
-  return Emotion.sentenceEnds(text, from).at(-1) ?? from
+  return Sentence.ends(text, from).at(-1) ?? from
 }
 
 export function newSpeech(
@@ -45,7 +47,7 @@ export function newSpeech(
     const message = candidate as AssistantReply
     if (message.type !== "assistant" || writtenAt(message) < since) continue
     const say = (text: string, part?: number, from = 0) => {
-      const spoken = Emotion.sentences(text)
+      const spoken = Sentence.split(text)
       if (part !== undefined && spoken.length === 0) {
         chunks.push({ id: message.id, text: "", part, end: from + text.length })
         return
@@ -60,17 +62,19 @@ export function newSpeech(
     }
     const parts = message.content ?? []
     const finished = message.time?.completed !== undefined
-    parts.forEach((part, index) => {
-      if (part.type !== "text" || typeof part.text !== "string") return
+    for (const [index, part] of parts.entries()) {
+      if (part.type !== "text" || typeof part.text !== "string") continue
       const written = stripAutomatedEcho(part.text)
       const key = `${message.id}:${index}`
       const from = Math.min(cursor.get(key) ?? 0, written.length)
-      const closed = finished || index < parts.length - 1
-      const end = closed ? written.length : writtenSoFar(written, from)
-      if (end <= from) return
-      cursor.set(key, end)
-      say(written.slice(from, end), index, from)
-    })
+      const movedOn = parts.slice(index + 1).some((later) => !isAsidePart(later))
+      const end = finished || movedOn ? written.length : writtenSoFar(written, from)
+      if (end > from) {
+        cursor.set(key, end)
+        say(written.slice(from, end), index, from)
+      }
+      if (Sentence.hasWords(written.slice(end))) break
+    }
     const exitKey = `${message.id}:exit`
     const outcome = finished && !cursor.has(exitKey) ? exitOutcome(message) : undefined
     if (outcome !== undefined) {
@@ -100,6 +104,14 @@ export const currentEmotion = (messages: readonly SpokenCandidate[]): string | u
   for (let index = messages.length - 1; index >= 0; index--) {
     const message = messages[index] as AssistantReply
     if (message.type === "assistant" && message.emotion) return message.emotion
+  }
+  return undefined
+}
+
+export const emotionMark = (messages: readonly SpokenCandidate[]): string | undefined => {
+  for (let index = messages.length - 1; index >= 0; index--) {
+    const message = messages[index] as AssistantReply
+    if (message.type === "assistant" && message.emotion) return message.id
   }
   return undefined
 }

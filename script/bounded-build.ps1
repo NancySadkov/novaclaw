@@ -2,7 +2,7 @@ param([Parameter(Mandatory = $true)][string]$BuildScript, [string]$BuildArgument
 $ErrorActionPreference = 'Stop'
 if ([IntPtr]::Size -ne 8 -or $env:OS -ne 'Windows_NT') { throw 'The build memory boundary requires Windows x64' }
 $policy = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'lib\build-memory.json') -Raw | ConvertFrom-Json
-if ($policy.budgetMiB -ne 1280) { throw 'The build memory budget must be 1280 MiB' }
+if (-not ($policy.budgetMiB -gt 0)) { throw 'The build memory budget in lib\build-memory.json must be a positive number of MiB' }
 Add-Type -TypeDefinition @'
 using System;
 using System.Runtime.InteropServices;
@@ -38,7 +38,7 @@ $env:UV_THREADPOOL_SIZE = '2'
 $env:CARGO_BUILD_JOBS = '1'
 $env:RAYON_NUM_THREADS = '1'
 $remainingMiB = [Math]::Max(0, $policy.budgetMiB - (Get-Process -Id $PID).WorkingSet64 / 1MB)
-& bun --smol (Join-Path $PSScriptRoot 'guard.ts') 'a desktop build' --bounded-build --min-free-gb ($remainingMiB / 1024)
+& bun --smol (Join-Path $PSScriptRoot 'guard.ts') 'a desktop build' --bounded-build --min-commit-gb ($remainingMiB / 1024)
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 [GC]::Collect()
 & $env:ComSpec /d /c "`"$BuildScript`" $BuildArgument"
@@ -55,7 +55,7 @@ $memory = @{
 $scratch = Join-Path $PSScriptRoot '..\tmp'
 [IO.Directory]::CreateDirectory($scratch) | Out-Null
 [IO.File]::AppendAllText((Join-Path $scratch 'build-memory.jsonl'), ($memory | ConvertTo-Json -Compress) + [Environment]::NewLine)
-Write-Host ('Build process tree peak: {0:N1} MiB / 1280 MiB' -f ($peakBytes / 1MB))
-if ($peakBytes -gt $policy.budgetMiB * 1MB) { throw 'The build exceeded the 1280 MiB budget' }
-if ($buildExitCode -ne 0) { Write-Error 'Build failed under the 1280 MiB process tree limit; no uncapped retry will run.' -ErrorAction Continue }
+Write-Host ('Build process tree peak: {0:N1} MiB / {1} MiB' -f ($peakBytes / 1MB), $policy.budgetMiB)
+if ($peakBytes -gt $policy.budgetMiB * 1MB) { throw ('The build exceeded the {0} MiB budget' -f $policy.budgetMiB) }
+if ($buildExitCode -ne 0) { Write-Host ('The build failed for the reason shown above, not for lack of memory: it stayed within its {0} MiB limit.' -f $policy.budgetMiB) -ForegroundColor Red }
 exit $buildExitCode

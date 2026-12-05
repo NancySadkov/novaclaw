@@ -54,7 +54,7 @@ export const decide = (state: HostState | undefined, now: number, limits?: Limit
       kind: "deny",
       reason:
         `Daily read limit reached for this site (${rolled.count}/${dailyLimit} today). This cap keeps our ` +
-        `traffic in the range of a person reading, so the user's IP is never banned for a runaway agent. ` +
+        `traffic in the range of a person reading, so the operator's IP is never banned for a runaway agent. ` +
         `Use what you already fetched, cite a different source, or resume tomorrow.`,
     }
 

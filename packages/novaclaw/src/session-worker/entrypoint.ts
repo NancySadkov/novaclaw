@@ -16,6 +16,7 @@ import { OpenSpans } from "@novaclaw/core/util/open-spans"
 import { errorChain } from "@novaclaw/core/util/error"
 import { ConnectionPermit } from "@novaclaw/core/database/connection-permit"
 import { Global } from "@novaclaw/core/global"
+import { ProcessJob } from "@novaclaw/core/util/process-job"
 import path from "node:path"
 
 export interface Context {
@@ -56,6 +57,12 @@ export async function run(input: Input): Promise<"settled" | "yielded" | "interr
   console.log = stderr
   console.info = stderr
   console.debug = stderr
+  const containment = ProcessJob.adopt()
+  if (containment === "degraded")
+    stderr(
+      `[process-job] session worker ${process.pid} could not join its own job object: a process its tools ` +
+        `detach will outlive the session until the instance stops.`,
+    )
   const iterator = SessionWorkerFraming.lines(process.stdin)[Symbol.asyncIterator]()
   const first = await iterator.next()
   if (first.done) throw new Error("session worker stdin closed before start")

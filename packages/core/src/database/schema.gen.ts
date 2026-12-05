@@ -5,6 +5,21 @@ export default {
   up(tx) {
     return Effect.gen(function* () {
       yield* tx.run(`
+        CREATE TABLE \`session_affect\` (
+          \`session_id\` text PRIMARY KEY,
+          \`state\` text NOT NULL,
+          \`updated_at\` integer NOT NULL
+        );
+      `)
+      yield* tx.run(`
+        CREATE TABLE \`session_stimulus\` (
+          \`id\` integer PRIMARY KEY AUTOINCREMENT,
+          \`session_id\` text NOT NULL,
+          \`stimulus\` text NOT NULL,
+          \`at\` integer NOT NULL
+        );
+      `)
+      yield* tx.run(`
         CREATE TABLE \`agent_stuck_counter\` (
           \`agent\` text PRIMARY KEY,
           \`count\` integer NOT NULL,
@@ -107,6 +122,33 @@ export default {
         );
       `)
       yield* tx.run(`
+        CREATE TABLE \`agent_diary_earlier\` (
+          \`id\` integer PRIMARY KEY AUTOINCREMENT,
+          \`agent\` text NOT NULL,
+          \`day\` text NOT NULL,
+          \`text\` text NOT NULL,
+          \`kind\` text NOT NULL,
+          \`replaced\` integer NOT NULL
+        );
+      `)
+      yield* tx.run(`
+        CREATE TABLE \`agent_diary\` (
+          \`agent\` text NOT NULL,
+          \`day\` text NOT NULL,
+          \`text\` text NOT NULL,
+          \`created\` integer NOT NULL,
+          \`updated\` integer NOT NULL,
+          \`rewrite\` integer DEFAULT false NOT NULL,
+          CONSTRAINT \`agent_diary_pk\` PRIMARY KEY(\`agent\`, \`day\`)
+        );
+      `)
+      yield* tx.run(`
+        CREATE TABLE \`instance_clock\` (
+          \`id\` integer PRIMARY KEY,
+          \`offset_ms\` integer NOT NULL
+        );
+      `)
+      yield* tx.run(`
         CREATE TABLE \`model_prefix_cache\` (
           \`id\` text PRIMARY KEY,
           \`model\` text NOT NULL,
@@ -123,6 +165,33 @@ export default {
           \`occurrence\` text NOT NULL,
           \`fired_at\` integer NOT NULL,
           CONSTRAINT \`session_nudge_delivery_pk\` PRIMARY KEY(\`session_id\`, \`nudge_id\`)
+        );
+      `)
+      yield* tx.run(`
+        CREATE TABLE \`instance_operator\` (
+          \`id\` integer PRIMARY KEY,
+          \`birthdate\` text,
+          \`about\` text,
+          \`shared\` integer DEFAULT true NOT NULL,
+          \`secret_question\` text,
+          \`secret_answer_hash\` text
+        );
+      `)
+      yield* tx.run(`
+        CREATE TABLE \`agent_reminder\` (
+          \`agent\` text NOT NULL,
+          \`id\` integer NOT NULL,
+          \`session_id\` text NOT NULL,
+          \`kind\` text NOT NULL,
+          \`description\` text NOT NULL,
+          \`every_seconds\` integer,
+          \`repeat\` text,
+          \`anchor_day\` integer,
+          \`due_at\` integer NOT NULL,
+          \`state\` text NOT NULL,
+          \`created\` integer NOT NULL,
+          \`fired_at\` integer,
+          CONSTRAINT \`agent_reminder_pk\` PRIMARY KEY(\`agent\`, \`id\`)
         );
       `)
       yield* tx.run(`
@@ -186,7 +255,107 @@ export default {
           \`output\` text DEFAULT '' NOT NULL,
           \`truncated\` integer DEFAULT false NOT NULL,
           \`time_started\` integer NOT NULL,
-          \`time_done\` integer
+          \`time_done\` integer,
+          \`pid\` integer,
+          \`notify\` integer DEFAULT false NOT NULL,
+          \`notified\` integer DEFAULT false NOT NULL
+        );
+      `)
+      yield* tx.run(`
+        CREATE TABLE \`train_memory\` (
+          \`id\` text PRIMARY KEY,
+          \`agent\` text NOT NULL,
+          \`run\` text,
+          \`kind\` text NOT NULL,
+          \`from_day\` text NOT NULL,
+          \`to_day\` text NOT NULL,
+          \`path\` text NOT NULL,
+          \`examples\` integer NOT NULL,
+          \`edits\` text,
+          \`folded_into\` text,
+          \`created\` integer NOT NULL
+        );
+      `)
+      yield* tx.run(`
+        CREATE TABLE \`train_pipeline\` (
+          \`model\` text PRIMARY KEY,
+          \`definition\` text NOT NULL,
+          \`updated\` integer NOT NULL,
+          \`checked\` integer,
+          \`alive\` integer,
+          \`check_detail\` text
+        );
+      `)
+      yield* tx.run(`
+        CREATE TABLE \`train_plan\` (
+          \`agent\` text PRIMARY KEY,
+          \`model\` text NOT NULL,
+          \`sleep_at\` text,
+          \`enabled\` integer DEFAULT true NOT NULL,
+          \`adapter\` text,
+          \`served_model\` text,
+          \`trained_through\` text,
+          \`last_sleep_day\` text,
+          \`experienced_until\` integer,
+          \`identity\` text,
+          \`memory_budget\` integer,
+          \`hold\` integer DEFAULT false NOT NULL,
+          \`candidate\` text,
+          \`self_access\` integer DEFAULT true NOT NULL,
+          \`baked\` text,
+          \`persona_file\` text,
+          \`persona_at\` integer,
+          \`dataset_file\` text,
+          \`dataset_hash\` text,
+          \`no_think_share\` integer,
+          \`epochs\` integer,
+          \`erase_identity\` integer DEFAULT false NOT NULL,
+          \`test_after\` integer DEFAULT false NOT NULL,
+          \`unlearn\` integer DEFAULT false NOT NULL,
+          \`unlearn_phrases\` text,
+          \`updated\` integer NOT NULL
+        );
+      `)
+      yield* tx.run(`
+        CREATE TABLE \`train_run\` (
+          \`id\` text PRIMARY KEY,
+          \`agent\` text NOT NULL,
+          \`model\` text NOT NULL,
+          \`kind\` text NOT NULL,
+          \`state\` text NOT NULL,
+          \`step\` text,
+          \`progress\` real,
+          \`loss\` real,
+          \`validation_loss\` real,
+          \`epochs\` integer,
+          \`continues\` text,
+          \`message\` text,
+          \`dataset\` text,
+          \`examples\` integer,
+          \`adapter\` text,
+          \`adapter_removed\` integer DEFAULT false NOT NULL,
+          \`previous_adapter\` text,
+          \`covers_from\` text,
+          \`covers_to\` text,
+          \`log\` text DEFAULT '' NOT NULL,
+          \`materials\` text,
+          \`probe\` text,
+          \`test_target\` text,
+          \`benchmark\` text,
+          \`score\` real,
+          \`score_of\` integer,
+          \`cancel_requested\` integer DEFAULT false NOT NULL,
+          \`attempt\` integer DEFAULT 1 NOT NULL,
+          \`started\` integer NOT NULL,
+          \`finished\` integer
+        );
+      `)
+      yield* tx.run(`
+        CREATE TABLE \`session_restraint\` (
+          \`session_id\` text PRIMARY KEY,
+          \`held\` integer DEFAULT false NOT NULL,
+          \`muted\` integer DEFAULT false NOT NULL,
+          \`updated_at\` integer NOT NULL
         );
       `)
       yield* tx.run(`
@@ -196,6 +365,13 @@ export default {
           \`source\` text NOT NULL,
           \`text\` text NOT NULL,
           \`at\` integer NOT NULL
+        );
+      `)
+      yield* tx.run(`
+        CREATE TABLE \`touch_kind\` (
+          \`id\` text PRIMARY KEY,
+          \`kind\` text NOT NULL,
+          \`updated_at\` integer NOT NULL
         );
       `)
       yield* tx.run(`
@@ -780,6 +956,7 @@ export default {
           \`revision\` integer DEFAULT 1 NOT NULL
         );
       `)
+      yield* tx.run(`CREATE INDEX \`session_stimulus_session_idx\` ON \`session_stimulus\` (\`session_id\`);`)
       yield* tx.run(
         `CREATE INDEX \`agent_retirement_agent_at_idx\` ON \`agent_retirement\` (\`agent\`,\`retired_at\`);`,
       )
@@ -790,8 +967,12 @@ export default {
         `CREATE INDEX \`community_direct_message_peer_idx\` ON \`community_direct_message\` (\`peer\`,\`received_at\`);`,
       )
       yield* tx.run(
+        `CREATE INDEX \`agent_diary_earlier_agent_day_idx\` ON \`agent_diary_earlier\` (\`agent\`,\`day\`);`,
+      )
+      yield* tx.run(
         `CREATE INDEX \`model_prefix_cache_model_expires_idx\` ON \`model_prefix_cache\` (\`model\`,\`expires_at\`);`,
       )
+      yield* tx.run(`CREATE INDEX \`agent_reminder_due_idx\` ON \`agent_reminder\` (\`state\`,\`due_at\`);`)
       yield* tx.run(
         `CREATE INDEX \`session_quality_check_session_idx\` ON \`session_quality_check\` (\`session_id\`,\`time_created\`);`,
       )
@@ -804,6 +985,9 @@ export default {
       yield* tx.run(`CREATE INDEX \`bash_job_owner_idx\` ON \`bash_job\` (\`owner\`);`)
       yield* tx.run(`CREATE INDEX \`bash_job_status_idx\` ON \`bash_job\` (\`status\`);`)
       yield* tx.run(`CREATE INDEX \`bash_job_time_started_idx\` ON \`bash_job\` (\`time_started\`);`)
+      yield* tx.run(`CREATE INDEX \`train_memory_agent_idx\` ON \`train_memory\` (\`agent\`,\`from_day\`);`)
+      yield* tx.run(`CREATE INDEX \`train_run_agent_idx\` ON \`train_run\` (\`agent\`,\`started\`);`)
+      yield* tx.run(`CREATE INDEX \`train_run_state_idx\` ON \`train_run\` (\`state\`);`)
       yield* tx.run(`CREATE INDEX \`session_sense_session_idx\` ON \`session_sense\` (\`session_id\`);`)
       yield* tx.run(`CREATE INDEX \`community_announcement_at_idx\` ON \`community_announcement\` (\`claimed_at\`);`)
       yield* tx.run(`CREATE INDEX \`community_answered_at_idx\` ON \`community_answered\` (\`at\`);`)

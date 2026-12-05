@@ -36,8 +36,8 @@ export const rankOf = (model: { readonly taxonomy?: Taxonomy | undefined }): Ran
 export const label = (taxonomy: Taxonomy): string =>
   taxonomy === "smart" ? "Smart" : taxonomy === "usual" ? "Usual" : taxonomy === "fast" ? "Fast" : "Special"
 
-export const autoSelectable = (model: { readonly taxonomy?: Taxonomy | undefined }): boolean =>
-  rankOf(model) !== undefined
+export const autoSelectable = (model: { readonly taxonomy?: Taxonomy | undefined; readonly lora?: unknown }): boolean =>
+  model.lora === undefined && rankOf(model) !== undefined
 
 export const satisfies = (have: Rank, want: Requirement): boolean => ORDER[have] >= ORDER[want]
 

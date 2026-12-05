@@ -2,6 +2,7 @@ import { describe, expect } from "bun:test"
 import { Effect } from "effect"
 import { Database } from "@novaclaw/core/database/database"
 import { DbRegistry } from "@novaclaw/core/db-registry"
+import { Diary } from "@novaclaw/core/diary"
 import { AppNodeBuilder } from "@novaclaw/core/effect/app-node-builder"
 import { LayerNode } from "@novaclaw/core/effect/layer-node"
 import { SettingsConfigStore } from "@novaclaw/core/settings-config-store"
@@ -28,25 +29,25 @@ describe("DbRegistry", () => {
     Effect.gen(function* () {
       const store = yield* SettingsConfigStore.Service
       yield* store.set("snapshots", false)
-      yield* store.set("username", "before-edit")
+      yield* store.set("folder_bookmarks", ["before-edit"])
 
       const page = yield* DbRegistry.rows({ table: "runtime_setting", limit: 10 })
       expect(page.rowCount).toBe(2)
       expect(page.columns).toContain("key")
       expect(page.columns).toContain("value")
-      const usernameRow = page.rows.find((row) => row.values.key === "username")!
-      expect(usernameRow).toBeDefined()
-      expect(String(usernameRow.values.value)).toContain("before-edit")
+      const bookmarkRow = page.rows.find((row) => row.values.key === "folder_bookmarks")!
+      expect(bookmarkRow).toBeDefined()
+      expect(String(bookmarkRow.values.value)).toContain("before-edit")
 
       yield* DbRegistry.updateRow({
         table: "runtime_setting",
-        rowid: usernameRow.rowid,
-        values: { value: JSON.stringify("after-edit"), ignored_column: "dropped" },
+        rowid: bookmarkRow.rowid,
+        values: { value: JSON.stringify(["after-edit"]), ignored_column: "dropped" },
       })
-      expect((yield* store.all()).username).toBe("after-edit")
+      expect((yield* store.all()).folder_bookmarks).toEqual(["after-edit"])
 
-      yield* DbRegistry.deleteRow({ table: "runtime_setting", rowid: usernameRow.rowid })
-      expect((yield* store.all()).username).toBeUndefined()
+      yield* DbRegistry.deleteRow({ table: "runtime_setting", rowid: bookmarkRow.rowid })
+      expect((yield* store.all()).folder_bookmarks).toBeUndefined()
       expect((yield* DbRegistry.rows({ table: "runtime_setting" })).rowCount).toBe(1)
     }),
   )
@@ -110,17 +111,35 @@ describe("DbRegistry", () => {
         (yield* DbRegistry.rows({ table: "data_migration" })).rows.find((row) => row.rowid === probe!.rowid)?.values
           .time_completed,
       ).toBe(2)
+      const before = (yield* DbRegistry.rows({ table: "data_migration" })).rowCount
       yield* DbRegistry.deleteRow({ table: "data_migration", rowid: probe!.rowid })
-      expect((yield* DbRegistry.rows({ table: "data_migration" })).rowCount).toBe(0)
+      const remaining = yield* DbRegistry.rows({ table: "data_migration" })
+      expect(remaining.rowCount).toBe(before - 1)
+      expect(remaining.rows.some((row) => row.values.name === "registry-guard-probe")).toBe(false)
+    }),
+  )
+
+  it.effect("🔴 no AGENT may read or change any colleague's memory through the registry; a developer still may", () =>
+    Effect.gen(function* () {
+      const { db } = yield* Database.Service
+      yield* Diary.store(db).remember("agt_00000000000000aa", "gate code 4417", Diary.DEFAULT_CAPS, Date.now())
+      for (const table of DbRegistry.privateTables()) {
+        const read = yield* DbRegistry.rows({ table, reader: "agent" }).pipe(Effect.flip)
+        expect(read.message).toContain("own diary")
+        const write = yield* DbRegistry.deleteRow({ table, rowid: 1, writer: "agent" }).pipe(Effect.flip)
+        expect(write.message).toContain("own diary")
+        expect((yield* DbRegistry.rows({ table })).rowCount).toBe(1)
+      }
+      expect([...DbRegistry.privateTables()].sort()).toEqual(["agent_diary"])
     }),
   )
 
   it.effect("an AGENT may not write a config-backed table; a developer still may", () =>
     Effect.gen(function* () {
       const store = yield* SettingsConfigStore.Service
-      yield* store.set("username", "set-by-developer")
+      yield* store.set("folder_bookmarks", ["set-by-developer"])
       const row = (yield* DbRegistry.rows({ table: "runtime_setting" })).rows.find(
-        (row) => row.values.key === "username",
+        (row) => row.values.key === "folder_bookmarks",
       )!
       expect(row).toBeDefined()
 
@@ -128,7 +147,7 @@ describe("DbRegistry", () => {
         update: DbRegistry.updateRow({
           table: "runtime_setting",
           rowid: row.rowid,
-          values: { value: JSON.stringify("set-by-agent") },
+          values: { value: JSON.stringify(["set-by-agent"]) },
           writer: "agent",
         }),
         insert: DbRegistry.insertRow({
@@ -143,14 +162,14 @@ describe("DbRegistry", () => {
         expect(`${what}:${error._tag}`).toBe(`${what}:DbRegistry.RegistryError`)
         expect(error.message).toContain("`configure`")
       }
-      expect((yield* store.all()).username).toBe("set-by-developer")
+      expect((yield* store.all()).folder_bookmarks).toEqual(["set-by-developer"])
 
       yield* DbRegistry.updateRow({
         table: "runtime_setting",
         rowid: row.rowid,
-        values: { value: JSON.stringify("still-editable") },
+        values: { value: JSON.stringify(["still-editable"]) },
       })
-      expect((yield* store.all()).username).toBe("still-editable")
+      expect((yield* store.all()).folder_bookmarks).toEqual(["still-editable"])
 
       yield* DbRegistry.insertRow({
         table: "data_migration",

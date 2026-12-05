@@ -15,6 +15,8 @@ export const DEFAULT_IMAGE_LIMIT = Model.DEFAULT_IMAGE_LIMIT
 
 export const Taxonomy = Model.Taxonomy
 export type Taxonomy = Model.Taxonomy
+export const Lora = Model.Lora
+export type Lora = Model.Lora
 export const Rank = Model.Rank
 export type Rank = Model.Rank
 export const Requirement = Model.Requirement

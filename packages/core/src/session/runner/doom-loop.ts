@@ -1,7 +1,9 @@
 
+import { AnnouncedTool } from "../../announced-tool"
 import type { SessionMessage } from "../message"
 import { lastRealUserIndex } from "../steer-provenance"
 import { displayPath } from "../../util/path"
+import { isMutedPart, isVisceralPart } from "../notice"
 import type { SessionExecutionAttempt } from "../execution-attempt"
 
 export const DOOM_LOOP_THRESHOLD = 3
@@ -33,7 +35,7 @@ export function redirectMessage(call: ToolCallRef, threshold: number = DOOM_LOOP
   return (
     `You have called \`${call.name}\` with identical arguments ${threshold} times in a row with no change in ` +
     `result — this is a loop. Stop repeating it. Re-read the most recent output or error carefully, then either ` +
-    `try a genuinely different approach (a different tool, command, or arguments) or ask the user a specific ` +
+    `try a genuinely different approach (a different tool, command, or arguments) or ask the operator a specific ` +
     `question. Do not call \`${call.name}\` with the same arguments again.`
   )
 }
@@ -111,21 +113,12 @@ export function failureStreakMessage(streak: FailureStreak): string {
   return (
     `The last ${streak.count} tool calls to the same target (\`${streak.name}\`${
       streak.target ? ` → ${displayPath(streak.target)}` : ""
-    }) failed the same way. Stop repeating it — read the error, change your approach, or tell the user ` +
+    }) failed the same way. Stop repeating it — read the error, change your approach, or tell the operator ` +
     `what's blocking you.`
   )
 }
 
-export const EMPTY_TURN_RECOVERY =
-  "Your last turn ended with no reply and no tool call. If you meant to call a tool and it did not " +
-  "run, issue it again now as a proper tool call. Otherwise finish with a short, verified summary."
-
-export const EMPTY_TURN_DIAGNOSTIC =
-  "The model produced two turns in a row with no reply and no tool call. This usually means the model " +
-  "server is dropping tool calls emitted on the reasoning channel — enable a reasoning parser (e.g. " +
-  "vLLM `--reasoning-parser`) or disable thinking for tool turns."
-
-export const announcedToolButCalledNone = (context: readonly SessionMessage.Message[]): boolean => {
+export const unansweredReply = (context: readonly SessionMessage.Message[]): string | undefined => {
   let lastAssistant: SessionMessage.Assistant | undefined
   for (let i = context.length - 1; i >= 0; i--) {
     const message = context[i]!
@@ -134,24 +127,23 @@ export const announcedToolButCalledNone = (context: readonly SessionMessage.Mess
       break
     }
   }
-  if (!lastAssistant || lastAssistant.error !== undefined) return false
-  if (lastAssistant.content.some((part) => part.type === "tool")) return false
+  if (!lastAssistant || lastAssistant.error !== undefined) return undefined
+  if (lastAssistant.content.some((part) => part.type === "tool")) return undefined
   const text = lastAssistant.content
     .filter((part): part is Extract<typeof part, { type: "text" }> => part.type === "text")
     .map((part) => part.text)
     .join("\n")
     .trim()
-  if (text === "") return false
-  if (text.endsWith(":")) return true
-  const tail = text.slice(-160).toLowerCase()
-  return /(?:^|[.!?]\s|\n)\s*(?:first,?\s+)?(?:let me|i'll|i will|i am going to|i'm going to|next,? i)\b[^.!?]*[.!?]?\s*$/.test(
-    tail,
-  )
+  return text === "" ? undefined : text
 }
 
-export const ANNOUNCED_TOOL_RECOVERY =
-  "Your last turn said what you were about to do but did not actually call a tool, so nothing ran. " +
-  "Issue that tool call now as a real tool call — do not describe it, and do not restate the plan."
+export const announcedToolButCalledNone = (
+  context: readonly SessionMessage.Message[],
+  phrases: readonly string[] = AnnouncedTool.DEFAULT_PHRASES,
+): boolean => {
+  const text = unansweredReply(context)
+  return text !== undefined && AnnouncedTool.announces(text, phrases) !== undefined
+}
 
 export const lastAssistantText = (context: readonly SessionMessage.Message[]): string => {
   for (let i = context.length - 1; i >= 0; i--) {
@@ -214,5 +206,8 @@ export const isEmptyAssistantTurn = (context: readonly SessionMessage.Message[])
   if (!lastAssistant || lastAssistant.error !== undefined) return false
   const hasText = lastAssistant.content.some((part) => part.type === "text" && part.text.trim() !== "")
   const hasTool = lastAssistant.content.some((part) => part.type === "tool")
-  return !hasText && !hasTool
+  const acted = lastAssistant.content.some(
+    (part) => part.type === "reasoning" && (isVisceralPart(part.id) || isMutedPart(part.id)),
+  )
+  return !hasText && !hasTool && !acted
 }

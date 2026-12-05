@@ -1,5 +1,6 @@
 export * as TaskConstraint from "./task-constraint"
 
+import { Directory } from "../../util/directory"
 import { Effect } from "effect"
 import fs from "node:fs"
 import { createRequire } from "node:module"
@@ -103,7 +104,7 @@ const restore = (guard: CommentOnlyGuard, rel: string, entry: Entry | undefined)
     } catch {}
     return
   }
-  fs.mkdirSync(path.dirname(absolute), { recursive: true })
+  Directory.ensureSync(path.dirname(absolute))
   fs.writeFileSync(absolute, entry.allowedSource, "utf8")
 }
 

@@ -1,8 +1,10 @@
 export * as Recipe from "./recipe"
 
+import { Directory } from "./util/directory"
 import { constants, statSync } from "node:fs"
 import fs from "node:fs/promises"
 import path from "node:path"
+import { ProcessClaim } from "./util/process-claim"
 import { randomUUID } from "node:crypto"
 import { deflateRawSync, inflateRawSync } from "node:zlib"
 import { Global } from "./global"
@@ -53,9 +55,9 @@ export const rootIn = (dataDirectory: string) => path.join(dataDirectory, "recip
 const recipesRoot = (options?: Options) => options?.root ?? rootIn(Global.Path.data)
 
 const acquireSlugLease = async (root: string, slug: string): Promise<() => Promise<void>> => {
-  await fs.mkdir(root, { recursive: true })
+  await Directory.ensure(root)
   const lock = path.join(root, `.${slug}.recipe-write`)
-  const owner = JSON.stringify({ pid: process.pid, token: randomUUID() })
+  const owner = JSON.stringify({ ...ProcessClaim.mine(), token: randomUUID() })
   while (true) {
     const handle = await fs.open(lock, "wx").catch(async (error) => {
       if (error instanceof Error && "code" in error && error.code === "EEXIST") return undefined
@@ -99,12 +101,9 @@ const acquireSlugLease = async (root: string, slug: string): Promise<() => Promi
           if (typeof parsed !== "object" || parsed === null || !("pid" in parsed)) return "invalid"
           const pid = parsed.pid
           if (typeof pid !== "number" || !Number.isSafeInteger(pid) || pid <= 0) return "invalid"
-          try {
-            process.kill(pid, 0)
-            return "live"
-          } catch (error) {
-            return error instanceof Error && "code" in error && error.code === "ESRCH" ? "dead" : "live"
-          }
+          const startedAt = "startedAt" in parsed && typeof parsed.startedAt === "number" ? parsed.startedAt : undefined
+          const live = startedAt === undefined ? ProcessClaim.pidAlive(pid) : ProcessClaim.held({ pid, startedAt })
+          return live ? "live" : "dead"
         } catch {
           return "invalid"
         }
@@ -648,7 +647,7 @@ export async function save(input: SaveInput, options?: Options): Promise<RecipeR
   const release = claim?.release ?? (await acquireSlugLease(root, slug))
   try {
     const dir = path.join(root, savedSlug)
-    await fs.mkdir(dir, { recursive: true })
+    await Directory.ensure(dir)
     const file = path.join(dir, RECIPE_FILE)
     const existing = await fs.readFile(file, "utf8").catch(() => undefined)
     const source = existing === undefined ? initialSource : edit(existing, fields)
@@ -1164,7 +1163,7 @@ export async function importArchive(archive: Uint8Array, options?: Options & { s
   const wanted = options?.slug?.trim() || slugify(parsed.name ?? "") || "imported-recipe"
   if (!isValidSlug(wanted)) throw new Error(`Invalid recipe id: ${wanted}`)
   const root = recipesRoot(options)
-  await fs.mkdir(root, { recursive: true })
+  await Directory.ensure(root)
   const claim = await requireClaimedSlug(root, wanted)
   const staging = path.join(root, `.${claim.slug}.recipe-stage-${randomUUID()}`)
   const target = path.join(root, claim.slug)
@@ -1172,11 +1171,11 @@ export async function importArchive(archive: Uint8Array, options?: Options & { s
   try {
     await fs.mkdir(staging)
     for (const entry of entries.filter((entry) => entry.directory).sort((a, b) => a.name.length - b.name.length))
-      await fs.mkdir(path.join(staging, ...entry.name.split("/")), { recursive: true })
+      await Directory.ensure(path.join(staging, ...entry.name.split("/")))
     const files = entries.filter((entry) => !entry.directory && entry.name !== RECIPE_FILE)
     for (const entry of [...files, manifest]) {
       const destination = path.join(staging, ...entry.name.split("/"))
-      await fs.mkdir(path.dirname(destination), { recursive: true })
+      await Directory.ensure(path.dirname(destination))
       await fs.writeFile(destination, entry.bytes, { flag: "wx" })
     }
     await fs.rename(staging, target)
@@ -1198,7 +1197,7 @@ export async function importSource(source: string, options?: Options & { slug?: 
   const wanted = options?.slug?.trim() || slugify(parsed.name)
   if (!isValidSlug(wanted)) throw new Error(`Invalid recipe id: ${wanted}`)
   const root = recipesRoot(options)
-  await fs.mkdir(root, { recursive: true })
+  await Directory.ensure(root)
   const claim = await requireClaimedSlug(root, wanted)
   const target = path.join(root, claim.slug)
   let created = false
@@ -1277,7 +1276,7 @@ export async function materialize(slug: string, into: string, options?: Options)
   const destination = path.resolve(into)
   if (containsCanonical(sourceBoundary, destination))
     throw new Error(`Recipe "${slug}" cannot cook inside its own source folder`)
-  await fs.mkdir(destination, { recursive: true })
+  await Directory.ensure(destination)
   const inventory = await assetInventory(recipeDir)
   if (inventory === undefined) throw new Error(`Recipe "${slug}" assets could not be read`)
 

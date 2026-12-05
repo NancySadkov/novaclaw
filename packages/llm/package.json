@@ -12,6 +12,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./route": "./src/route/index.ts",
+    "./base64": "./src/base64.ts",
     "./protocols/anthropic-messages": "./src/protocols/anthropic-messages.ts",
     "./protocols/openai-chat": "./src/protocols/openai-chat.ts",
   "./protocols/openai-compatible-chat": "./src/protocols/openai-compatible-chat.ts",

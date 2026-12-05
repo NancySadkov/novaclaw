@@ -1,5 +1,6 @@
 export * as Trash from "./trash"
 
+import { Directory } from "./util/directory"
 import fs from "fs/promises"
 import path from "path"
 import { Global } from "./global"
@@ -67,7 +68,7 @@ export async function trashPath(originalAbs: string, options?: Options): Promise
     type: stat.isDirectory() ? "directory" : "file",
   }
 
-  await fs.mkdir(dir, { recursive: true })
+  await Directory.ensure(dir)
   const writeEntry =
     options?.writeEntryFn ?? ((target: string, contents: string) => fs.writeFile(target, contents, "utf8"))
   await writeEntry(path.join(dir, "entry.json"), JSON.stringify(entry, null, 2))
@@ -108,7 +109,7 @@ export async function restore(id: string, input?: { overwrite?: boolean }, optio
     const now = (options?.now ?? (() => new Date()))()
     target = `${entry.originalPath}.restored-${now.getTime()}`
   }
-  await fs.mkdir(path.dirname(target), { recursive: true })
+  await Directory.ensure(path.dirname(target))
   await move(path.join(dir, "payload"), target, options)
   await fs.rm(dir, { recursive: true, force: true })
   await sweepRetention(options)

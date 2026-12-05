@@ -12,6 +12,7 @@ import { SessionStore } from "./session/store"
 import { SessionEffectiveConfig } from "./session/effective-config"
 import { ToolPolicy } from "./tool-policy"
 import { SessionPolicyDecisionTable } from "./tool-policy.sql"
+import { Restraint } from "./visceral/restraint"
 
 
 export interface ScreenInput {
@@ -177,6 +178,8 @@ export const layer = Layer.effect(
         .pipe(Effect.orDie)
 
     const screen: Interface["screen"] = Effect.fn("ToolPolicyGate.screen")(function* (input) {
+      if ((yield* Restraint.of(db, input.sessionID)).held && !Restraint.allowedWhileHeld(input.tool, input.input))
+        return { kind: "refuse", halt: false, message: Restraint.heldRefusal(input.tool) } satisfies Screened
       const maxToolTimeoutMs = (yield* effective.resolve(input.sessionID)).maxToolTimeoutMs
       const directory = yield* directoryOf(input.sessionID)
       const requested: readonly string[] = []

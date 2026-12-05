@@ -3,6 +3,7 @@ import type { ElectronAPI, SuperviseStatus } from "./types"
 
 const api: ElectronAPI = {
   deviceIdentity: () => ipcRenderer.invoke("device-identity"),
+  accountName: () => ipcRenderer.invoke("account-name"),
   deviceExecute: (call) => ipcRenderer.invoke("device-execute", call),
   deviceCancel: (id) => ipcRenderer.invoke("device-cancel", id),
   killSidecar: () => ipcRenderer.invoke("kill-sidecar"),
@@ -43,7 +44,6 @@ const api: ElectronAPI = {
     return () => ipcRenderer.removeListener("recipe-package", handler)
   },
 
-  openDirectoryPicker: (opts) => ipcRenderer.invoke("open-directory-picker", opts),
   openFilePicker: (opts) => ipcRenderer.invoke("open-file-picker", opts),
   readPickedFile: (token, path) => ipcRenderer.invoke("read-picked-file", token, path),
   releasePickedFiles: (token) => ipcRenderer.invoke("release-picked-files", token),

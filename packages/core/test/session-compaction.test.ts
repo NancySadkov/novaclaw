@@ -16,20 +16,32 @@ import { Effect, Stream } from "effect"
 
 test("compaction describes tool media without embedding base64", async () => {
   const base64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAAB"
-  const serialized = SessionCompaction.serializeToolContent([
-    { type: "text", text: "Image read successfully" },
-    {
-      type: "file",
-      uri: `data:image/png;base64,${base64}`,
-      mime: "image/png",
-      name: "pixel.png",
-    },
-  ])
+  const serialized = SessionCompaction.serializeToolContent({
+    content: [
+      { type: "text", text: "Image read successfully" },
+      {
+        type: "file",
+        uri: `data:image/png;base64,${base64}`,
+        mime: "image/png",
+        name: "pixel.png",
+      },
+    ],
+    structured: {},
+  })
 
   expect(serialized).toBe("Image read successfully\n[Attached image/png: pixel.png]")
   expect(serialized).not.toContain(base64)
 })
 
+
+test("a result held only in its structured part is told in full, not as an empty result", () => {
+  const file = "# Notes\n\nfirst line\nsecond line"
+  expect(SessionCompaction.serializeToolContent({ content: [], structured: { name: "notes.md", content: file, lines: 4 } })).toBe(
+    `name: notes.md\ncontent:\n${file}\nlines: 4`,
+  )
+  expect(SessionCompaction.serializeToolContent({ content: [], structured: {} })).toBe("")
+  expect(SessionCompaction.serializeToolContent({ content: [{ type: "text", text: "ok" }], structured: { ignored: true } })).toBe("ok")
+})
 
 const user = (text: string): SessionMessage.Message => ({ type: "user", text }) as unknown as SessionMessage.Message
 
@@ -368,7 +380,7 @@ describe("same-session compaction prompt", () => {
     expect(text(request.messages.at(-2)!)).toContain("Summarize above text")
     expect(text(request.messages.at(-2)!)).toContain("Create a new anchored summary")
     expect(request.messages.at(-1)).toMatchObject({ role: "assistant" })
-    expect(text(request.messages.at(-1)!)).toBe(`<think>\n${CloseThinking.SPENT}\n</think>\n\n`)
+    expect(text(request.messages.at(-1)!)).toBe(`<think>\n${CloseThinking.HARNESS_QUESTION}\n</think>\n\n`)
     expect(request.http?.body?.["chat_template_kwargs"]).toBeUndefined()
     expect(request.http?.body).toMatchObject({ continue_final_message: true, add_generation_prompt: false })
   })

@@ -6,6 +6,7 @@ import { dirname, join } from "node:path"
 import { platform } from "node:os"
 
 import { isStandingGuard } from "./lib/guard-record"
+import { memoryHeadroom } from "./lib/heavy-guard"
 
 const CEILING_MB = Number(process.env.TSGO_CEILING_MB ?? 4096)
 const MEM_LIMIT = process.env.GOMEMLIMIT ?? "3500MiB"
@@ -152,17 +153,15 @@ function ensureGuard() {
 ensureGuard()
 const release = await acquireLock()
 
-function freeMemoryMB(): number | undefined {
+function freeCommitMB(): number | undefined {
   if (platform() !== "win32") return undefined
-  const probe = Bun.spawnSync([
-    "powershell",
-    "-NoProfile",
-    "-Command",
-    "[math]::Round((Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory/1KB)",
-  ])
-  const value = Number(new TextDecoder().decode(probe.stdout).trim())
-  return Number.isFinite(value) && value > 0 ? value : undefined
+  const headroom = memoryHeadroom()
+  return headroom === undefined ? undefined : Math.round(headroom.commitBytes / 1024 ** 2)
 }
+
+const CEILING_MARGIN_MB = 64
+
+const reachedCeiling = (peakMb: number, ceilingMb: number = CEILING_MB): boolean => peakMb >= ceilingMb - CEILING_MARGIN_MB
 
 function attempt(runArgs: readonly string[], memLimit: string): Promise<number | "over-ceiling"> {
   return new Promise((resolve) => {
@@ -188,7 +187,7 @@ function attempt(runArgs: readonly string[], memLimit: string): Promise<number |
     child.on("exit", (code, signal) => {
       stopWatching()
       if (peak > 0) log(`tsgo peak ${peak} MB | exit ${killed ? "KILLED" : (code ?? signal)} | args: ${runArgs.join(" ")}`)
-      resolve(killed ? "over-ceiling" : signal ? 1 : (code ?? 0))
+      resolve(killed || (code !== 0 && reachedCeiling(peak)) ? "over-ceiling" : signal ? 1 : (code ?? 0))
     })
     for (const signal of ["SIGINT", "SIGTERM"] as const) {
       process.on(signal, () => {
@@ -204,10 +203,10 @@ function attempt(runArgs: readonly string[], memLimit: string): Promise<number |
 }
 
 const alreadySerial = args.includes("--singleThreaded")
-const free = freeMemoryMB()
+const free = freeCommitMB()
 const startSerial = alreadySerial || (free !== undefined && free < CEILING_MB + 1024)
 if (startSerial && !alreadySerial)
-  console.error(`[tsgo] only ${free} MB free — starting single-threaded to stay under ${CEILING_MB} MB.`)
+  console.error(`[tsgo] only ${free} MB of commit free — starting single-threaded to stay under ${CEILING_MB} MB.`)
 
 const firstArgs = startSerial && !alreadySerial ? [...args, "--singleThreaded"] : args
 let outcome = await attempt(firstArgs, MEM_LIMIT)

@@ -1,4 +1,4 @@
-import { createSignal, onCleanup, Show, type Component } from "solid-js"
+import { createEffect, createSignal, on, onCleanup, Show, type Component } from "solid-js"
 import { createStore } from "solid-js/store"
 import { Persist, persisted } from "@/utils/persist"
 
@@ -11,7 +11,20 @@ export const clampPlace = (place: Place, box: { width: number; height: number },
   y: Math.round(Math.max(0, Math.min(place.y, Math.max(0, box.height - own.height)))),
 })
 
-export const EmotionCapsule: Component<{ emotion: string; title: string; face?: string }> = (props) => {
+export const PULSE_MS = 900
+
+export const PULSE: Keyframe[] = [
+  { transform: "scale(1)", boxShadow: "0 0 0 0 rgba(212,175,55,0)", offset: 0 },
+  { transform: "scale(1.14)", boxShadow: "0 0 22px 6px rgba(212,175,55,.55)", offset: 0.32 },
+  { transform: "scale(0.97)", boxShadow: "0 0 10px 2px rgba(212,175,55,.3)", offset: 0.6 },
+  { transform: "scale(1.05)", boxShadow: "0 0 14px 3px rgba(212,175,55,.35)", offset: 0.78 },
+  { transform: "scale(1)", boxShadow: "0 0 0 0 rgba(212,175,55,0)", offset: 1 },
+]
+
+const stillPreferred = () =>
+  typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true
+
+export const EmotionCapsule: Component<{ emotion: string; title: string; face?: string; beat?: string }> = (props) => {
   const [saved, setSaved] = persisted(Persist.global("emotion-capsule"), createStore<Place>({ ...START }))
   const [dragging, setDragging] = createSignal<Place | undefined>(undefined)
   const place = () => dragging() ?? (Number.isFinite(saved.x) && Number.isFinite(saved.y) ? saved : START)
@@ -38,6 +51,17 @@ export const EmotionCapsule: Component<{ emotion: string; title: string; face?: 
     setDragging(undefined)
   }
   onCleanup(drop)
+  createEffect(
+    on(
+      () => props.beat,
+      (beat) => {
+        if (beat === undefined || element === undefined || typeof element.animate !== "function" || stillPreferred()) return
+        element.getAnimations?.().forEach((running) => running.cancel())
+        element.animate(PULSE, { duration: PULSE_MS, easing: "cubic-bezier(.22,1,.36,1)" })
+      },
+      { defer: true },
+    ),
+  )
 
   return (
     <div

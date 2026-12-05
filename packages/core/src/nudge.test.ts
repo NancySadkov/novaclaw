@@ -4,6 +4,9 @@ import fs from "node:fs/promises"
 import os from "node:os"
 import type { ConfigNudge } from "./config/nudge"
 import { Nudge } from "./nudge"
+import { NudgeDefinition } from "./nudge-definition"
+import { SHIPPED_TEXTS } from "./nudge-shipped"
+import { Template } from "./template"
 
 const definition = (hook: ConfigNudge.Hook): ConfigNudge.Info => ({
   id: "test",
@@ -14,7 +17,7 @@ const definition = (hook: ConfigNudge.Hook): ConfigNudge.Info => ({
 })
 
 describe("Nudge", () => {
-  test("ships every built-in guard enabled and marked as a default", () => {
+  test("ships every built-in guard marked as a default, enabled unless it is opt-in", () => {
     expect(Nudge.defaults().map((item) => [item.id, item.enabled, item.default])).toEqual([
       [Nudge.LOW_RESOURCE_ID, true, true],
       [Nudge.JAVASCRIPT_TIME_ID, true, true],
@@ -25,6 +28,16 @@ describe("Nudge", () => {
       [Nudge.FAILURE_STREAK_ID, true, true],
       [Nudge.SESSION_RESTART_ID, true, true],
       [Nudge.EMPTY_TURN_ID, true, true],
+      [Nudge.EMPTY_TURN_WARNING_ID, true, true],
+      [Nudge.TEXTUAL_CALL_ID, true, true],
+      [Nudge.GOAL_DRIVE_ID, true, true],
+      [Nudge.CUT_REPLY_ID, true, true],
+      [Nudge.UNFINISHED_SHELL_ID, true, true],
+      [Nudge.FINISH_AUDIT_ID, true, true],
+      [Nudge.QUALITY_FAILED_ID, true, true],
+      [Nudge.MODEL_SUBSTITUTED_ID, false, true],
+      [Nudge.MODEL_FIT_ID, true, true],
+      [Nudge.QUALITY_UNPROVISIONED_ID, true, true],
       [Nudge.ANNOUNCED_TOOL_ID, true, true],
       [Nudge.DELEGATE_CHECK_ID, true, true],
       [Nudge.PROJECT_OPTIMIZATION_ID, true, true],
@@ -38,16 +51,90 @@ describe("Nudge", () => {
     ])
   })
 
-  test("the working folder reminder fires once per folder and compaction, with the listing in place of its placeholder", () => {
+  test("the repeated empty turn warning is a nudge of its own: only the second empty turn fires it, and it can be switched off", () => {
+    const warning = Nudge.defaults().find((item) => item.id === Nudge.EMPTY_TURN_WARNING_ID)!
+    const recovery = Nudge.defaults().find((item) => item.id === Nudge.EMPTY_TURN_ID)!
+    const second: Nudge.Event = { type: "empty-turn", id: "empty-ses_a-2", count: 2 }
+    const first: Nudge.Event = { type: "empty-turn", id: "empty-ses_a-1", count: 1 }
+    expect(warning.text).toContain("reasoning parser")
+    expect([Nudge.matches(warning, second), Nudge.matches(warning, first)]).toEqual([true, false])
+    expect([Nudge.matches(recovery, first), Nudge.matches(recovery, second)]).toEqual([true, false])
+  })
+
+  test("an unattended round is prompted by an opt-out nudge whose text the user may replace", () => {
+    const drive = Nudge.defaults().find((item) => item.id === Nudge.GOAL_DRIVE_ID)!
+    expect([drive.enabled, drive.text]).toEqual([true, "#<GOAL_DRIVE>"])
+    const event: Nudge.Event = { type: "goal-drive", id: "ses_a:1:0", values: { GOAL_DRIVE: "Work the durable goal." } }
+    expect(Nudge.matches(drive, event)).toBe(true)
+    expect(Nudge.harnessValues(event)).toEqual({ GOAL_DRIVE: "Work the durable goal." })
+    expect(Nudge.occurrence(event)).toBe("goal-drive:ses_a:1:0")
+    expect(Nudge.matches(drive, { ...event, type: "textual-call" })).toBe(false)
+  })
+
+  test("🔴 the harness's recovery messages are listed nudges too, each delivered every time with its own text in a variable", () => {
+    const cases: ReadonlyArray<readonly [string, Nudge.Event, string]> = [
+      [Nudge.CUT_REPLY_ID, { type: "cut-reply", id: "s:1", values: { CUT_REPLY: "go on" } }, "#<CUT_REPLY>"],
+      [Nudge.UNFINISHED_SHELL_ID, { type: "unfinished-shell", id: "s:1", values: { UNFINISHED_SHELLS: "x" } }, "#<UNFINISHED_SHELLS>"],
+      [Nudge.FINISH_AUDIT_ID, { type: "finish-audit", id: "s:1", values: { FINISH_AUDIT: "x" } }, "#<FINISH_AUDIT>"],
+      [Nudge.QUALITY_FAILED_ID, { type: "quality-failed", id: "s:1", values: { QUALITY_FAILURE: "x" } }, "#<QUALITY_FAILURE>"],
+    ]
+    for (const [id, event, text] of cases) {
+      const nudge = Nudge.defaults().find((item) => item.id === id)!
+      expect([nudge.enabled, nudge.text], id).toEqual([true, text])
+      expect(Nudge.matches(nudge, event), id).toBe(true)
+      expect(Nudge.drivesTurn(event), id).toBe(true)
+      expect(Nudge.harnessValues(event), id).toEqual((event as { values: Record<string, string> }).values)
+    }
+  })
+
+  test("🔴 every shipped nudge has a kind for the editor's tabs; a user's own nudge without one is custom", () => {
+    const unsorted = NudgeDefinition.defaults().filter((nudge) => nudge.category === undefined || nudge.category === "custom")
+    expect(unsorted.map((nudge) => nudge.id)).toEqual([])
+    expect(NudgeDefinition.categoryOf({ id: Nudge.GOAL_DRIVE_ID })).toBe("drive")
+    expect(NudgeDefinition.categoryOf({ id: Nudge.GOAL_DRIVE_ID, category: "notice" }), "the user's choice wins").toBe("notice")
+    expect(NudgeDefinition.categoryOf({ id: "user-abc" })).toBe("custom")
+    const stored = NudgeDefinition.withDefaults([{ id: Nudge.CUT_REPLY_ID, name: "x", hook: { type: "cut-reply" }, text: "#<CUT_REPLY>" }])
+    expect(stored.find((nudge) => nudge.id === Nudge.CUT_REPLY_ID)?.category, "a stored built-in picks up its kind").toBe("recovery")
+  })
+
+  test("🔴 the note a colleague gets instead of waiting lives in Work, not in Nudges: a stored carry-on entry is dropped and never fires", () => {
+    expect(Nudge.defaults().some((item) => item.hook.type === "carry-on")).toBe(false)
+    const stored = Nudge.withDefaults([
+      { id: "builtin-carry-on", name: "Carry on when no one replies", enabled: false, hook: { type: "carry-on" }, text: "x" },
+      { id: Nudge.CUT_REPLY_ID, name: "x", hook: { type: "cut-reply" }, text: "#<CUT_REPLY>" },
+    ])
+    expect(stored.some((item) => item.id === "builtin-carry-on")).toBe(false)
+    expect(stored.some((item) => item.id === Nudge.CUT_REPLY_ID)).toBe(true)
+    expect(Nudge.matches({ id: "x", name: "x", hook: { type: "carry-on" }, text: "x" }, { type: "goal-drive", id: "a", values: {} })).toBe(false)
+    expect(Nudge.drivesTurn({ type: "goal-drive", id: "ses_a:1", values: {} })).toBe(true)
+    expect(Nudge.drivesTurn({ type: "stuck", id: "ses_a:1" })).toBe(false)
+  })
+
+  test("a substitute model is said only to colleagues who opt in, once per substitution", () => {
+    const substituted = Nudge.defaults().find((item) => item.id === Nudge.MODEL_SUBSTITUTED_ID)!
+    const event: Nudge.Event = { type: "model-substituted", id: "p/big->p/flash:disabled", values: { SUBSTITUTION: "This turn ran on flash." } }
+    expect(substituted.enabled).toBe(false)
+    expect(Nudge.select(Nudge.defaults(), event)).toEqual([])
+    const optedIn = { ...substituted, enabled: true }
+    expect(Nudge.select([optedIn], event).map((match) => match.occurrence)).toEqual(["model-substituted:p/big->p/flash:disabled"])
+    expect(Nudge.harnessValues(event)).toEqual({ SUBSTITUTION: "This turn ran on flash." })
+    expect(Nudge.select([optedIn], { type: "model-fit", id: "flash", values: {} })).toEqual([])
+  })
+
+  test("the working folder reminder fires once per folder and compaction, with the listing in place of its variable", async () => {
     const reminder = Nudge.defaults().find((item) => item.id === Nudge.WORKING_FOLDER_ID)!
     expect(reminder.hook).toEqual({ type: "working-folder" })
-    expect(reminder.text).toContain(Nudge.WORKING_FOLDER_PLACEHOLDER)
+    expect(reminder.text).toContain("#<WORKING_FOLDER_LISTING>")
     const event: Nudge.Event = { type: "working-folder", id: "/work|cmp_1", listing: "Current working folder: /work" }
     expect(Nudge.select([reminder], event).map((match) => match.occurrence)).toEqual(["working-folder:/work|cmp_1"])
     expect(Nudge.select([reminder], { type: "clock", at: new Date() })).toEqual([])
     expect(Nudge.periodic("working-folder:/work|cmp_1")).toBe(false)
-    expect(Nudge.workingFolderText(reminder.text, event.listing)).toBe(
-      "Current working folder: /work\nKeep project writes inside the working folder unless the user explicitly approves a different location.",
+    const rendered = await Template.render(reminder.text, {
+      context: { operatorName: "Nancy" },
+      values: { WORKING_FOLDER_LISTING: event.listing },
+    })
+    expect(rendered.text).toBe(
+      "Current working folder: /work\nKeep project writes inside the working folder unless Nancy explicitly approves a different location.",
     )
   })
 
@@ -92,7 +179,8 @@ describe("Nudge", () => {
     expect(Nudge.matches(empty, { type: "empty-turn", id: "e1", count: 1 })).toBe(true)
     expect(Nudge.matches(empty, { type: "empty-turn", id: "e2", count: 2 })).toBe(false)
 
-    expect(Nudge.matches(definition({ type: "announced-tool" }), { type: "announced-tool", id: "a" })).toBe(true)
+    expect(Nudge.matches(definition({ type: "announced-tool" }), { type: "announced-tool", id: "a", text: "Let me read the file." })).toBe(true)
+    expect(Nudge.matches(definition({ type: "announced-tool" }), { type: "announced-tool", id: "a", text: "The file is fine." })).toBe(false)
   })
 
   test("step-token budgets fire only above their threshold and only on their own channel", () => {
@@ -131,7 +219,7 @@ describe("Nudge", () => {
     const item = Nudge.defaults().find((entry) => entry.id === Nudge.DOOM_LOOP_ID)!
     expect(item.hook).toEqual({ type: "repeated-tool", count: 3, kind: "identical" })
     expect(item.text).toBe(
-      "Last 3 tool calls were the same call. Don't loop - do better. Now is $(date '+%Y-%m-%d %A %H:%M:%S').",
+      "Last 3 tool calls were the same call. Don't loop - do better. Now is #<DATE>, #<WEEKDAY> #<TIME>.",
     )
     const loop = (name: string) =>
       ({ type: "repeated-tool", id: `doom-${name}`, name, input: "{}", count: 3, kind: "identical" }) as const
@@ -161,7 +249,7 @@ describe("Nudge", () => {
     const item = Nudge.defaults().find((entry) => entry.id === Nudge.STUCK_ID)!
     expect(item.hook).toEqual({ type: "stuck" })
     expect(item.text).toBe(
-      "This did not change the result. Use other tool / command / rethink. Now is $(date '+%Y-%m-%d %A %H:%M:%S').",
+      "This did not change the result. Use other tool / command / rethink. Now is #<DATE>, #<WEEKDAY> #<TIME>.",
     )
     expect(Nudge.matches(item, { type: "stuck", id: "affective" })).toBe(true)
     expect(Nudge.matches(item, { type: "session-restarted", id: "r" })).toBe(false)
@@ -656,11 +744,53 @@ describe("the Markdown budget", () => {
       },
     ))
 
-  test("the shipped Markdown budget refuses with the live count in its exact text", () => {
+  test("the shipped Markdown budget refuses with the live count in its exact text", async () => {
     const item = Nudge.defaults().find((entry) => entry.id === Nudge.MARKDOWN_BUDGET_ID)!
     expect(item.hook).toEqual({ type: "markdown-budget", count: 20 })
-    expect(Nudge.markdownCountText(item.text, 23)).toBe(
+    expect((await Template.render(item.text, { context: { operatorName: "Nancy" }, values: { COUNT: "23" } })).text).toBe(
       "Project already has 23 .md files. Either create under ./tmp or prune the existing ones.",
     )
+  })
+
+  test("every shipped nudge renders cleanly, with the clock from the instance and no shell", async () => {
+    const now = new Date(2026, 2, 14, 18, 40, 5).getTime()
+    for (const nudge of NudgeDefinition.defaults()) {
+      const rendered = await Template.render(nudge.text ?? "", {
+        context: { operatorName: "Nancy", agentName: "Mira", now, workingFolder: "/work" },
+        values: {
+          COUNT: "23",
+          WORKING_FOLDER_LISTING: "Current working folder: /work",
+          ABSOLUTE_FILE_PATH: "/work/TODO.md",
+          SUBSTITUTION: "This turn ran on a.",
+          MODEL_FIT: "Your model is below your role.",
+          QUALITY_PROVISION: "Set up checks.",
+          TEXTUAL_CALL: "Call the tool properly.",
+          GOAL_DRIVE: "Work the durable goal.",
+          CUT_REPLY: "Your reply was cut off; continue it.",
+          UNFINISHED_SHELLS: "Your commands are still running.",
+          FINISH_AUDIT: "The work is not done yet.",
+          QUALITY_FAILURE: "The tests failed.",
+        },
+        command: async () => {
+          throw new Error(`${nudge.id} runs a shell command`)
+        },
+      })
+      expect(rendered.failure, nudge.id).toBeUndefined()
+      expect(rendered.text, nudge.id).not.toContain("#<")
+    }
+    const day = NudgeDefinition.defaults().find((nudge) => nudge.id === NudgeDefinition.NEW_DAY_ID)!
+    expect((await Template.render(day.text ?? "", { context: { operatorName: "Nancy", now } })).text).toBe("Today is 2026-03-14, Saturday.")
+  })
+
+  test("🔴 every shipped nudge text is on record, so a stored untouched copy can always be recognised and upgraded", () => {
+    for (const nudge of NudgeDefinition.defaults())
+      expect(SHIPPED_TEXTS[nudge.id] ?? [], `${nudge.id}: append its current text to nudge-shipped.ts`).toContain(nudge.text!)
+  })
+
+  test("a stored copy of a shipped text takes today's text; an edited one is kept", () => {
+    const folder = NudgeDefinition.defaults().find((nudge) => nudge.id === NudgeDefinition.WORKING_FOLDER_ID)!
+    const stale = SHIPPED_TEXTS[NudgeDefinition.WORKING_FOLDER_ID]!.find((text) => text.includes("the user explicitly"))!
+    expect(NudgeDefinition.refreshStoredDefault({ ...folder, text: stale }).text).toBe(folder.text)
+    expect(NudgeDefinition.refreshStoredDefault({ ...folder, text: "My own words." }).text).toBe("My own words.")
   })
 })

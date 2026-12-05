@@ -4,6 +4,8 @@ import { mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises"
 import { homedir, hostname, userInfo } from "node:os"
 import { dirname, isAbsolute, join, resolve } from "node:path"
 import { killTree } from "@novaclaw/core/util/kill-tree"
+import { DesktopProtocol } from "@novaclaw/core/desktop/protocol"
+import { DesktopLocalHost } from "@novaclaw/core/desktop/local-host"
 import type { DeviceAnswer, DeviceCall, DeviceIdentity } from "../preload/types"
 
 export const MAX_OUTPUT_BYTES = 1024 * 1024
@@ -20,7 +22,7 @@ export const identity = (enabled: boolean, localServer: boolean): DeviceIdentity
     key,
     label: hostname(),
     platform: "desktop",
-    capabilities: enabled ? ["shell", "files"] : [],
+    capabilities: enabled ? ["shell", "files", ...(process.platform === "win32" ? (["desktop"] as const) : [])] : [],
     enabled,
     localServer,
   }
@@ -125,11 +127,20 @@ export const files = async (call: DeviceCall): Promise<DeviceAnswer> => {
   return { ok: false, error: `Unknown files action ${call.action}.` }
 }
 
+export const desktop = async (call: DeviceCall): Promise<DeviceAnswer> => {
+  const request = DesktopProtocol.parseRequest(call.args.request)
+  if (request === undefined) return { ok: false, error: "That is not a desktop request this client understands." }
+  const host = DesktopLocalHost.get(undefined)
+  if (host === undefined) return { ok: false, error: "This client has no screen it can drive." }
+  return { ok: true, output: JSON.stringify(await host.perform(request)) }
+}
+
 export const execute = async (call: DeviceCall, signal: AbortSignal, enabled: boolean): Promise<DeviceAnswer> => {
   if (!enabled) return { ok: false, error: "This client was started with --no-device-bridge." }
   try {
     if (call.capability === "shell" && call.action === "run") return await run(call, signal)
     if (call.capability === "files") return await files(call)
+    if (call.capability === "desktop") return await desktop(call)
     return { ok: false, error: `A desktop client does not do ${call.capability}/${call.action}.` }
   } catch (error) {
     return { ok: false, error: error instanceof Error ? error.message : String(error) }

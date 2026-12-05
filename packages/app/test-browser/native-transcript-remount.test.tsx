@@ -366,7 +366,7 @@ describe("native transcript remount", () => {
     expect(stoppedFor).toBe("it has made no progress")
   })
 
-  test("keeps the run token counter moving inside the active command", async () => {
+  test("keeps the run token counter moving on the live Working line while a command runs", async () => {
     const startedAt = Date.now() - 1_000
     const host = mount(undefined, {
       liveGeneratedTokens: 321,
@@ -377,13 +377,12 @@ describe("native transcript remount", () => {
     })
     expect(host.querySelector('[data-slot="native-provider-status"]')).toBeNull()
     expect(host.querySelector('[data-slot="native-turn-receipt"]')).toBeNull()
-    ;(host.querySelector('[data-slot="basic-tool-v2-trigger"]') as HTMLElement).click()
-    await new Promise((resolve) => setTimeout(resolve, 0))
-    const prelude = host.querySelector('[data-slot="native-tool-prelude"]')
-    expect(prelude?.querySelector('[data-slot="native-turn-tokens"]')?.textContent).toBe("~321")
+    const live = host.querySelector('[data-slot="native-working"][data-live]')
+    expect(live?.querySelector('[data-slot="native-turn-tokens"]')?.textContent).toBe("~321")
+    expect(live?.querySelector('[data-slot="native-step-profile"]')).not.toBeNull()
   })
 
-  test("nests the reasoning and folded profiling receipt inside the command they produced", async () => {
+  test("🔴 reasoning is its own Reason step before the command, and the step's profiling opens from its icon", async () => {
     const nested = [
       { id: "msg_user_nested", type: "user", text: "Inspect it", time: { created: 1 } },
       {
@@ -425,16 +424,22 @@ describe("native transcript remount", () => {
     ] as unknown as SessionMessage[]
     const host = mount(undefined, { messages: nested, status: { type: "idle" } })
 
-    expect(host.querySelector('[data-slot="native-reasoning"]')).toBeNull()
     expect(host.querySelector('[data-slot="native-turn-receipt"]')).toBeNull()
-    ;(host.querySelector('[data-slot="basic-tool-v2-trigger"]') as HTMLElement).click()
+    expect(host.querySelector('[data-slot="native-tool-prelude"]')).toBeNull()
+    const summary = host.querySelector('[data-slot="native-tool-run-tools"]')?.textContent ?? ""
+    expect(summary).toContain("Reason")
+    expect(summary).toContain("Bash")
+    const reason = host.querySelector<HTMLElement>('[data-slot="native-reasoning"]')!
+    const command = host.querySelector<HTMLElement>('[data-slot="native-tool"]')!
+    expect(reason).not.toBeNull()
+    expect(reason.compareDocumentPosition(command) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(command.querySelector('[data-slot="native-step-profile"]'), "one icon per step, on its first row").toBeNull()
+    const icon = reason.querySelector<HTMLElement>('[data-slot="native-step-profile"]')!
+    expect(icon).not.toBeNull()
+    icon.click()
     await new Promise((resolve) => setTimeout(resolve, 0))
-
-    const prelude = host.querySelector('[data-slot="native-tool-prelude"]')
-    expect(prelude?.querySelector('[data-slot="native-reasoning"]')).not.toBeNull()
-    const profiling = prelude?.querySelector('[data-slot="native-turn-profiling"]')
-    expect(profiling?.hasAttribute("open")).toBe(false)
-    expect(profiling?.querySelector('[data-slot="native-turn-phase"]')?.textContent).toContain("Writing the answer")
+    const popup = document.querySelector('[data-component="native-step-profile-popup"]')
+    expect(popup?.querySelector('[data-slot="native-turn-phase"]')?.textContent).toContain("Writing the answer")
   })
 
   test("shows elapsed and the enforced timeout for a running command", () => {
@@ -595,7 +600,7 @@ describe("native transcript remount", () => {
     expect(host.querySelectorAll('[data-slot="native-todo"]')).toHaveLength(2)
   })
 
-  test("scratch cleanup warnings remain visible as folded notices with preservation instructions", () => {
+  test("scratch cleanup warnings remain visible as folded Nudge rows with preservation instructions", async () => {
     const text = 'Scratch cleanup: "C:/scratch/iris/trash-list.txt" lists files older than 3 days. ' +
       "If you still need any of these files, touch them. If you need most of them, delete the ones you don't need " +
       "and then delete trash-list.txt."
@@ -603,10 +608,11 @@ describe("native transcript remount", () => {
       id: "msg_cleanup", type: "user", text: applySteerProvenance(text), time: { created: 1 },
     }] as SessionMessage[], status: { type: "idle" } })
     expect(host.querySelector('[data-slot="native-user"]')).toBeNull()
-    const fold = host.querySelector<HTMLDetailsElement>('[data-slot="native-notice"][data-kind="steer"]')!
+    const fold = host.querySelector<HTMLElement>('[data-slot="native-notice"][data-kind="steer"]')!
     expect(fold).not.toBeNull()
-    expect(fold.open).toBe(false)
-    fold.open = true
+    expect(fold.hasAttribute("data-expanded")).toBe(false)
+    fold.querySelector<HTMLElement>('[data-slot="basic-tool-v2-trigger"]')!.click()
+    await new Promise((resolve) => setTimeout(resolve, 0))
     expect(fold.querySelector('[data-slot="native-notice-body"]')!.textContent).toContain(text)
     expect(fold.textContent).not.toContain("not a message from your user")
   })
@@ -622,10 +628,10 @@ describe("native transcript remount", () => {
     ] as unknown as SessionMessage[]
     const host = mount(undefined, { messages: noticeMessages, status: { type: "idle" } })
     expect(host.querySelector('[data-slot="native-user"]')).toBeNull()
-    const details = host.querySelector('[data-slot="native-notice"]') as HTMLDetailsElement | null
-    expect(details).not.toBeNull()
-    expect(details!.open).toBe(false)
-    expect(details!.textContent).toContain("Automated nudge")
-    expect(details!.textContent).toContain("still unanswered")
+    const row = host.querySelector<HTMLElement>('[data-slot="native-notice"]')
+    expect(row).not.toBeNull()
+    expect(row!.hasAttribute("data-expanded")).toBe(false)
+    expect(row!.textContent).toContain("Nudge")
+    expect(row!.textContent).toContain("still unanswered")
   })
 })

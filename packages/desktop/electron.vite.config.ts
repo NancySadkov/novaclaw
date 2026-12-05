@@ -34,6 +34,13 @@ const configuration = defineConfig({
     },
     plugins: [
       {
+        name: "novaclaw:text-assets",
+        enforce: "pre",
+        load(id) {
+          if (id.endsWith(".ps1")) return `export default ${JSON.stringify(readFileSync(id, "utf8"))}`
+        },
+      },
+      {
         name: "novaclaw:node-pty-narrower",
         enforce: "pre",
         resolveId(s) {

@@ -1,5 +1,6 @@
 export * as MediaShared from "./media-shared"
 
+import { Directory } from "../util/directory"
 import fs from "fs/promises"
 import path from "path"
 import { ToolFailure } from "@novaclaw/llm"
@@ -139,7 +140,7 @@ export const save = (
         subjects: [target.canonical],
       })
       yield* attempt(async () => {
-        await fs.mkdir(path.dirname(target.canonical), { recursive: true })
+        await Directory.ensure(path.dirname(target.canonical))
         if (connection.status.sameComputer) await fs.copyFile(file.path, target.canonical)
         else await fs.writeFile(target.canonical, await connection.client.file(job.id, file.index))
       })

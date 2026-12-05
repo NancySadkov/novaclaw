@@ -20,13 +20,13 @@ export const name = "session"
 const SchemaOp = Schema.Struct({
   op: Schema.Literal("schema"),
   kind: Schema.optional(Schema.String).annotate({
-    description: "One component kind to describe. Omit to survey every component this kernel exposes.",
+    description: "Component kind; omit for all",
   }),
 })
 const ReadOp = Schema.Struct({
   op: Schema.Literal("read"),
   sessionID: Schema.optional(SessionSchema.ID).annotate({
-    description: "Session to inspect. Omit for your own session.",
+    description: "Target session; default own",
   }),
   kind: Schema.String,
   id: Schema.optional(Schema.String),
@@ -34,14 +34,14 @@ const ReadOp = Schema.Struct({
 const ListOp = Schema.Struct({
   op: Schema.Literal("list"),
   sessionID: Schema.optional(SessionSchema.ID).annotate({
-    description: "Session to inspect. Omit for your own session.",
+    description: "Target session; default own",
   }),
   kind: Schema.String,
 })
 const SetOp = Schema.Struct({
   op: Schema.Literal("set"),
   sessionID: Schema.optional(SessionSchema.ID).annotate({
-    description: "Reserved for a future descendant-write capability. Omit: writes are self-only.",
+    description: "Reserved; omit, writes self-only",
   }),
   kind: Schema.String,
   id: Schema.optional(Schema.String),
@@ -50,7 +50,7 @@ const SetOp = Schema.Struct({
 const RemoveOp = Schema.Struct({
   op: Schema.Literal("remove"),
   sessionID: Schema.optional(SessionSchema.ID).annotate({
-    description: "Reserved for a future descendant-write capability. Omit: writes are self-only.",
+    description: "Reserved; omit, writes self-only",
   }),
   kind: Schema.String,
   id: Schema.optional(Schema.String),
@@ -64,11 +64,10 @@ export const toModelOutput = (output: Output): string =>
   (output.foreign ? SessionOrigin.externalContentFrame("another NovaClaw session") : "") + output.message
 
 const description =
-  "Inspect session components and manage YOUR OWN through one typed registry. Operations: schema describes " +
-  "available kinds and their exact JSON shape; read gets one singleton or set member; list gets every member " +
-  "of one kind; set validates and stores a value; remove clears it so inheritance can resume. Read/list may " +
-  "name any session in this instance; prompt-bearing values require privileged approval. Set/remove remain " +
-  "self-only and reject a target. Start with schema when unsure. Component ids are only for set-valued kinds."
+  "Typed registry of session components. Ops: schema (kinds and exact JSON shape; start here when unsure), " +
+  "read (singleton or set member), list (all members of kind), set (validate, store), remove (clear; inheritance resumes). " +
+  "Read/list: any session in instance; prompt-bearing values need privileged approval. Set/remove: own session only, reject target. " +
+  "Component id only for set-valued kinds"
 
 const failure = (message: string) => new ToolFailure({ message })
 

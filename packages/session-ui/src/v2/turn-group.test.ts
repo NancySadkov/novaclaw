@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { answerStart, groupTurns, stableGroups, type AnswerPart, foldClosing, nestToolWork } from "./turn-group"
+import { answerStart, groupTurns, stableGroups, turnIdentity, type AnswerPart, foldClosing } from "./turn-group"
 
 interface Msg {
   readonly type: string
@@ -117,48 +117,6 @@ describe("answerStart", () => {
   })
 })
 
-describe("nestToolWork", () => {
-  const part = <T extends string>(id: string, type: T, text?: string) => ({ id, type, text })
-
-  test("moves reasoning under the tool it produced and assigns profiling once", () => {
-    const reasoning = part("r1", "reasoning", "inspect first")
-    const first = part("t1", "tool")
-    const second = part("t2", "tool")
-    const grouped = nestToolWork([reasoning, part("n1", "text", "running it"), first, second])
-
-    expect(grouped.reasoningByTool.get("t1")).toEqual([reasoning])
-    expect(grouped.reasoningByTool.has("t2")).toBe(false)
-    expect([...grouped.nestedReasoningIDs]).toEqual(["r1"])
-    expect(grouped.profilingToolID).toBe("t1")
-  })
-
-  test("starts a new reasoning batch after each tool", () => {
-    const firstReasoning = part("r1", "reasoning", "first")
-    const secondReasoning = part("r2", "reasoning", "second")
-    const grouped = nestToolWork([firstReasoning, part("t1", "tool"), secondReasoning, part("t2", "tool")])
-
-    expect(grouped.reasoningByTool.get("t1")).toEqual([firstReasoning])
-    expect(grouped.reasoningByTool.get("t2")).toEqual([secondReasoning])
-  })
-
-  test("reasoning after the last tool joins that tool, not a receipt that cannot exist", () => {
-    const first = part("r1", "reasoning", "call it")
-    const trailing = part("r2", "reasoning", "still considering")
-    const grouped = nestToolWork([first, part("t1", "tool"), trailing])
-
-    expect(grouped.reasoningByTool.get("t1")).toEqual([first, trailing])
-    expect(grouped.nestedReasoningIDs.has("r2")).toBe(true)
-  })
-
-  test("reasoning without any tool stays for the message-level receipt", () => {
-    const only = part("r1", "reasoning", "no tool was called")
-    const grouped = nestToolWork([only, part("n1", "text", "answer")])
-
-    expect(grouped.nestedReasoningIDs.has("r1")).toBe(false)
-    expect(grouped.reasoningByTool.size).toBe(0)
-  })
-})
-
 describe("stableGroups — why the chat jumped to the top after a tool result", () => {
   const msg = (id: string) => ({ id })
   const group = (lead: unknown, body: unknown[], completed = false) => ({ lead, body, completed }) as never
@@ -231,5 +189,30 @@ describe("foldClosing — a fold never renders without the message it is made of
 
   test("a turn with nothing behind the answer never folds", () => {
     expect(foldClosing({ ...settledTurnEndingInATool, closing: { id: "msg_a" }, hasWork: false })).toBeUndefined()
+  })
+})
+
+describe("🔴 a turn keeps its identity while it grows, so the page never rebuilds it mid-reply", () => {
+  const isStart = (message: Msg) => message.type === "user" && !message.steer
+  const isDone = (message: Msg) => message.complete === true
+  const assistant = (id: string, complete = false): Msg => ({ type: "assistant", id, complete })
+
+  test("the same turn has the same identity before and after more of the reply arrives", () => {
+    const before = groupTurns([user("u1"), assistant("a1")], isStart, isDone)
+    const after = groupTurns([user("u1"), assistant("a1"), assistant("a2"), assistant("a3", true)], isStart, isDone)
+    expect(before.map(turnIdentity)).toEqual(["u1"])
+    expect(after.map(turnIdentity)).toEqual(["u1"])
+    expect(stableGroups(before, after)[0]).not.toBe(before[0])
+  })
+
+  test("a turn the agent started on its own is named by its first message, and every identity is distinct", () => {
+    const groups = groupTurns(
+      [assistant("a0", true), user("u1"), assistant("a1", true), user("u2"), assistant("a2")],
+      isStart,
+      isDone,
+    )
+    const identities = groups.map(turnIdentity)
+    expect(identities).toEqual(["a0", "u1", "u2"])
+    expect(new Set(identities).size).toBe(identities.length)
   })
 })

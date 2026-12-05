@@ -1,5 +1,6 @@
 export * as OldContext from "./old-context"
 
+import { Directory } from "../util/directory"
 import { randomUUID } from "node:crypto"
 import fs from "node:fs/promises"
 import path from "node:path"
@@ -134,7 +135,7 @@ export const append = async (input: {
   readonly maxBytes?: number
 }): Promise<string> => {
   const target = file({ scratchFolder: input.scratchFolder })
-  await fs.mkdir(path.dirname(target), { recursive: true })
+  await Directory.ensure(path.dirname(target))
   const maxBytes = input.maxBytes ?? LogSettings.workLogMaxBytes()
   const line = serializeEntry({ at: input.at.toISOString(), text: input.text })
   const previous = writes.get(target) ?? Promise.resolve()

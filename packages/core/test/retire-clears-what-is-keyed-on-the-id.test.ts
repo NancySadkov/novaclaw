@@ -23,6 +23,7 @@ describe("the declared cleaner list", () => {
       "default-agent",
       "workspace",
       "avatar",
+      "diary",
       "messengers",
     ])
   })

@@ -21,6 +21,7 @@ export const KINDS = [
   "train-image",
   "train-music",
   "train-voice",
+  "classify",
 ] as const
 export type Kind = (typeof KINDS)[number]
 
@@ -28,6 +29,18 @@ export interface Named {
   readonly id: string
   readonly name: string
   readonly note?: string
+  readonly modes?: readonly ClassifyMode[]
+  readonly defaultMode?: ClassifyMode
+}
+
+export type ClassifyMode = "one" | "each"
+
+export interface ClassifyOptions {
+  readonly model?: string
+  readonly labels: readonly string[]
+  readonly mode?: ClassifyMode
+  readonly question?: string
+  readonly signal?: AbortSignal
 }
 
 export interface Capability {
@@ -139,6 +152,25 @@ export interface Transcript {
   readonly segments: readonly { readonly start: number; readonly end: number; readonly text: string }[]
 }
 
+export interface LabelScore {
+  readonly label: string
+  readonly score: number
+}
+
+export interface Classified {
+  readonly model: string
+  readonly mode?: ClassifyMode
+  readonly scores: readonly LabelScore[]
+}
+
+export interface ClassifiedMany {
+  readonly model: string
+  readonly mode?: ClassifyMode
+  readonly results: readonly (readonly LabelScore[])[]
+}
+
+export const MAX_CLASSIFY_TEXTS = 64
+
 export interface Client {
   readonly target: Target
   readonly info: (timeoutMs?: number) => Promise<{ readonly name: string; readonly protocol: string; readonly version: string }>
@@ -153,7 +185,16 @@ export interface Client {
   readonly upload: (name: string, bytes: Uint8Array) => Promise<string>
   readonly speak: (request: SpeechRequest, signal?: AbortSignal) => Promise<{ readonly audio: Uint8Array; readonly mime: string }>
   readonly transcribe: (bytes: Uint8Array, name: string, language?: string) => Promise<Transcript>
+  readonly classify: (text: string, options: ClassifyOptions) => Promise<Classified>
+  readonly classifyMany: (texts: readonly string[], options: ClassifyOptions) => Promise<ClassifiedMany>
 }
+
+const classifyBody = (options: ClassifyOptions) => ({
+  ...(options.model ? { model: options.model } : {}),
+  labels: options.labels,
+  ...(options.mode ? { mode: options.mode } : {}),
+  ...(options.question ? { question: options.question } : {}),
+})
 
 const unreachable = (url: string) => new NovaGarbError(`NovaGarb does not answer at ${url}.`)
 
@@ -170,7 +211,7 @@ export function make(target: Target, fetchImpl: FetchLike = (url, init) => fetch
       response = await fetchImpl(base + route, {
         ...init,
         signal,
-        headers: { ...(init.headers ?? {}), ...(init.anonymous ? {} : { Authorization: `Bearer ${target.token}` }) },
+        headers: { ...(init.headers ?? {}), ...(init.anonymous || !target.token ? {} : { Authorization: `Bearer ${target.token}` }) },
       })
     } catch {
       if (init.signal?.aborted) throw new NovaGarbError("The request to NovaGarb was stopped.")
@@ -183,7 +224,10 @@ export function make(target: Target, fetchImpl: FetchLike = (url, init) => fetch
     try {
       message = (JSON.parse(body) as { error?: string }).error ?? message
     } catch {}
-    if (response.status === 401) message = "NovaGarb refused the token. Check the token in Settings, or restart NovaGarb."
+    if (response.status === 401)
+      message = target.token
+        ? "NovaGarb refused the password. Check it in Settings → NovaGarb; it is the one set in NovaGarb's Config → Service for agents."
+        : "NovaGarb has a password. Put it in Settings → NovaGarb; it is the one set in NovaGarb's Config → Service for agents."
     throw new NovaGarbError(message || `NovaGarb answered HTTP ${response.status}`, response.status)
   }
   const json = async <T>(route: string, init?: Parameters<typeof call>[1]): Promise<T> => (await call(route, init)).json() as Promise<T>
@@ -223,5 +267,17 @@ export function make(target: Target, fetchImpl: FetchLike = (url, init) => fetch
       const query = new URLSearchParams({ name, ...(language ? { language } : {}) })
       return json(`/transcribe?${query}`, { ...raw(bytes), timeoutMs: 600_000 })
     },
+    classify: (text, options) =>
+      json("/classify", {
+        ...post({ text, ...classifyBody(options) }),
+        timeoutMs: 300_000,
+        ...(options.signal ? { signal: options.signal } : {}),
+      }),
+    classifyMany: (texts, options) =>
+      json("/classify", {
+        ...post({ texts, ...classifyBody(options) }),
+        timeoutMs: 600_000,
+        ...(options.signal ? { signal: options.signal } : {}),
+      }),
   }
 }

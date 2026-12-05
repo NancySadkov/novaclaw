@@ -11,13 +11,13 @@ name: "tool/trash",
 layer: LazyBuiltin.layer({
 definition: new ToolDefinition({
   "name": "trash",
-  "description": "Safely delete a file or directory: moves it into a dated Trash store (restorable for the configured retention period) instead of destroying it. ALWAYS prefer this over `rm`/`del` in bash — the user can restore trashed items, and so can you if a deletion turns out wrong. Returns the trash id needed to restore.",
+  "description": "Delete file or directory into restorable Trash for retention period; always prefer over bash rm/del. #<OPERATOR_NAME> or you can restore. Returns trash id for restore",
   "inputSchema": {
     "type": "object",
     "properties": {
       "path": {
         "type": "string",
-        "description": "File or directory to delete SAFELY (moved to a restorable Trash for the configured retention period). Relative paths resolve within the active Location. Prefer this over `bash rm` for any deletion."
+        "description": "File or directory; relative to active Location"
       }
     },
     "required": [

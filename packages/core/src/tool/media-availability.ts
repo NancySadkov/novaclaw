@@ -13,7 +13,9 @@ const anyReady = (kinds: readonly NovaGarbClient.Kind[]): Effect.Effect<ToolRegi
 export const CREATE_KINDS = ["image", "edit", "video", "music", "cover", "sound", "speak"] as const
 export const LISTEN_KINDS = ["transcribe", "describe"] as const
 export const TRAIN_KINDS = ["train-image", "train-voice", "train-music"] as const
+export const CLASSIFY_KINDS = ["classify"] as const
 
 export const createAvailable = anyReady(CREATE_KINDS)
 export const listenAvailable = anyReady(LISTEN_KINDS)
 export const trainAvailable = anyReady(TRAIN_KINDS)
+export const classifyAvailable = anyReady(CLASSIFY_KINDS)

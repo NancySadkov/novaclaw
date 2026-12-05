@@ -13,6 +13,7 @@ export interface Sinks {
 export interface Output {
   readonly say: (line: string) => void
   readonly warn: (line: string) => void
+  readonly record: (line: string) => void
   readonly forward: (
     stream: ReadableStream<Uint8Array>,
     to: "out" | "err",
@@ -51,6 +52,9 @@ export const make = (sinks: () => Sinks): Output => {
     },
     warn: (text) => {
       sinks().err.write(`${text}\n`)
+      sinks().log.write(stamped(text))
+    },
+    record: (text) => {
       sinks().log.write(stamped(text))
     },
     forward,

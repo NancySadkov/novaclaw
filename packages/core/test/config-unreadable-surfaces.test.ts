@@ -57,7 +57,7 @@ describe("an unreadable config document surfaces", () => {
     Effect.gen(function* () {
       const dir = yield* Effect.promise(() => tmpdir())
       yield* Effect.addFinalizer(() => Effect.promise(() => dir[Symbol.asyncDispose]()))
-      const configDir = yield* withConfig(dir.path, "novaclaw.jsonc", JSON.stringify({ username: "fine" }))
+      const configDir = yield* withConfig(dir.path, "novaclaw.jsonc", JSON.stringify({ folder_bookmarks: ["fine"] }))
 
       expect(yield* CatalogSeed.unreadableDocuments(configDir)).toEqual([])
       expect(NovaHealth.fromConfigDocument({ unreadable: [] }).status).toBe("ok")
@@ -76,7 +76,7 @@ describe("an unreadable config document surfaces", () => {
       expect((yield* CatalogSeed.unreadableDocuments(configDir)).length).toBe(1)
 
       yield* Effect.promise(() =>
-        fs.writeFile(path.join(configDir, "novaclaw.jsonc"), JSON.stringify({ username: "fixed" })),
+        fs.writeFile(path.join(configDir, "novaclaw.jsonc"), JSON.stringify({ folder_bookmarks: ["fixed"] })),
       )
       expect(yield* CatalogSeed.unreadableDocuments(configDir)).toEqual([])
     }),

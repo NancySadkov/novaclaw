@@ -16,6 +16,7 @@ import { createNovaclawClient, type NovaclawClient } from "@novaclaw/sdk/v2"
 import type { ToolPart } from "./run/types"
 import { resolveRunRoot } from "./run/root"
 import { FormatError, FormatUnknownError } from "../error"
+import { SessionStatusEvent } from "@novaclaw/schema/session-status-event"
 
 type ModelInput = string
 
@@ -719,7 +720,7 @@ export const RunCommand = effectCmd({
               if (text) fail(text, { message: text })
             }
 
-            if (event.type === "session.status" && event.data.status.type === "idle") {
+            if (event.type === "session.status" && SessionStatusEvent.settled(event.data.status)) {
               settled = true
               break
             }

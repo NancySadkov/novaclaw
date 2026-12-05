@@ -12,7 +12,7 @@ const RAW_NUMBER_BOXES: Record<string, number> = {
 }
 
 const UNOWNED_TIMERS: Record<string, number> = {
-  "identity.tsx": 2,
+  "identity.tsx": 1,
 }
 
 function panels(): { name: string; text: string }[] {

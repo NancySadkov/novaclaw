@@ -8,6 +8,8 @@ import { isColleague } from "@novaclaw/core/agent"
 
 const SEEDED = ["xenia", "daedalus", "myron", "researcher"] as const
 
+const declared = (id: string) => `name: "${id.charAt(0).toUpperCase()}${id.slice(1)}"`
+
 const SEED_SOURCE = fs.readFileSync(path.join(import.meta.dir, "..", "src", "agent-config-seed.ts"), "utf8")
 
 describe("the colleagues that ship", () => {
@@ -24,7 +26,7 @@ describe("the colleagues that ship", () => {
     const plugin = fs.readFileSync(path.join(import.meta.dir, "..", "src", "plugin", "agent.ts"), "utf8")
     for (const id of SEEDED) expect(plugin).not.toContain(`"${id}"`)
     const seed = fs.readFileSync(path.join(import.meta.dir, "..", "src", "agent-config-seed.ts"), "utf8")
-    for (const id of SEEDED) expect(seed).toContain(`id: "${id}"`)
+    for (const id of SEEDED) expect(seed).toContain(declared(id))
   })
 
   test("⚠️ none of them is PROTECTED — they are the user's to rewrite or retire", () => {
@@ -48,10 +50,10 @@ describe("the colleagues that ship", () => {
     const literalsEnd = SEED_SOURCE.indexOf("export const seedFromDirectory")
     expect(literalsEnd).toBeGreaterThan(0)
     for (const id of SEEDED) {
-      const block = SEED_SOURCE.slice(SEED_SOURCE.indexOf(`id: "${id}"`), literalsEnd)
-      const next = SEED_SOURCE.indexOf('id: "', SEED_SOURCE.indexOf(`id: "${id}"`) + 1)
-      const scoped =
-        next === -1 || next > literalsEnd ? block : SEED_SOURCE.slice(SEED_SOURCE.indexOf(`id: "${id}"`), next)
+      const start = SEED_SOURCE.indexOf(declared(id))
+      expect(start, `${id} is not declared in the seed`).toBeGreaterThan(0)
+      const next = SEED_SOURCE.indexOf('name: "', start + 1)
+      const scoped = SEED_SOURCE.slice(start, next === -1 || next > literalsEnd ? literalsEnd : next)
       expect(scoped, `${id} has no job title`).toMatch(/title: "[^"]+"/)
       expect(scoped, `${id} says nothing about what it owns`).toMatch(/owns: "[^"]+"/)
       expect(scoped, `${id} restates its name and title in the description`).not.toContain("${officer.name}")
@@ -61,7 +63,7 @@ describe("the colleagues that ship", () => {
 
 describe("the companion is a chat", () => {
   test("🔴 Xenia ships as a Chat officer, with no memory", () => {
-    const xenia = SEED_SOURCE.slice(SEED_SOURCE.indexOf('id: "xenia"'), SEED_SOURCE.indexOf('id: "daedalus"'))
+    const xenia = SEED_SOURCE.slice(SEED_SOURCE.indexOf(declared("xenia")), SEED_SOURCE.indexOf(declared("daedalus")))
     expect(xenia).toContain('kind: "chat"')
     expect(xenia, "the seed writes the retired chat flag instead of the kind").not.toContain("shortChat")
     expect(xenia).not.toContain("brief:")
@@ -70,7 +72,7 @@ describe("the companion is a chat", () => {
 
   test("the WORKING colleagues are untouched — this stance is Xenia's alone", () => {
     const literalsEnd = SEED_SOURCE.indexOf("export const seedFromDirectory")
-    const rest = SEED_SOURCE.slice(SEED_SOURCE.indexOf('id: "daedalus"'), literalsEnd)
+    const rest = SEED_SOURCE.slice(SEED_SOURCE.indexOf(declared("daedalus")), literalsEnd)
     expect(literalsEnd).toBeGreaterThan(0)
     expect(rest).not.toContain("shortChat")
   })

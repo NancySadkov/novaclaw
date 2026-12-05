@@ -13,31 +13,30 @@ import { Tools } from "./tools"
 
 export const name = "browser"
 
-export const description = `Drive a real browser through its own automation channel: no window, no focus, no pointer, nothing on the human's screen.
-
-\`open\` navigates to a URL. \`text\` returns the page's visible text. \`elements\` lists what can be clicked or typed into, each with an id. \`click\` and \`type\` act on one id; \`type\` replaces the field's content and \`submit:true\` presses Enter afterwards. \`key\` presses Enter, Tab, Escape, Backspace, ArrowUp or ArrowDown. \`screenshot\` shows the page as an image. \`back\` returns to the previous page.
-
-This is a browser of its own, with a profile NovaClaw owns, so it is not signed in anywhere: a page that needs the human's account will show a login. Never enter credentials unless the human explicitly asked for that. For a page the human already has open and signed in, use the computer tool's \`read_text\` instead.
-
-Prefer this over the computer tool for anything on the web: it needs no pixels, never takes focus and never moves the pointer. Ids belong to the last \`elements\` call on that page; after a click that changes the page, call \`elements\` again.`
+export const description =
+  "Headless browser: no window, no focus, no pointer. Prefer over computer tool for web. " +
+  "open: load url · text: visible text · elements: clickable/typeable items with ids · click, type: act on id; " +
+  "type replaces field · key · screenshot · back. Ids from last elements on page; refresh after page changes. " +
+  "Own profile, not signed in anywhere; never enter credentials unless human asked. Human's signed-in page: " +
+  "computer read_text"
 
 export const Input = Schema.Struct({
   action: Schema.Literals(["open", "text", "elements", "click", "type", "key", "back", "screenshot"]).annotate({
-    description: "What to do.",
+    description: "Action",
   }),
-  url: Schema.String.pipe(Schema.optional).annotate({ description: "Used only by `open`: the address to load." }),
+  url: Schema.String.pipe(Schema.optional).annotate({ description: "open: address" }),
   id: Schema.Union([Schema.Finite, Schema.FiniteFromString]).pipe(Schema.optional).annotate({
-    description: "Used only by `click` and `type`: an id from the last `elements` result on this page.",
+    description: "click, type: id from last `elements`",
   }),
-  text: Schema.String.pipe(Schema.optional).annotate({ description: "Used only by `type`: the text to put in the field." }),
+  text: Schema.String.pipe(Schema.optional).annotate({ description: "type: field text" }),
   submit: Schema.Boolean.pipe(Schema.optional).annotate({
-    description: "Used only by `type`: press Enter after setting the field, e.g. to submit a search.",
+    description: "type: press Enter after",
   }),
   key: Schema.String.pipe(Schema.optional).annotate({
-    description: "Used only by `key`: Enter, Tab, Escape, Backspace, ArrowUp or ArrowDown.",
+    description: "key: Enter, Tab, Escape, Backspace, ArrowUp or ArrowDown",
   }),
   match: Schema.String.pipe(Schema.optional).annotate({
-    description: "Used only by `elements`: keep only elements whose name contains this text (case-insensitive).",
+    description: "elements: name filter, case-insensitive",
   }),
 }).annotate({ identifier: "BrowserTool.Input" })
 

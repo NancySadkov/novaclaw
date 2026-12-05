@@ -38,6 +38,27 @@ describe("estimateSessionContextBreakdown", () => {
     expect(map.system + map.user + map.assistant + map.other).toBe(20)
   })
 
+  test("a file read held in the structured part counts toward tools", () => {
+    const read = {
+      id: "a2",
+      type: "assistant",
+      agent: "build",
+      model: { providerID: "dgx-spark", modelID: "qwen3.6-35b" },
+      content: [
+        {
+          type: "tool",
+          id: "t1",
+          name: "read",
+          state: { status: "completed", input: {}, content: [], structured: { name: "big.md", content: "r".repeat(4_000) } },
+        },
+      ],
+      time: { created: 1 },
+    } as unknown as SessionMessage
+    const output = estimateSessionContextBreakdown({ messages: [read], input: 5_000, systemPrompt: "" })
+    const map = Object.fromEntries(output.map((segment) => [segment.key, segment.tokens]))
+    expect(map.tool).toBeGreaterThan(900)
+  })
+
   test("scales segments when estimates exceed input", () => {
     const messages = [user("u1", "x".repeat(400)), assistant("a1", "y".repeat(400))]
 

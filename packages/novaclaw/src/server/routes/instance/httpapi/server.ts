@@ -36,6 +36,7 @@ import { CommunityTransport } from "@novaclaw/core/community/transport"
 import { InstanceIdentityStore } from "@novaclaw/core/instance-identity-store"
 import { SettingsConfigStore } from "@novaclaw/core/settings-config-store"
 import { NovaGarb } from "@novaclaw/core/novagarb/service"
+import { Train } from "@novaclaw/core/train"
 import { Global } from "@novaclaw/core/global"
 import * as Observability from "@novaclaw/core/observability"
 import { Agent } from "@/agent/agent"
@@ -247,6 +248,8 @@ const app = LayerNode.group([
   CommandConfigStore.node,
   SettingsConfigStore.node,
   NovaGarb.node,
+  Train.node,
+  Train.runnerNode,
   InstanceIdentityStore.node,
   SessionStore.node,
   LocationServiceMap.node,

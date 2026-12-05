@@ -1,6 +1,13 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import { Effect, Schema } from "effect"
-import { EffortAcceptance, LLM, RejectedParameters, acceptedReasoningEffortsFrom, type ReasoningEffort } from "../src"
+import {
+  EffortAcceptance,
+  LLM,
+  RejectedParameters,
+  acceptedReasoningEffortsFrom,
+  isReasoningEffortUnsupported,
+  type ReasoningEffort,
+} from "../src"
 import { Auth, LLMClient } from "../src/route"
 import * as OpenAICompatibleChat from "../src/protocols/openai-compatible-chat"
 import { it } from "./lib/effect"
@@ -60,7 +67,30 @@ describe("naming the parameter a provider refused", () => {
   test("an error that names no refusal names nothing", () => {
     expect(RejectedParameters.detect("Provider request failed with HTTP 500: upstream crashed")).toEqual([])
   })
+
+  test("vLLM under speculative decoding names min_p and logit_bias before its refusal, and both are read", () => {
+    expect(RejectedParameters.detect(SPECULATIVE_REFUSAL)).toEqual(["minp", "logitbias"])
+  })
+
+  test("a single field named before 'is not supported' is read", () => {
+    expect(
+      RejectedParameters.detect("trace_decode_token_ids is not supported with speculative decoding."),
+    ).toEqual(["tracedecodetokenids"])
+  })
+
+  test("a plain word before 'is not supported' is prose, not a field, so tools are never stripped by it", () => {
+    expect(RejectedParameters.detect("Calling tools is not supported by this model.")).toEqual([])
+    expect(RejectedParameters.detect("The tools parameter is not supported by this model.")).toEqual(["tools"])
+  })
+
+  test("'not yet supported' is a refusal to every reader, the reasoning-effort one included", () => {
+    expect(isReasoningEffortUnsupported("reasoning_effort is not yet supported with speculative decoding.")).toBe(true)
+    expect(RejectedParameters.refuses("repetition_penalty is not yet supported here", "repetition_penalty")).toBe(true)
+  })
 })
+
+const SPECULATIVE_REFUSAL =
+  '{"error":{"message":"The min_p and logit_bias sampling parameters are not yet supported with speculative decoding.","type":"BadRequestError","param":null,"code":400}}'
 
 describe("what the wire carries once a model has refused a parameter", () => {
   it.effect("a declared refusal is dropped from the body whatever stage put it there", () =>
@@ -118,6 +148,30 @@ describe("a provider's refusal is adapted to inside the same call", () => {
       expect(bodies[1]!.chat_template_kwargs).toBeUndefined()
       expect(bodies[1]!.min_p).toBe(0.05)
       expect(heard).toEqual(["hosted/longcat:chattemplatekwargs"])
+    }),
+  )
+
+  it.effect("a vLLM speculative-decoding refusal of min_p drops min_p, keeps everything else, and answers", () =>
+    Effect.gen(function* () {
+      const bodies: Record<string, unknown>[] = []
+      const response = yield* LLMClient.generate(noThinking(routed("spark"))).pipe(
+        Effect.provide(
+          dynamicResponse((input) =>
+            Effect.sync(() => {
+              const body = decodeJson(input.text) as Record<string, unknown>
+              bodies.push(body)
+              return "min_p" in body
+                ? input.respond(SPECULATIVE_REFUSAL, { status: 400 })
+                : input.respond(answered, { headers: { "content-type": "text/event-stream" } })
+            }),
+          ),
+        ),
+      )
+      expect(response.text).toBe("ok")
+      expect(bodies).toHaveLength(2)
+      expect(bodies[1]!.min_p).toBeUndefined()
+      expect(bodies[1]!.chat_template_kwargs).toEqual({ enable_thinking: false })
+      expect([...RejectedParameters.rejectedFor({ provider: "spark", id: "longcat" })]).toEqual(["minp"])
     }),
   )
 

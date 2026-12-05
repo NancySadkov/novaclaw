@@ -1,7 +1,6 @@
 import { LayerNode } from "@novaclaw/core/effect/layer-node"
 import { serviceUse } from "@novaclaw/core/effect/service-use"
 import path from "path"
-import os from "os"
 import { mergeDeep } from "remeda"
 import { Global } from "@novaclaw/core/global"
 import { Flag } from "@novaclaw/core/flag/flag"
@@ -309,14 +308,6 @@ export const layer = Layer.effect(
         }
 
 
-        if (!result.username) {
-          try {
-            result.username = os.userInfo().username || "user"
-          } catch (err) {
-            yield* Log.event("config.username.read.failed", { "config.cause": Log.fault(err) })
-            result.username = "user"
-          }
-        }
 
         return {
           config: result,

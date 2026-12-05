@@ -2,8 +2,8 @@ export * as AgentPlugin from "./agent"
 
 import { define } from "./internal"
 import { Effect } from "effect"
+import * as OperatorName from "../operator/name"
 import { AgentV2 } from "../agent"
-import { instanceOwnerName } from "../agent/instance-owner"
 
 const NOVA_SYSTEM = `You govern this instance and ensure the projects progress to completion unimpeded.
 You are accountable only to the operator, who sets direction and approves what matters.
@@ -35,7 +35,7 @@ export const Plugin = define({
   effect: Effect.fn(function* (ctx) {
     yield* ctx.agent.transform((draft) => {
       draft.update(AgentV2.OWNER_ID, (item) => {
-        item.name = instanceOwnerName()
+        item.name ??= OperatorName.FALLBACK_NAME
         item.title = "Instance operator"
         item.description = "Your saved messages and questions from your officers. Reply whenever you are ready."
         item.kind = "human"

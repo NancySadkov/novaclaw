@@ -11,6 +11,7 @@ import { testEffect } from "./lib/effect"
 import { Database } from "../src/database/database"
 import { EventV2 } from "../src/event"
 import { SettingsConfigStore } from "../src/settings-config-store"
+import { Operator } from "../src/operator"
 import { ProfileTool } from "../src/tool/profile"
 import { ToolRegistry } from "../src/tool/registry"
 import { Tool } from "../src/tool/tool"
@@ -54,8 +55,8 @@ describe("the profile tool's availability is live, not frozen at location open",
     Effect.scoped(
       withLocation((location) =>
         Effect.gen(function* () {
-          const store = yield* SettingsConfigStore.Service
-          yield* store.set("user_profile", { enabled: true, name: "First name" })
+          const { db } = yield* Database.Service
+          yield* Operator.save(db, { shared: true, about: "First about" })
           yield* Effect.gen(function* () {
             const registry = yield* ToolRegistry.Service
             const invoke = (id: string) =>
@@ -64,13 +65,15 @@ describe("the profile tool's availability is live, not frozen at location open",
                 sessionID: SessionSchema.ID.make("ses_lazy_profile"),
                 call: { type: "tool-call", id, name: "profile", input: {} },
               })
-            expect(JSON.stringify(yield* invoke("first"))).toContain("First name")
-            yield* store.set("user_profile", { enabled: true, name: "Updated name" })
-            expect(JSON.stringify(yield* invoke("second"))).toContain("Updated name")
-            yield* store.set("user_profile", { enabled: false, name: "Private name" })
+            expect(JSON.stringify(yield* invoke("first"))).toContain("First about")
+            yield* Operator.save(db, { birthdate: "1985-04-02", about: "Updated about" })
+            const second = JSON.stringify(yield* invoke("second"))
+            expect(second).toContain("Updated about")
+            expect(second).toContain("1985-04-02")
+            yield* Operator.save(db, { shared: false, about: "Private about" })
             const withdrawn = yield* invoke("withdrawn")
             expect(withdrawn.type).toBe("error")
-            expect(JSON.stringify(withdrawn)).not.toContain("Private name")
+            expect(JSON.stringify(withdrawn)).not.toContain("Private about")
           }).pipe(Effect.provide(LocationServiceMap.Service.get(location)))
         }),
       ),
@@ -81,13 +84,13 @@ describe("the profile tool's availability is live, not frozen at location open",
     Effect.scoped(
       withLocation((location) =>
         Effect.gen(function* () {
-          const store = yield* SettingsConfigStore.Service
-          yield* store.set("user_profile", { enabled: false, name: "Nancy" })
+          const { db } = yield* Database.Service
+          yield* Operator.save(db, { shared: false })
           yield* Effect.gen(function* () {
             const registry = yield* ToolRegistry.Service
             expect(yield* horizon(registry)).not.toContain("profile")
 
-            yield* store.set("user_profile", { enabled: true, name: "Nancy" })
+            yield* Operator.save(db, { shared: true })
 
             expect(yield* horizon(registry)).toContain("profile")
           }).pipe(Effect.provide(LocationServiceMap.Service.get(location)))
@@ -100,13 +103,13 @@ describe("the profile tool's availability is live, not frozen at location open",
     Effect.scoped(
       withLocation((location) =>
         Effect.gen(function* () {
-          const store = yield* SettingsConfigStore.Service
-          yield* store.set("user_profile", { enabled: true, name: "Nancy" })
+          const { db } = yield* Database.Service
+          yield* Operator.save(db, { shared: true })
           yield* Effect.gen(function* () {
             const registry = yield* ToolRegistry.Service
             expect(yield* horizon(registry)).toContain("profile")
 
-            yield* store.set("user_profile", { enabled: false })
+            yield* Operator.save(db, { shared: false })
 
             expect(yield* horizon(registry)).not.toContain("profile")
           }).pipe(Effect.provide(LocationServiceMap.Service.get(location)))
@@ -119,15 +122,15 @@ describe("the profile tool's availability is live, not frozen at location open",
     Effect.scoped(
       withLocation((location) =>
         Effect.gen(function* () {
-          const store = yield* SettingsConfigStore.Service
+          const { db } = yield* Database.Service
           yield* Effect.gen(function* () {
             const registry = yield* ToolRegistry.Service
 
-            yield* store.set("user_profile", { enabled: true, name: "Nancy" })
+            yield* Operator.save(db, { shared: true })
             const before = yield* horizon(registry)
             expect(before).toContain("read")
 
-            yield* store.set("user_profile", { enabled: false })
+            yield* Operator.save(db, { shared: false })
             const after = yield* horizon(registry)
             expect(after).toContain("read")
             expect(before.filter((entry) => !after.includes(entry))).toEqual(["profile"])
@@ -137,19 +140,19 @@ describe("the profile tool's availability is live, not frozen at location open",
     ),
   )
 
-  it.live("an EMPTY profile is still advertised — emptiness is the tool's OUTPUT, not its availability", () =>
+  it.live("an EMPTY profile is still advertised — the name alone is the tool's OUTPUT, not its availability", () =>
     Effect.scoped(
       withLocation((location) =>
         Effect.gen(function* () {
-          const store = yield* SettingsConfigStore.Service
-          yield* store.remove("user_profile")
+          const { db } = yield* Database.Service
+          yield* Operator.save(db, { shared: true, about: null, birthdate: null })
           yield* Effect.gen(function* () {
             const registry = yield* ToolRegistry.Service
             expect(yield* horizon(registry)).toContain("profile")
           }).pipe(Effect.provide(LocationServiceMap.Service.get(location)))
 
-          expect(ProfileTool.toModelOutput({})).toBe("The user has not filled in any profile details yet.")
-          expect(ProfileTool.toModelOutput({ name: "Nancy" })).toContain("Nancy")
+          expect(ProfileTool.toModelOutput({ name: "Nancy" })).toBe("About Nancy, the operator of this instance:\n- Name: Nancy")
+          expect(ProfileTool.toModelOutput({ name: "Nancy", about: "builds robots" })).toContain("- Background: builds robots")
         }),
       ),
     ),
@@ -189,8 +192,8 @@ describe("ToolRegistry.withAvailability", () => {
         Effect.gen(function* () {
           const config = yield* Config.Service
           const registry = yield* ToolRegistry.Service
-          const store = yield* SettingsConfigStore.Service
-          yield* store.set("user_profile", { enabled: true, name: "Nancy" })
+          const { db } = yield* Database.Service
+          yield* Operator.save(db, { shared: true })
 
           const rounds = 50
           for (let index = 0; index < 5; index++) yield* registry.materialize()

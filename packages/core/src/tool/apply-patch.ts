@@ -18,12 +18,11 @@ import { Tools } from "./tools"
 export const name = "apply_patch"
 
 const PATCH_FORMAT_HELP =
-  'Required format: start with "*** Begin Patch", use hunks such as "*** Add File: path" followed by ' +
-  '"+" content lines, and end with "*** End Patch". For a small NEW file, use the `write` tool instead.'
+  'Format: "*** Begin Patch", hunks like "*** Add File: path" with "+" lines, "*** End Patch". Small new file: use `write`'
 
 export const Input = Schema.Struct({
   patchText: Schema.String.annotate({
-    description: `The full patch text describing add, update, and delete operations. ${PATCH_FORMAT_HELP}`,
+    description: `Full patch text. ${PATCH_FORMAT_HELP}`,
   }),
 })
 
@@ -73,7 +72,7 @@ export const layer = Layer.effectDiscard(
       .register({
         [name]: Tool.make({
           sideEffect: "idempotent-write",
-          description: `Apply one patch containing add, update, and delete file operations. ${PATCH_FORMAT_HELP} All targets are resolved and approved before target contents are read. Operations apply sequentially; if a later operation fails, earlier operations remain applied and the failure reports them explicitly. Moves and atomic rollback are not supported yet.`,
+          description: `Apply one patch of add, update, delete file operations. ${PATCH_FORMAT_HELP}. Sequential, no rollback: on failure earlier operations stay applied and are reported. No moves`,
           input: Input,
           output: Output,
           toModelOutput: ({ output }) => [{ type: "text", text: toModelOutput(output) }],

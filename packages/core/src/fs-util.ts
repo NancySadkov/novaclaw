@@ -6,11 +6,46 @@ import { realpathSync } from "fs"
 import * as NFS from "fs/promises"
 import { lookup } from "mime-types"
 import { Context, Effect, FileSystem, Layer, Schema } from "effect"
-import type { PlatformError } from "effect/PlatformError"
+import { systemError, type PlatformError, type SystemErrorTag } from "effect/PlatformError"
+import { Directory } from "./util/directory"
 import { Glob } from "./util/glob"
 import { serviceUse } from "./effect/service-use"
 import { makeGlobalNode } from "./effect/app-node"
 import { filesystem } from "./effect/app-node-platform"
+
+const systemErrorTagOf = (code: string | undefined): SystemErrorTag => {
+  switch (code) {
+    case "ENOENT":
+      return "NotFound"
+    case "EACCES":
+      return "PermissionDenied"
+    case "EEXIST":
+      return "AlreadyExists"
+    case "EISDIR":
+    case "ENOTDIR":
+    case "ELOOP":
+      return "BadResource"
+    case "EBUSY":
+      return "Busy"
+    default:
+      return "Unknown"
+  }
+}
+
+const ensureDirectory = (target: string): Effect.Effect<void, PlatformError> =>
+  Directory.ensureEffect(target).pipe(
+    Effect.mapError((error) => {
+      const errno = error as NodeJS.ErrnoException
+      return systemError({
+        _tag: systemErrorTagOf(errno.code),
+        module: "FileSystem",
+        method: "makeDirectory",
+        pathOrDescriptor: target,
+        syscall: errno.syscall,
+        cause: error,
+      })
+    }),
+  )
 
 export namespace FSUtil {
   export class FileSystemError extends Schema.TaggedErrorClass<FileSystemError>()("FileSystemError", {
@@ -106,7 +141,7 @@ export namespace FSUtil {
       })
 
       const ensureDir = Effect.fn("FileSystem.ensureDir")(function* (path: string) {
-        yield* fs.makeDirectory(path, { recursive: true })
+        yield* ensureDirectory(path)
       })
 
       const writeWithDirs = Effect.fn("FileSystem.writeWithDirs")(function* (
@@ -121,7 +156,7 @@ export namespace FSUtil {
             (e) => e.reason._tag === "NotFound",
             () =>
               Effect.gen(function* () {
-                yield* fs.makeDirectory(dirname(path), { recursive: true })
+                yield* ensureDirectory(dirname(path))
                 yield* write
               }),
           ),

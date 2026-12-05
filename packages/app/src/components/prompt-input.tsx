@@ -28,6 +28,7 @@ import { createSettledResource } from "@/utils/settled-resource"
 import { IconButtonV2 } from "@novaclaw/ui/v2/icon-button-v2"
 import { Spinner } from "@novaclaw/ui/spinner"
 import { pushStopLedger } from "./prompt-input/stop-ledger"
+import { submitButtonOf } from "./prompt-input/submit-button"
 import { useDialog } from "@novaclaw/ui/context/dialog"
 import { SessionContextUsage } from "@/components/session-context-usage"
 import { TeamChatButton } from "@/components/team-chat-button"
@@ -61,7 +62,11 @@ import { showToast } from "@/utils/toast"
 import { ComposerVoiceInput } from "./composer/voice-input"
 import { useServer } from "@/context/server"
 import { useGlobal } from "@/context/global"
+import type { Touch } from "@novaclaw/core/visceral/touch"
 import { ComposerEmojiPicker, ComposerTouchPalette, TouchBubbles, createTouchBubbles } from "./composer/visceral-controls"
+import { useServerSync } from "@/context/server-sync"
+import { TouchEditor, type TouchDraft, type TouchKind } from "./composer/touch-editor"
+import { InstanceFetchError } from "@/utils/instance-fetch"
 import { instanceFetch } from "@/utils/instance-fetch"
 import { useServerSDK } from "@/context/server-sdk"
 import { reconnectingPromptAttempt } from "./prompt-input/connection-state"
@@ -128,6 +133,7 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
   const sdk = useSDK()
   const serverSDK = useServerSDK()
   const touchServer = useServer()
+  const touchSync = useServerSync()
   const touchGlobal = useGlobal()
 
   const sync = useSync()
@@ -242,9 +248,12 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
       .join("")
     return text.trim().length === 0 && imageAttachments().length === 0 && commentCount() === 0
   })
-  const stopping = createMemo(() => working())
   const stopFlight = createMemo(() => (props.stop?.pending() ?? false) || (props.stop?.stopping() ?? false))
   const resuming = createMemo(() => !working() && blank() && !!props.resume?.available())
+  const shownButton = createMemo(() =>
+    submitButtonOf({ working: working(), blank: blank(), resuming: resuming(), stopFlight: stopFlight() }),
+  )
+  const stopping = createMemo(() => shownButton() === "stop")
   const tip = () => {
     if (stopping() || stopFlight()) {
       return (
@@ -259,7 +268,7 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
 
     return (
       <div class="flex items-center gap-2">
-        <span>{language.t("prompt.action.send")}</span>
+        <span>{language.t(working() ? "prompt.action.sendWhileWorking" : "prompt.action.send")}</span>
         <Icon name="enter" size="normal" class="text-icon-base" />
       </div>
     )
@@ -643,30 +652,87 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
     const config = officer?.config as Record<string, unknown> | undefined
     return config?.["touchDelivery"] === true && config["visceralMode"] === true ? officer : undefined
   })
+  const instanceCall = <T,>(route: string, method: string, body?: unknown) => {
+    const http = serverSDK().server.http
+    if (!http) return Promise.resolve(undefined)
+    return instanceFetch<T>(http, {
+      route,
+      method,
+      directory: sdk().directory,
+      directoryVia: "header",
+      timeoutMs: 15_000,
+      ...(body === undefined ? {} : { body }),
+    })
+  }
+  const [touchKinds, setTouchKinds] = createSignal<readonly TouchKind[]>()
+  const loadTouchKinds = () =>
+    void instanceCall<{ kinds: readonly TouchKind[] }>("api/touch", "GET")
+      .then((answer) => answer && setTouchKinds(answer.kinds))
+      .catch(() => undefined)
+  createEffect(on(touchOfficer, (officer) => officer && loadTouchKinds()))
+  const saveTouch = (draft: TouchDraft) => {
+    const { id, action, ...kind } = draft
+    return instanceCall<TouchKind>(`api/touch/${encodeURIComponent(id)}`, "PUT", { ...kind, action: action ?? "" })
+      .then(() => {
+        loadTouchKinds()
+        return undefined
+      })
+      .catch((error: unknown) =>
+        error instanceof InstanceFetchError || error instanceof Error ? error.message : String(error),
+      )
+  }
+  const removeTouch = (id: string) =>
+    instanceCall(`api/touch/${encodeURIComponent(id)}`, "DELETE")
+      .then(loadTouchKinds)
+      .catch(() => undefined)
+  const editTouch = (kind: { readonly id: string } | undefined) => {
+    const listed = kind === undefined ? undefined : touchKinds()?.find((item) => item.id === kind.id)
+    void dialog.show(() => (
+      <TouchEditor kind={listed} onSave={saveTouch} onRemove={removeTouch} onDismiss={() => dialog.close()} />
+    ))
+  }
   const touchBubbles = createTouchBubbles()
+  const [restraint, setRestraint] = createSignal<{ readonly held: boolean; readonly muted: boolean }>({ held: false, muted: false })
+  const loadRestraint = () => {
+    const sessionID = props.controls.session.id
+    if (!sessionID || touchOfficer() === undefined) return setRestraint({ held: false, muted: false })
+    void instanceCall<{ held: boolean; muted: boolean }>(`api/session/${encodeURIComponent(sessionID)}/restraint`, "GET")
+      .then((answer) => answer && setRestraint({ held: answer.held, muted: answer.muted }))
+      .catch(() => undefined)
+  }
+  createEffect(on([() => props.controls.session.id, touchOfficer], loadRestraint))
   onMount(() => {
     const unsubscribe = serverSDK().event.listen((event) => {
-      if ((event.details.type as string) !== "session.visceral.touched") return
-      const touched = event.details.properties as { sessionID?: string; touch?: string; intensity?: number }
+      const type = event.details.type as string
+      if (type === "session.visceral.restrained") {
+        const restrained = event.details.properties as { sessionID?: string; held?: boolean; muted?: boolean }
+        if (restrained.sessionID === props.controls.session.id)
+          setRestraint({ held: restrained.held === true, muted: restrained.muted === true })
+        return
+      }
+      if (type !== "session.visceral.touched") return
+      const touched = event.details.properties as { sessionID?: string; touch?: string; manner?: string }
       if (touched.sessionID !== props.controls.session.id || touchOfficer() === undefined) return
-      touchBubbles.show(String(touched.touch ?? ""), Number(touched.intensity ?? 0.5))
+      touchBubbles.show(String(touched.touch ?? ""), touched.manner)
+      loadRestraint()
     })
     onCleanup(unsubscribe)
   })
-  const sendTouch = (touch: { readonly id: string }, intensity: number) => {
+  const sendTouch = (touch: { readonly id: string }, manner: Touch.Manner) => {
     const sessionID = props.controls.session.id
     const http = serverSDK().server.http
     if (!sessionID || !http) return
-    void instanceFetch<{ felt: boolean }>(http, {
+    void instanceFetch<{ felt: boolean; held?: boolean; muted?: boolean }>(http, {
       route: `api/session/${encodeURIComponent(sessionID)}/touch`,
       method: "POST",
       directory: sdk().directory,
       directoryVia: "header",
       timeoutMs: 15_000,
-      body: { touch: touch.id, intensity },
+      body: { touch: touch.id, manner },
     })
       .then((answer) => {
         if (!answer?.felt) showToast({ variant: "error", title: language.t("prompt.touch.notFelt") })
+        if (answer?.held !== undefined && answer.muted !== undefined) setRestraint({ held: answer.held, muted: answer.muted })
       })
       .catch((error: unknown) =>
         showToast({
@@ -679,6 +745,28 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
   return (
     <div class="relative size-full flex flex-col gap-0">
       <TouchBubbles bubbles={touchBubbles.bubbles()} name={touchOfficer()?.name} />
+      <Show when={restraint().held || restraint().muted}>
+        <div data-slot="prompt-restraint" class="flex shrink-0 gap-1 px-2 pb-1">
+          <Show when={restraint().held}>
+            <span
+              data-restraint="held"
+              title={language.t("prompt.restraint.held.hint")}
+              class="rounded-full border border-[#d4af37]/60 bg-[#24123a]/90 px-2 py-0.5 text-[11px] font-medium text-[#f0d27a]"
+            >
+              🫷 {language.t("prompt.restraint.held")}
+            </span>
+          </Show>
+          <Show when={restraint().muted}>
+            <span
+              data-restraint="muted"
+              title={language.t("prompt.restraint.muted.hint")}
+              class="rounded-full border border-[#d4af37]/60 bg-[#24123a]/90 px-2 py-0.5 text-[11px] font-medium text-[#f0d27a]"
+            >
+              🤫 {language.t("prompt.restraint.muted")}
+            </span>
+          </Show>
+        </div>
+      </Show>
       <PromptConnectionBoundary
         attempt={reconnectingAttempt()}
         text={(attempt) => language.t("app.connection.promptReconnecting", { attempt })}
@@ -749,7 +837,7 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
                     type="submit"
                     disabled={!working() && blank() && !resuming()}
                     onClick={(event) => {
-                      const shown = stopFlight() ? "spinner" : stopping() ? "stop" : resuming() ? "play" : "send"
+                      const shown = shownButton()
                       const snapshot = {
                         sessionID: props.controls.session.id,
                         shown,
@@ -757,8 +845,8 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
                         blank: blank(),
                         resuming: resuming(),
                       } as const
-                      if (!working()) {
-                        pushStopLedger({ ...snapshot, action: "submit-path" })
+                      if (!stopping()) {
+                        pushStopLedger({ ...snapshot, action: working() ? "submit-send" : "submit-path" })
                         return
                       }
                       pushStopLedger({ ...snapshot, action: "abort" })
@@ -834,7 +922,15 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
                 onPick={(emoji) => addPart({ type: "text", content: emoji, start: 0, end: 0 })}
               />
               <Show when={touchOfficer()}>
-                {(officer) => <ComposerTouchPalette style={buttons()} name={officer().name} onTouch={sendTouch} />}
+                {(officer) => (
+                  <ComposerTouchPalette
+                    style={buttons()}
+                    name={officer().name}
+                    kinds={touchKinds()}
+                    onEdit={editTouch}
+                    onTouch={sendTouch}
+                  />
+                )}
               </Show>
               <ComposerVoiceInput
                 style={buttons()}

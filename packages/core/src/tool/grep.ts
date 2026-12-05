@@ -20,16 +20,16 @@ export const name = "grep"
 
 export const Input = Schema.Struct({
   pattern: FileSystem.GrepInput.fields.pattern.annotate({
-    description: "Regex pattern to search for in file contents",
+    description: "Regex",
   }),
   path: RelativePath.pipe(Schema.optional).annotate({
-    description: "Relative directory to search. Defaults to the active Location.",
+    description: "Relative directory, default active Location",
   }),
   include: FileSystem.GrepInput.fields.include.annotate({
-    description: 'File glob to include in the search (for example, "*.js" or "*.{ts,tsx}")',
+    description: 'File glob filter, e.g. "*.{ts,tsx}"',
   }),
   limit: FileSystem.GrepInput.fields.limit.annotate({
-    description: "Maximum matches to return",
+    description: "Max matches",
   }),
 })
 
@@ -69,7 +69,7 @@ export const layer = Layer.effectDiscard(
           sideEffect: "read",
           outputPreview: "earliest",
           description:
-            "Search file contents by regular expression within the active Location or an absolute managed tool-output file. Use a path to narrow the search, include to filter files by glob, and limit to bound the match count. Returns concise file resources, line numbers, and bounded line previews.",
+            "Regex search of file contents in active Location or absolute managed tool-output file; returns paths, line numbers, previews",
           input: Input,
           output: Output,
           toModelOutput: ({ output }) => [

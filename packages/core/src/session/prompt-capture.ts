@@ -1,5 +1,6 @@
 export * as PromptCapture from "./prompt-capture"
 
+import { Directory } from "../util/directory"
 import fs from "node:fs/promises"
 import path from "node:path"
 
@@ -18,7 +19,7 @@ export const capture = async (input: {
   readonly text: string
 }): Promise<void> => {
   try {
-    await fs.mkdir(path.join(input.scratchFolder, DIR), { recursive: true })
+    await Directory.ensure(path.join(input.scratchFolder, DIR))
     await fs.writeFile(latestFile(input), input.text, { encoding: "utf8", flag: "w" })
     try {
       await fs.writeFile(initialFile(input), input.text, { encoding: "utf8", flag: "wx" })

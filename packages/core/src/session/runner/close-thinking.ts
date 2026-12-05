@@ -5,6 +5,8 @@ import { LLM, Message, type LLMRequest } from "@novaclaw/llm"
 export const OPEN = "<think>\n"
 export const CLOSE = "\n</think>\n\n"
 export const SPENT = "My thinking budget is spent, so I act now: I call a tool if one is needed, otherwise I answer."
+export const HARNESS_QUESTION =
+  "This is a question from the harness, not a task: I answer it directly, as asked, with no tool call and no visceral."
 
 export const thinkingEnabled = (request: LLMRequest): boolean => {
   const body = request.http?.body as { chat_template_kwargs?: { enable_thinking?: boolean } } | undefined
@@ -45,11 +47,15 @@ export const continuing = (request: LLMRequest, thought: string, closed: boolean
 
 export const resumingThought = (request: LLMRequest, thought: string): LLMRequest => prefilled(request, OPEN + thought)
 
-export const resumingAnswer = (request: LLMRequest, thought: string, answer: string): LLMRequest =>
-  prefilled(request, thinkingEnabled(request) ? OPEN + thought + CLOSE + answer : answer)
+export const resumingAnswer = (request: LLMRequest, thought: string | undefined, answer: string): LLMRequest =>
+  prefilled(request, thought !== undefined && thinkingEnabled(request) ? OPEN + thought + CLOSE + answer : answer)
 
-export const answerNow = (request: LLMRequest): LLMRequest => {
+const closedWith = (request: LLMRequest, thought: string): LLMRequest => {
   if (!thinkingEnabled(request) || !closable(request)) return request
   if (answeringNow(request)) return request
-  return continuing(request, SPENT, true)
+  return continuing(request, thought, true)
 }
+
+export const answerNow = (request: LLMRequest): LLMRequest => closedWith(request, SPENT)
+
+export const answerQuestion = (request: LLMRequest): LLMRequest => closedWith(request, HARNESS_QUESTION)

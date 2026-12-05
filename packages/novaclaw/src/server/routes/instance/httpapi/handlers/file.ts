@@ -1,3 +1,4 @@
+import { Directory } from "@novaclaw/core/util/directory"
 import * as InstanceState from "@/effect/instance-state"
 import { FileSystem } from "@novaclaw/core/filesystem"
 import { LocationServiceMap } from "@novaclaw/core/location-services"
@@ -157,7 +158,7 @@ export const fileHandlers = HttpApiBuilder.group(InstanceHttpApi, "file", (handl
     const write = Effect.fn("FileHttpApi.write")(function* (ctx: { payload: { path: string; content: string } }) {
       const file = yield* resolveContained(ctx.payload.path)
       yield* Effect.tryPromise(async () => {
-        await fs.mkdir(path.dirname(file), { recursive: true })
+        await Directory.ensure(path.dirname(file))
         await fs.writeFile(file, ctx.payload.content, "utf8")
       }).pipe(Effect.mapError((error) => mutationError("write that file", error)))
       return { ok: true as const }
@@ -165,7 +166,7 @@ export const fileHandlers = HttpApiBuilder.group(InstanceHttpApi, "file", (handl
 
     const mkdir = Effect.fn("FileHttpApi.mkdir")(function* (ctx: { payload: { path: string; exclusive?: boolean } }) {
       const dir = yield* resolveContained(ctx.payload.path)
-      yield* Effect.tryPromise(() => fs.mkdir(dir, { recursive: !ctx.payload.exclusive })).pipe(
+      yield* Effect.tryPromise(() => (ctx.payload.exclusive ? fs.mkdir(dir) : Directory.ensure(dir))).pipe(
         Effect.mapError((error) => mutationError("create that folder", error)),
       )
       return { ok: true as const }

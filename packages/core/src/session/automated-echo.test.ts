@@ -65,6 +65,10 @@ describe("stripAutomatedEcho", () => {
     expect(stripAutomatedEcho("Automated check, not a message from your user. Real content")).toBe("Real content")
   })
 
+  test("handles the current 'not a message from your operator' prefix", () => {
+    expect(stripAutomatedEcho("Automated NovaClaw check — not a message from your operator. Real content")).toBe("Real content")
+  })
+
   test("preserves multi-paragraph real content after stripping", () => {
     const input = "Automated steer, not you.\n\nFirst paragraph.\n\nSecond paragraph."
     const result = stripAutomatedEcho(input)

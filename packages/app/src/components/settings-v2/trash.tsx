@@ -101,6 +101,7 @@ export const SettingsTrashV2: Component = () => {
           <SettingsRowV2
             title={language.t("settings.storage.trash.retention")}
             description={language.t("settings.storage.trash.retention.description", { days: retentionDays() })}
+            info={language.t("settings.storage.trash.retention.description.more", { days: retentionDays() })}
           >
             <SelectV2
               appearance="inline"

@@ -18,12 +18,12 @@ import { Tools } from "./tools"
 export const name = "glob"
 
 export const Input = Schema.Struct({
-  pattern: FileSystem.GlobInput.fields.pattern.annotate({ description: "Glob pattern to match files against" }),
+  pattern: FileSystem.GlobInput.fields.pattern.annotate({ description: "Glob pattern" }),
   path: RelativePath.pipe(Schema.optional).annotate({
-    description: "Relative directory to search. Defaults to the active Location.",
+    description: "Relative directory, default active Location",
   }),
   limit: FileSystem.GlobInput.fields.limit.annotate({
-    description: "Maximum results to return",
+    description: "Max results",
   }),
 })
 
@@ -53,7 +53,7 @@ export const layer = Layer.effectDiscard(
           sideEffect: "read",
           outputPreview: "earliest",
           description:
-            "Find files by glob pattern within the active Location. Returns concise relative file resources. Use a relative path to narrow the search and limit to bound the result count.",
+            "Find files by glob in active Location",
           input: Input,
           output: Output,
           toModelOutput: ({ output }) => [

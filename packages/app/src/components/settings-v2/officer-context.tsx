@@ -16,6 +16,8 @@ import {
   type AllocationProfile,
 } from "./parts/context-allocation"
 import { ContextAllocationBar } from "./parts/context-allocation-bar"
+import { CompactionFieldsV2, type CompactionValues } from "./compaction-fields"
+import { inheritedCompaction } from "./compaction"
 
 type TodoReminder = {
   enabled?: boolean
@@ -27,7 +29,7 @@ interface ContextConfig {
   profiles?: Partial<Record<AllocationProfile, Partial<Record<AllocationCategory, number>>>>
   todo_reminder?: TodoReminder
 }
-interface CompactionConfig {
+interface CompactionConfig extends CompactionValues {
   threshold?: number
 }
 const DEFAULT_COMPACTION_THRESHOLD = 100
@@ -51,9 +53,16 @@ export const OfficerContext: Component<{
       () => serverSync().updateConfig({ agents: { [props.agentID]: { context: next, ...(next.enabled === undefined ? {} : { contextBudget: next.enabled }) } } } as never).then(() => props.onChanged?.()),
       (error) => showToast({ variant: "error", title: language.t("officer.context.toast.failed"), description: error }),
     )
-  const persistCompaction = (threshold: number) =>
+  const writeCompaction = (compaction: CompactionConfig) =>
     reportedWrite(
-      () => serverSync().updateConfig({ agents: { [props.agentID]: { compaction: { ...(stored()?.compaction ?? {}), threshold } } } } as never).then(() => props.onChanged?.()),
+      () => serverSync().updateConfig({ agents: { [props.agentID]: { compaction } } } as never).then(() => props.onChanged?.()),
+      (error) => showToast({ variant: "error", title: language.t("officer.context.toast.failed"), description: error }),
+    )
+  const persistCompaction = (threshold: number) => writeCompaction({ ...(stored()?.compaction ?? {}), threshold })
+  const saveCompaction = (next: CompactionValues) => writeCompaction(next)
+  const clearCompaction = (key: keyof CompactionValues) =>
+    reportedWrite(
+      () => serverSync().removeConfig([["agents", props.agentID, "compaction", key]]).then(() => props.onChanged?.()),
       (error) => showToast({ variant: "error", title: language.t("officer.context.toast.failed"), description: error }),
     )
 
@@ -156,6 +165,13 @@ export const OfficerContext: Component<{
               />
             </SettingsRowV2>
           </SettingsListV2>
+          <CompactionFieldsV2
+            own={() => stored()?.compaction}
+            inherited={() => inheritedCompaction(serverSync().data.config)}
+            inheritedFrom="settings"
+            save={saveCompaction}
+            clear={clearCompaction}
+          />
         </section>
 
         <section class="settings-v2-section">
@@ -197,6 +213,7 @@ export const OfficerContext: Component<{
                 step={16}
                 unit="tok"
                 ariaLabel={language.t("officer.context.todo.budget.title")}
+                tokens
               />
             </SettingsRowV2>
           </SettingsListV2>

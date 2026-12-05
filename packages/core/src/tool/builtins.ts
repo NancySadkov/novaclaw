@@ -16,9 +16,11 @@ import * as DeviceTool from "./deferred/device.gen"
 import * as LogTool from "./deferred/log.gen"
 import * as MediaCreateTool from "./deferred/media-create.gen"
 import * as MediaListenTool from "./deferred/media-listen.gen"
+import * as TextClassifyTool from "./deferred/text-classify.gen"
 import * as MediaTrainTool from "./deferred/media-train.gen"
 import * as MessengerTool from "./deferred/messenger.gen"
 import * as NudgeTool from "./deferred/nudge.gen"
+import * as TrainTool from "./deferred/train.gen"
 import * as ScheduleTool from "./deferred/schedule.gen"
 import * as ProfileTool from "./deferred/profile.gen"
 import { SelfTool } from "./self"
@@ -68,10 +70,12 @@ export const node = makeLocationNode({
     MemoSetTool.node,
     MediaCreateTool.node,
     MediaListenTool.node,
+    TextClassifyTool.node,
     DeviceTool.node,
     MediaTrainTool.node,
     MessengerTool.node,
     NudgeTool.node,
+    TrainTool.node,
     ScheduleTool.node,
     ProfileTool.node,
     QualityProvisionTool.node,

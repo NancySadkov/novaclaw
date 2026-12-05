@@ -283,6 +283,25 @@ export const hasPending = Effect.fn("SessionInput.hasPending")(function* (
   return row !== undefined
 })
 
+export const hasPendingFromOperator = Effect.fn("SessionInput.hasPendingFromOperator")(function* (
+  db: DatabaseService,
+  sessionID: SessionSchema.ID,
+) {
+  const rows = yield* db
+    .select({ prompt: SessionInputTable.prompt })
+    .from(SessionInputTable)
+    .where(
+      and(
+        eq(SessionInputTable.session_id, sessionID),
+        isNull(SessionInputTable.promoted_seq),
+        eq(SessionInputTable.delivery, "steer"),
+      ),
+    )
+    .all()
+    .pipe(Effect.orDie)
+  return rows.some((row) => !isSteerText(row.prompt.text))
+})
+
 export const listPending = Effect.fn("SessionInput.listPending")(function* (
   db: DatabaseService,
   sessionID: SessionSchema.ID,

@@ -14,9 +14,20 @@ export const name = "todowrite"
 export const MAX_ITEMS = 20
 export const MAX_ITEM_TOKENS = 200
 
-export const Input = Schema.Struct({
-  todos: Schema.Array(SessionTodo.Info).annotate({ description: "The updated todo list" }),
+export const DEFAULT_PRIORITY = "medium"
+
+const WrittenTodo = Schema.Struct({
+  content: SessionTodo.Info.fields.content,
+  status: SessionTodo.Info.fields.status,
+  priority: Schema.optional(SessionTodo.Info.fields.priority),
 })
+
+export const Input = Schema.Struct({
+  todos: Schema.Array(WrittenTodo).annotate({ description: "Full updated list" }),
+})
+
+export const settled = (written: ReadonlyArray<typeof WrittenTodo.Type>): ReadonlyArray<SessionTodo.Info> =>
+  written.map((todo) => ({ ...todo, priority: todo.priority ?? DEFAULT_PRIORITY }))
 
 export const Output = Schema.Struct({
   todos: Schema.Array(SessionTodo.Info),
@@ -53,16 +64,17 @@ export const layer = Layer.effectDiscard(
       .register({
         [name]: Tool.make({
           description:
-            "Create and maintain a structured task list for the current coding session. Use it to track progress during multi-step work and keep todo statuses current.",
+            "Maintain session task list for multi-step work; keep statuses current",
           input: Input,
           output: Output,
           toModelOutput: ({ output }) => [{ type: "text", text: toModelOutput(output) }],
           execute: (input, context) =>
             Effect.gen(function* () {
-              const refusal = budgetRefusal(input.todos)
+              const list = settled(input.todos)
+              const refusal = budgetRefusal(list)
               if (refusal !== undefined) return yield* new ToolFailure({ message: refusal })
-              yield* todos.update({ sessionID: context.sessionID, todos: input.todos })
-              return { todos: input.todos }
+              yield* todos.update({ sessionID: context.sessionID, todos: list })
+              return { todos: list }
             }).pipe(
               Effect.mapError((error) => {
                 if (error instanceof ToolFailure) return error

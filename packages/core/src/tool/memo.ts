@@ -13,16 +13,16 @@ import { Tools } from "./tools"
 
 export const SetInput = Schema.Struct({
   name: Schema.String.annotate({
-    description: `The item's short name — at most ${Durable.DURABLE_NAME_MAX} characters, one line. Reusing a name replaces that item.`,
+    description: `Max ${Durable.DURABLE_NAME_MAX} chars, one line; same name replaces`,
   }),
   value: Schema.String.annotate({
-    description: `The item's value — at most ${Durable.DURABLE_VALUE_MAX} characters, one line. Too long? Write the text to a file in your scratch folder and put that path here.`,
+    description: `Max ${Durable.DURABLE_VALUE_MAX} chars, one line; longer: save to scratch file, put path here`,
   }),
 })
 export type SetInput = typeof SetInput.Type
 
 export const ClearInput = Schema.Struct({
-  name: Schema.String.annotate({ description: "The name of the item to clear." }),
+  name: Schema.String.annotate({ description: "Item name" }),
 })
 export type ClearInput = typeof ClearInput.Type
 

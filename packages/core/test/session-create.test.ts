@@ -126,6 +126,33 @@ describe("SessionV2.create", () => {
     }),
   )
 
+  it.effect("a second live chat for the same agent is the chat it already has, not a crash", () =>
+    Effect.gen(function* () {
+      const session = yield* SessionV2.Service
+
+      const first = yield* session.create({ location, agent })
+      const second = yield* session.create({ location, agent })
+
+      expect(second.id).toBe(first.id)
+      expect(yield* session.list()).toHaveLength(1)
+    }),
+  )
+
+  it.effect("a chat born archived is history: it never takes the agent's live chat, however many arrive", () =>
+    Effect.gen(function* () {
+      const session = yield* SessionV2.Service
+
+      const live = yield* session.create({ location, agent })
+      const imported = yield* session.create({ location, agent, archived: true, title: "Imported" })
+      const again = yield* session.create({ location, agent, archived: true, title: "Imported" })
+      const stillLive = yield* session.create({ location, agent })
+
+      expect(imported.time.archived).toBeDefined()
+      expect(new Set([live.id, imported.id, again.id]).size).toBe(3)
+      expect(stillLive.id).toBe(live.id)
+    }),
+  )
+
   it.effect("returns the original session when the ID is retried", () =>
     Effect.gen(function* () {
       const session = yield* SessionV2.Service

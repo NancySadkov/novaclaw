@@ -80,18 +80,19 @@ export class VariantUnavailableError extends Schema.TaggedErrorClass<VariantUnav
   }
 }
 
-export class ModelInputUnsupportedError extends Schema.TaggedErrorClass<ModelInputUnsupportedError>()(
-  "SessionRunnerModel.ModelInputUnsupportedError",
-  {
-    providerID: ProviderV2.ID,
-    modelID: ModelV2.ID,
-    modality: Schema.String,
-    files: Schema.Array(Schema.String),
-  },
-) {
-  override get message() {
-    const names = this.files.length > 0 ? ` (${this.files.join(", ")})` : ""
-    return `\`${this.modelID}\` can't read ${this.modality} input, so the ${this.files.length === 1 ? "attachment" : "attachments"}${names} on this message could not be sent. Pick a model that accepts ${this.modality}, or correct this model's input modalities in Settings → Models`
+export const LEARNED_IMAGE_LIMIT_MS = 10 * 60_000
+
+export const learnedLimits = (lifetimeMs: number, now: () => number = Date.now) => {
+  const learned = new Map<string, { readonly limit: number; readonly at: number }>()
+  return {
+    get: (key: string): number | undefined => {
+      const entry = learned.get(key)
+      if (entry === undefined) return undefined
+      if (now() - entry.at < lifetimeMs) return entry.limit
+      learned.delete(key)
+      return undefined
+    },
+    set: (key: string, limit: number): void => void learned.set(key, { limit, at: now() }),
   }
 }
 
@@ -143,7 +144,6 @@ export type Error =
   | ModelUnavailableError
   | VariantUnavailableError
   | UnsupportedApiError
-  | ModelInputUnsupportedError
   | ImageBatchTooLargeError
   | DevicePinError
   | LocalModelManager.UnavailableError
@@ -270,6 +270,12 @@ export const healthyAlternative = <M>(input: {
       ? input.fallback
       : input.available.find((entry) => input.supported(entry) && !input.sick(entry))
   return healthy !== undefined && !input.same(healthy, input.selected) ? healthy : undefined
+}
+
+export const ownFallbackFirst = (pinned: { readonly lora?: ModelV2.Lora | undefined } | undefined, ranked: readonly ModelV2.Info[]): ModelV2.Info[] => {
+  const fallback = pinned?.lora?.fallback
+  const own = fallback === undefined ? undefined : ranked.find((model) => `${model.providerID}/${model.id}` === fallback)
+  return own === undefined ? [...ranked] : [own, ...ranked.filter((model) => model !== own)]
 }
 
 export const rankByCapability = (
@@ -1072,10 +1078,9 @@ export const locationLayer = Layer.effect(
           supported(entry) &&
           ProviderRecovery.provenAlive(recoveryForFallback, entry) &&
           ProviderRecovery.capabilitiesMatch(pinned?.capabilities, entry.capabilities)
-        const ranked = rankByCapability(
-          pinned?.capabilities,
-          (yield* catalog.model.available()).filter(compatible),
-          yield* catalog.model.default(),
+        const ranked = ownFallbackFirst(
+          pinned,
+          rankByCapability(pinned?.capabilities, (yield* catalog.model.available()).filter(compatible), yield* catalog.model.default()),
         )
         const usable = usableFallback({ fallback: ranked[0], available: ranked, supported: compatible })
         if (usable) {
@@ -1114,16 +1119,19 @@ export const locationLayer = Layer.effect(
         if (routeSick(selected) || unproven || heldOff) {
           const required = selected.capabilities
           const available = yield* catalog.model.available()
-          const healthyPool = rankByCapability(
-            required,
-            available.filter(
-              (entry) =>
-                ModelTaxonomy.autoSelectable(entry) &&
-                supported(entry) &&
-                mayServeTraffic(entry) &&
-                ProviderRecovery.capabilitiesMatch(required, entry.capabilities),
+          const healthyPool = ownFallbackFirst(
+            selected,
+            rankByCapability(
+              required,
+              available.filter(
+                (entry) =>
+                  ModelTaxonomy.autoSelectable(entry) &&
+                  supported(entry) &&
+                  mayServeTraffic(entry) &&
+                  ProviderRecovery.capabilitiesMatch(required, entry.capabilities),
+              ),
+              yield* catalog.model.default(),
             ),
-            yield* catalog.model.default(),
           )
           const healthy = healthyAlternative({
             selected,

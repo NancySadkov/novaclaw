@@ -20,12 +20,12 @@ export const name = "edit"
 export const Input = Schema.Struct({
   path: Schema.String.annotate({
     description:
-      "File path to edit. Relative paths resolve within the active Location. Absolute paths inside that Location are accepted; external absolute paths require external_directory approval.",
+      "File path; relative to active Location; external absolute path needs external_directory approval",
   }),
   oldString: Schema.String.annotate({ description: "Exact text to replace" }),
-  newString: Schema.String.annotate({ description: "Replacement text, which must differ from oldString" }),
+  newString: Schema.String.annotate({ description: "Replacement, must differ from oldString" }),
   replaceAll: Schema.Boolean.pipe(Schema.optional).annotate({
-    description: "Replace all exact occurrences of oldString (default false)",
+    description: "Replace every occurrence, default false",
   }),
 })
 
@@ -89,7 +89,7 @@ export const layer = Layer.effectDiscard(
         [name]: Tool.make({
           sideEffect: "idempotent-write",
           description:
-            "Replace text in one file. Prefer this over `write` for any change short of a full rewrite — make the minimal change instead of regenerating the file. Exact or Unicode-punctuation matches cost 0; trailing-whitespace-only drift costs 1 and may auto-apply. Indentation-stripped or similarity matches are reported with their cost but refused, so re-read and retry with the shown candidate. If a safe tier matches more than once, add surrounding context or set replaceAll. Relative paths resolve within the active Location. Absolute paths inside the Location are accepted. Explicit external absolute paths require external_directory approval before edit approval.",
+            "Replace text in one file; prefer over `write` short of full rewrite. Exact or Unicode-punctuation match costs 0; trailing-whitespace drift costs 1, may auto-apply. Indentation-stripped or similarity match refused with candidate: re-read, retry. Multiple matches: add context or replaceAll",
           input: Input,
           output: Output,
           toModelOutput: ({ input, output }) => [

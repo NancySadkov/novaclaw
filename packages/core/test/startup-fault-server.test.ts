@@ -31,6 +31,28 @@ describe("StartupFaultServer", () => {
     }
   })
 
+  test("🔴 the desktop renderer can read it: the preflight passes and the marker is exposed", async () => {
+    const port = await freePort()
+    const publication = await StartupFaultServer.publish({ hostname: "127.0.0.1", port, fault: FAULT })
+    try {
+      const url = `http://127.0.0.1:${port}/global/health`
+      const preflight = await fetch(url, {
+        method: "OPTIONS",
+        headers: { origin: "nc://renderer", "access-control-request-method": "GET", "access-control-request-headers": "authorization" },
+      })
+      expect(preflight.status).toBe(204)
+      expect(preflight.headers.get("access-control-allow-origin")).toBe("nc://renderer")
+      expect(preflight.headers.get("access-control-allow-headers")).toBe("authorization")
+      const answer = await fetch(url, { headers: { origin: "nc://renderer", authorization: "Basic eDp5" } })
+      expect(answer.status).toBe(StartupFault.STATUS)
+      expect(answer.headers.get("access-control-allow-origin")).toBe("nc://renderer")
+      expect(answer.headers.get("access-control-expose-headers")).toBe(StartupFault.HEADER)
+      expect(answer.headers.get(StartupFault.HEADER)).toBe("1")
+    } finally {
+      await publication?.stop()
+    }
+  })
+
   test("releases the port on stop, so the instance can serve again", async () => {
     const port = await freePort()
     const publication = await StartupFaultServer.publish({ hostname: "127.0.0.1", port, fault: FAULT })

@@ -4,10 +4,15 @@ import os from "node:os"
 import { writeDiagnostic } from "./diagnostic"
 
 const COMMIT_CEILING = 0.75
-const DEFAULT_MIN_FREE_BYTES = 6 * 1024 ** 3
+const DEFAULT_MIN_COMMIT_BYTES = 6 * 1024 ** 3
 
-export function hasEnoughFreeMemory(freeBytes: number, minimumFreeBytes: number = DEFAULT_MIN_FREE_BYTES): boolean {
-  return Number.isFinite(freeBytes) && freeBytes >= minimumFreeBytes
+export function hasEnoughCommitHeadroom(
+  usedBytes: number,
+  limitBytes: number,
+  minimumCommitBytes: number = DEFAULT_MIN_COMMIT_BYTES,
+): boolean {
+  if (!Number.isFinite(usedBytes) || !Number.isFinite(limitBytes) || limitBytes <= 0) return false
+  return limitBytes - usedBytes >= minimumCommitBytes
 }
 
 export function hasEnoughCommitCapacity(usedBytes: number, limitBytes: number, reservationBytes?: number): boolean {
@@ -25,7 +30,7 @@ export interface Verdict {
 export interface Options {
   readonly allowOverride?: boolean
   readonly requireMeasurement?: boolean
-  readonly minimumFreeBytes?: number
+  readonly minimumCommitBytes?: number
   readonly committedReservationBytes?: number
   readonly ownWorkInFlight?: boolean
 }
@@ -42,7 +47,6 @@ export function bypassesGuard(
 }
 
 export interface MemoryHeadroom {
-  readonly residentBytes: number
   readonly commitBytes: number
 }
 
@@ -63,12 +67,12 @@ export function commitLimitMb(): number | undefined {
 export function memoryHeadroom(): MemoryHeadroom | undefined {
   const free = os.freemem()
   if (process.platform !== "win32")
-    return Number.isFinite(free) && free > 0 ? { residentBytes: free, commitBytes: free } : undefined
+    return Number.isFinite(free) && free > 0 ? { commitBytes: free } : undefined
   const commit = windowsCommit()
   if (!commit) return undefined
   const commitFree = (commit.limitGb - commit.usedGb) * 1024 ** 3
-  if (!Number.isFinite(free) || free <= 0 || !Number.isFinite(commitFree)) return undefined
-  return { residentBytes: Math.max(0, free), commitBytes: Math.max(0, commitFree) }
+  if (!Number.isFinite(commitFree)) return undefined
+  return { commitBytes: Math.max(0, commitFree) }
 }
 
 export function topConsumers(limit = 5): string[] {
@@ -232,17 +236,15 @@ export function check(argv: readonly string[] = process.argv, options: Options =
           `Close what you can (stray bun/node processes are the usual culprits — see AGENTS.md #8) and\n` +
           `re-run. Starting now risks a wall-clock kill that looks like a real test failure.`,
       }
-    const freeBytes = os.freemem()
-    const minimumFreeBytes = options.minimumFreeBytes ?? DEFAULT_MIN_FREE_BYTES
-    if (!hasEnoughFreeMemory(freeBytes, minimumFreeBytes))
+    const minimumCommitBytes = options.minimumCommitBytes ?? DEFAULT_MIN_COMMIT_BYTES
+    if (commit && !hasEnoughCommitHeadroom(commit.usedGb * 1024 ** 3, commit.limitGb * 1024 ** 3, minimumCommitBytes))
       return {
         ok: false,
-        reason: "the machine does not have enough immediately available RAM",
+        reason: "the machine does not have enough commit headroom",
         detail:
-          `Only ${(freeBytes / 1024 ** 3).toFixed(1)} GB RAM is available; a guarded build or test needs ` +
-          `at least ${(minimumFreeBytes / 1024 ** 3).toFixed(1)} GB before it starts.\n` +
-          `Close memory-heavy applications or stop an unused local model, then re-run. The guard refuses ` +
-          `before Windows is forced into sustained paging.`,
+          `Only ${(commit.limitGb - commit.usedGb).toFixed(1)} GB of the ${commit.limitGb.toFixed(1)} GB commit limit is free; ` +
+          `a guarded build or test needs at least ${(minimumCommitBytes / 1024 ** 3).toFixed(1)} GB before it starts.\n` +
+          `Close memory-heavy applications or stop an unused local model, then re-run.`,
       }
     return { ok: true }
   }

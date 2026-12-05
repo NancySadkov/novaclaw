@@ -318,7 +318,7 @@ export const apply = (
     const agents = yield* db.all<{ name: string; layers: string }>(sql`SELECT name, layers FROM agent_config`)
     const map = renames(agents.map((agent) => agent.name))
     if (map.size === 0) {
-      yield* db.run(sql`INSERT INTO data_migration (name, time_completed) VALUES (${MARKER}, ${Date.now()})`)
+      yield* db.run(sql`INSERT INTO data_migration (name, time_completed) VALUES (${MARKER}, ${Date.now()}) ON CONFLICT (name) DO NOTHING`)
       return
     }
     yield* db.run(sql`PRAGMA foreign_keys = OFF`)
@@ -341,7 +341,7 @@ export const apply = (
             const span = (yield* tx.all<{ high: number | null }>(sql`SELECT max(rowid) AS high FROM agent_config`))[0]
             yield* tx.run(rewriteStatement("agent_config", columns, map, { from: 0, to: span?.high ?? 0 }))
             const officers = yield* changed(tx)
-            yield* tx.run(sql`INSERT INTO data_migration (name, time_completed) VALUES (${MARKER}, ${Date.now()})`)
+            yield* tx.run(sql`INSERT INTO data_migration (name, time_completed) VALUES (${MARKER}, ${Date.now()}) ON CONFLICT (name) DO NOTHING`)
             return officers
           }),
         { behavior: "immediate" },

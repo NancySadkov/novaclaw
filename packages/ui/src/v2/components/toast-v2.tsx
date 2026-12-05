@@ -96,6 +96,10 @@ export interface ToastV2Options {
   actions?: ToastV2Action[]
 }
 
+export const dismissToastV2 = (toastId: number): void => {
+  toaster.dismiss(toastId)
+}
+
 export function showToastV2(options: ToastV2Options | string) {
   const opts = typeof options === "string" ? { description: options } : options
   const resolvedIcon = children(() => opts.icon)

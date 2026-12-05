@@ -42,6 +42,11 @@ export const Info = Schema.Union([
 ]).annotate({ identifier: "SessionStatus" })
 export type Info = Schema.Schema.Type<typeof Info>
 
+const SETTLED: ReadonlySet<Info["type"]> = new Set(["idle", "exited"])
+
+export const settled = (status: { readonly type: Info["type"] } | Info["type"]): boolean =>
+  SETTLED.has(typeof status === "string" ? status : status.type)
+
 export const Status = Event.define({
   type: "session.status",
   identifier: "SessionStatusEvent",

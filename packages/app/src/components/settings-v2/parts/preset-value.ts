@@ -1,4 +1,5 @@
 import type { Translator } from "@/context/language"
+import { formatTokenCount, parseTokenCount } from "@/utils/token-count"
 
 
 type Translate = Translator
@@ -94,6 +95,8 @@ export const PRESETS: Record<FieldKey, RawPreset[]> = {
     { size: "64K", num: 65536 },
     { size: "128K", num: 131072 },
     { size: "256K", num: 262144 },
+    { size: "512K", num: 524288 },
+    { size: "1M", num: 1048576 },
   ],
   images: [
     {},
@@ -131,8 +134,13 @@ export const numFromText = (s: string): number | undefined => {
   const t = s.trim()
   if (!t) return undefined
   const n = Number(t)
-  return Number.isFinite(n) ? n : undefined
+  return Number.isFinite(n) ? n : parseTokenCount(t)
 }
+
+export const TOKEN_FIELDS: ReadonlySet<FieldKey> = new Set<FieldKey>(["context", "maxTokens", "thinkingBudget"])
+
+export const shownNumber = (field: FieldKey, value: number): string =>
+  TOKEN_FIELDS.has(field) && value > 0 ? formatTokenCount(value) : String(value)
 
 export const optLabel = (p: RawPreset, t: Translate): string => {
   if (p.num === undefined) return t("settings.models.config.preset.default")

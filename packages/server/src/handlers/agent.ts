@@ -12,6 +12,7 @@ import { AgentTeamChat } from "@novaclaw/core/agent/team-chat"
 import { Coordination } from "@novaclaw/core/coordination"
 import { RosterChat } from "@novaclaw/core/session/roster-chat"
 import { Database } from "@novaclaw/core/database/database"
+import { Diary } from "@novaclaw/core/diary"
 import { ConfigStoreWrite } from "@novaclaw/core/config-store-write"
 import { Effect } from "effect"
 import { HttpServerRequest, HttpServerResponse } from "effect/unstable/http"
@@ -21,6 +22,14 @@ import { AgentApi, handlerLayer } from "../handler-api"
 import { response } from "../location"
 
 export const PROTECTED_AGENT = "protected_agent"
+
+const knownAgent = (agentID: string) =>
+  Effect.gen(function* () {
+    const known = yield* AgentV2.Service.use((agent) => agent.get(AgentV2.ID.make(agentID)))
+    if (known === undefined)
+      return yield* Effect.fail(new InvalidRequestError({ kind: "agent_not_found", message: `no such agent: ${agentID}` }))
+    return known
+  })
 
 export const AgentHandler = handlerLayer(
   HttpApiBuilder.group(AgentApi, "server.agent", (handlers) =>
@@ -150,6 +159,46 @@ export const AgentHandler = handlerLayer(
               ),
               Effect.asVoid,
             ),
+      )
+      .handle("agent.diary.export", (ctx) =>
+        response(
+          Effect.gen(function* () {
+            const { db } = yield* Database.Service
+            yield* knownAgent(ctx.params.agentID)
+            return Diary.exported(yield* Diary.store(db).list(String(ctx.params.agentID)))
+          }),
+        ),
+      )
+      .handle("agent.diary.import", (ctx) =>
+        response(
+          Effect.gen(function* () {
+            const { db } = yield* Database.Service
+            const known = yield* knownAgent(ctx.params.agentID)
+            if (ctx.payload.format !== Diary.FORMAT)
+              return yield* Effect.fail(
+                new InvalidRequestError({
+                  kind: "diary_format",
+                  field: "format",
+                  message: `not a NovaClaw diary file: expected format ${Diary.FORMAT}`,
+                }),
+              )
+            return yield* Diary.store(db).replace(
+              String(ctx.params.agentID),
+              ctx.payload,
+              Diary.capsOf(known as never),
+              Date.now(),
+            )
+          }),
+        ),
+      )
+      .handle("agent.diary.erase", (ctx) =>
+        response(
+          Effect.gen(function* () {
+            const { db } = yield* Database.Service
+            yield* knownAgent(ctx.params.agentID)
+            return { erased: yield* Diary.store(db).clear(String(ctx.params.agentID)) }
+          }),
+        ),
       )
       .handle("agent.usage", (ctx) =>
         response(

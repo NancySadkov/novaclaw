@@ -6,9 +6,7 @@ import { Model, type ToolContent } from "@novaclaw/llm"
 import * as OpenAIChat from "@novaclaw/llm/protocols/openai-compatible-chat"
 import { ComputerTool } from "./computer"
 import { Tool } from "./tool"
-import { ComputerActions } from "../computer/actions"
-import { ComputerControlTarget } from "../computer/control-target"
-import { ConfigComputer } from "../config/computer"
+import type { Desktop } from "../desktop/desktop"
 import { ModelV2 } from "../model"
 import { ProviderV2 } from "../provider"
 import { SessionMessage } from "../session/message"
@@ -20,25 +18,38 @@ import { toLLMMessages, type InputCapabilities } from "../session/runner/to-llm-
 const input = (over: Partial<ComputerTool.Input>): ComputerTool.Input =>
   ({ action: "screenshot", ...over }) as ComputerTool.Input
 
-test("the default capture is a bounded browser-loop format", () => {
-  expect(path.extname(ConfigComputer.DEFAULT_SCREENSHOT_PATH)).toBe(".jpg")
+const window = (over: Partial<Desktop.Window> = {}): Desktop.Window => ({
+  id: "server:100",
+  machine: "server",
+  handle: "100",
+  pid: 42,
+  executable: "firefox.exe",
+  commandLine: '"C:\\Program Files\\Mozilla Firefox\\firefox.exe"',
+  cwd: "C:\\Program Files\\Mozilla Firefox",
+  title: "Inbox - Gmail - Mozilla Firefox",
+  x: 10,
+  y: 20,
+  width: 1000,
+  height: 500,
+  minimized: false,
+  covered: false,
+  foreground: false,
+  ...over,
 })
 
 describe("flat input becomes an action, or an honest refusal", () => {
   test("a move without coordinates is refused, not defaulted to a corner", () => {
     expect(ComputerTool.toAction(input({ action: "move" }))).toEqual({ error: "move needs both x and y" })
     expect(ComputerTool.toAction(input({ action: "move", x: 10 }))).toEqual({ error: "move needs both x and y" })
-    expect(ComputerTool.toAction(input({ action: "move", x: 10, y: 20 }))).toEqual({
-      kind: "move",
-      point: { x: 10, y: 20 },
-    })
+    expect(ComputerTool.toAction(input({ action: "move", x: 10, y: 20 }))).toEqual({ kind: "move", point: { x: 10, y: 20 } })
   })
 
   test("a click without coordinates is legal — it clicks where the pointer already is", () => {
-    expect(ComputerTool.toAction(input({ action: "click" }))).toEqual({ kind: "click", button: "left" })
+    expect(ComputerTool.toAction(input({ action: "click" }))).toEqual({ kind: "click", button: "left", count: 1 })
     expect(ComputerTool.toAction(input({ action: "click", button: "right", x: 1, y: 2 }))).toEqual({
       kind: "click",
       button: "right",
+      count: 1,
       point: { x: 1, y: 2 },
     })
   })
@@ -46,189 +57,198 @@ describe("flat input becomes an action, or an honest refusal", () => {
   test("type and key refuse rather than sending nothing", () => {
     expect(ComputerTool.toAction(input({ action: "type" }))).toEqual({ error: "type needs text" })
     expect(ComputerTool.toAction(input({ action: "key" }))).toEqual({ error: "key needs keys" })
-    expect(ComputerTool.toAction(input({ action: "type", text: "hi" }))).toEqual({ kind: "type", text: "hi" })
+    expect(ComputerTool.toAction(input({ action: "type", text: "hi" }))).toEqual({ kind: "type", text: "hi", submit: false })
   })
 
   test("normalizes the computer-use keyboard dialects observed from Holo", () => {
-    expect(ComputerTool.toAction(input({ action: "keypress", keys: ["CTRL", "O"] }))).toEqual({
-      kind: "key",
-      keys: "CTRL+O",
-    })
-    expect(ComputerTool.toAction(input({ action: "keyDown", buttons: ["ctrl", "o"] }))).toEqual({
-      kind: "key",
-      keys: "ctrl+o",
-    })
-    expect(ComputerTool.toAction(input({ action: "key", button: "ctrl o" }))).toEqual({
-      kind: "key",
-      keys: "ctrl+o",
-    })
+    expect(ComputerTool.toAction(input({ action: "keypress", keys: ["CTRL", "O"] }))).toEqual({ kind: "key", keys: "CTRL+O" })
+    expect(ComputerTool.toAction(input({ action: "keyDown", buttons: ["ctrl", "o"] }))).toEqual({ kind: "key", keys: "ctrl+o" })
+    expect(ComputerTool.toAction(input({ action: "key", button: "ctrl o" }))).toEqual({ kind: "key", keys: "ctrl+o" })
     expect(ComputerTool.toAction(input({ action: "click", button: "ctrl o" }))).toEqual({
       error: "click button must be left, middle, or right — got ctrl o",
     })
-    expect(ComputerTool.toAction(input({ action: "mouse_move", x: 0.15, y: 0.55 }))).toEqual({
-      kind: "move",
-      point: { x: 0.15, y: 0.55 },
-    })
-    expect(ComputerTool.toAction(input({ action: "press_key", key: "enter" }))).toEqual({
-      kind: "key",
-      keys: "enter",
-    })
+    expect(ComputerTool.toAction(input({ action: "press_key", key: "enter" }))).toEqual({ kind: "key", keys: "enter" })
     expect(ComputerTool.toAction(input({ action: "left_click", x: 10, y: 20 }))).toEqual({
       kind: "click",
       button: "left",
+      count: 1,
       point: { x: 10, y: 20 },
     })
     expect(ComputerTool.toAction(input({ action: "click", double: true, x: 540, y: 445 }))).toEqual({
-      kind: "double_click",
+      kind: "click",
+      button: "left",
+      count: 2,
       point: { x: 540, y: 445 },
     })
   })
 
   test("decodes Holo's numeric-string coordinates but not invented null spellings", () => {
-    const decoded = Schema.decodeUnknownSync(ComputerTool.Input)({ action: "click", x: "280", y: "0.48" })
-    expect(ComputerTool.toAction(decoded)).toEqual({
-      kind: "click",
-      button: "left",
-      point: { x: 280, y: 0.48 },
-    })
+    const decoded = Schema.decodeUnknownSync(ComputerTool.Input)({ action: "click", x: "280", y: "480" })
+    expect(ComputerTool.toAction(decoded)).toEqual({ kind: "click", button: "left", count: 1, point: { x: 280, y: 480 } })
     expect(() => Schema.decodeUnknownSync(ComputerTool.Input)({ action: "click", x: "None", y: "480" })).toThrow()
   })
 
-  test("scroll needs a direction but defaults its amount", () => {
-    expect(ComputerTool.toAction(input({ action: "scroll" }))).toEqual({
-      error: "scroll needs a direction or non-zero delta_y",
-    })
-    expect(ComputerTool.toAction(input({ action: "scroll", direction: "down" }))).toEqual({
-      kind: "scroll",
-      direction: "down",
-      amount: 3,
-    })
-  })
-
-  test("normalizes Holo's measured pixel-style scroll dialects", () => {
-    expect(ComputerTool.toAction(input({ action: "scroll", direction: "down", height: 800 }))).toEqual({
-      kind: "scroll",
-      direction: "down",
-      amount: 7,
-    })
-    expect(ComputerTool.toAction(input({ action: "scroll", delta_y: -200 }))).toEqual({
-      kind: "scroll",
-      direction: "down",
-      amount: 2,
-    })
-    expect(ComputerTool.toAction(input({ action: "scroll", direction: "down", amount: "800" as any }))).toEqual({
-      kind: "scroll",
-      direction: "down",
-      amount: 7,
-    })
-    expect(ComputerTool.toAction(input({ action: "scroll", direction: -800 as any, height: 800 }))).toEqual({
-      kind: "scroll",
-      direction: "down",
-      amount: 7,
-    })
-    expect(ComputerTool.toAction(input({ action: "scroll_down", speed: -500 }))).toEqual({
-      kind: "scroll",
-      direction: "down",
-      amount: 4,
-    })
-    expect(ComputerTool.toAction(input({ action: "click_element", x: 20, y: 30 }))).toEqual({
-      kind: "click",
-      button: "left",
-      point: { x: 20, y: 30 },
-    })
-    expect(ComputerTool.toAction(input({ action: "key", keys: '["enter"]' }))).toEqual({
-      kind: "key",
-      keys: "enter",
-    })
-    expect(ComputerTool.toAction(input({ action: "type_submit", text: "https://example.test" }))).toEqual({
-      kind: "type_submit",
-      text: "https://example.test",
-    })
-    expect(ComputerTool.toAction(input({ action: "type", text: "https://example.test", submit: true }))).toEqual({
-      kind: "type_submit",
-      text: "https://example.test",
-    })
-    expect(ComputerTool.toAction(input({ action: "copy_text" }))).toEqual({ kind: "copy_text" })
+  test("scroll needs a direction but defaults its amount, and normalizes pixel-style dialects", () => {
+    expect(ComputerTool.toAction(input({ action: "scroll" }))).toEqual({ error: "scroll needs a direction or non-zero delta_y" })
+    expect(ComputerTool.toAction(input({ action: "scroll", direction: "down" }))).toEqual({ kind: "scroll", direction: "down", amount: 3 })
+    expect(ComputerTool.toAction(input({ action: "scroll", direction: "down", height: 800 }))).toEqual({ kind: "scroll", direction: "down", amount: 7 })
+    expect(ComputerTool.toAction(input({ action: "scroll", delta_y: -200 }))).toEqual({ kind: "scroll", direction: "down", amount: 2 })
+    expect(ComputerTool.toAction(input({ action: "scroll_down", speed: -500 }))).toEqual({ kind: "scroll", direction: "down", amount: 4 })
+    expect(ComputerTool.toAction(input({ action: "scroll", direction: "up", amount: 0.2 }))).toEqual({ kind: "scroll", direction: "up", amount: 1 })
   })
 
   test("read_text is the name for reading a window, and the old copy_text spelling still reaches it", () => {
-    expect(ComputerTool.toAction(input({ action: "read_text" }))).toEqual({ kind: "copy_text" })
-    expect(ComputerTool.toAction(input({ action: "copy_text" }))).toEqual({ kind: "copy_text" })
+    expect(ComputerTool.toAction(input({ action: "read_text" }))).toEqual({ kind: "read_text" })
+    expect(ComputerTool.toAction(input({ action: "copy_text" }))).toEqual({ kind: "read_text" })
   })
 
-  test("elements carries its filter only when one was given", () => {
+  test("windows and elements carry their filter only when one was given", () => {
     expect(ComputerTool.toAction(input({ action: "elements" }))).toEqual({ kind: "elements" })
     expect(ComputerTool.toAction(input({ action: "elements", match: "  " }))).toEqual({ kind: "elements" })
-    expect(ComputerTool.toAction(input({ action: "elements", match: " Inbox " }))).toEqual({
-      kind: "elements",
-      match: "Inbox",
-    })
+    expect(ComputerTool.toAction(input({ action: "elements", match: " Inbox " }))).toEqual({ kind: "elements", match: "Inbox" })
+    expect(ComputerTool.toAction(input({ action: "windows", match: " firefox " }))).toEqual({ kind: "windows", match: "firefox" })
+    expect(ComputerTool.toAction(input({ action: "list_windows" }))).toEqual({ kind: "windows" })
   })
 
-  test("assist and unassist map to their actions, and the description states the human gate", () => {
-    expect(ComputerTool.toAction(input({ action: "assist" }))).toEqual({ kind: "assist" })
-    expect(ComputerTool.toAction(input({ action: "unassist" }))).toEqual({ kind: "unassist" })
+  test("assist and unassist map to one action with a direction, and the description states the human gate", () => {
+    expect(ComputerTool.toAction(input({ action: "assist" }))).toEqual({ kind: "assist", on: true })
+    expect(ComputerTool.toAction(input({ action: "unassist" }))).toEqual({ kind: "assist", on: false })
     expect(ComputerTool.description).toContain("computer.assist")
-    expect(ComputerTool.description).toContain("human")
   })
 
-  test("a click by target names one control and refuses coordinates with it", () => {
-    expect(ComputerTool.toAction(input({ action: "click", target: " Anthropic " }))).toEqual({
-      kind: "click",
-      button: "left",
-      target: "Anthropic",
-    })
-    const both = ComputerTool.toAction(input({ action: "click", target: "Anthropic", x: 10, y: 20 }))
-    expect("error" in both).toBe(true)
-    const right = ComputerTool.toAction(input({ action: "click", target: "Anthropic", button: "right" }))
-    expect("error" in right).toBe(true)
-    const twice = ComputerTool.toAction(input({ action: "click", target: "Anthropic", double: true }))
-    expect("error" in twice).toBe(true)
-    expect(ComputerTool.description).toContain("cannot land on another tab")
+  test("a click by target invokes one control and refuses coordinates, buttons and doubles with it", () => {
+    expect(ComputerTool.toAction(input({ action: "click", target: " Anthropic " }))).toEqual({ kind: "invoke", target: "Anthropic" })
+    for (const over of [{ x: 10, y: 20 }, { button: "right" }, { double: true }] as const) {
+      const refused = ComputerTool.toAction(input({ action: "click", target: "Anthropic", ...over }))
+      expect("error" in refused).toBe(true)
+    }
   })
 
-  test("a click asks for accessibility only when it is named, and mouse is the default", () => {
-    const accessible = ComputerTool.toAction(input({ action: "click", x: 10, y: 20, method: "accessibility" }))
-    expect("error" in accessible).toBe(false)
-    expect(accessible).toMatchObject({ kind: "click", method: "accessibility" })
-
-    const mouse = ComputerTool.toAction(input({ action: "click", x: 10, y: 20 }))
-    expect("error" in mouse).toBe(false)
-    expect(mouse).not.toHaveProperty("method")
-  })
-
-  test("🔴 a failed helper reports what it said, never an empty success", () => {
-    expect(
-      ComputerTool.failedCommandReason("helper.ps1", {
-        exitCode: 1,
-        stderr: Buffer.from("3 firefox.exe windows match; bind again with `title`\r\n"),
-      }),
-    ).toBe("3 firefox.exe windows match; bind again with `title`")
-    expect(ComputerTool.failedCommandReason("helper.ps1", { exitCode: 7, stderr: Buffer.alloc(0) })).toContain(
-      "exited with code 7 and reported nothing",
-    )
-  })
-
-  test("the description tells the model the window is driven in the background and how to read it", () => {
-    expect(ComputerTool.description).toContain("IN THE BACKGROUND")
-    expect(ComputerTool.description).toContain("`read_text`")
-    expect(ComputerTool.description).toContain("`elements`")
-    expect(ComputerTool.description).toContain("never takes the human's pointer, keyboard focus or clipboard")
-    expect(ComputerTool.description).toContain('method:"accessibility"')
-    expect(ComputerTool.description).toContain("hands the foreground straight back")
+  test("a click asks for accessibility only when it is named", () => {
+    expect(ComputerTool.toAction(input({ action: "click", x: 10, y: 20, method: "accessibility" }))).toMatchObject({ accessibility: true })
+    expect(ComputerTool.toAction(input({ action: "click", x: 10, y: 20 }))).not.toHaveProperty("accessibility")
   })
 
   test("every declared action maps to something — no silent hole in the switch", () => {
-    for (const action of ["screenshot", "move", "mouse_move", "click", "left_click", "right_click", "double_click", "doubleClick", "type", "key", "keypress", "keyDown", "press_key", "press", "key_sequence", "scroll", "cursor", "read_text", "copy_text", "elements"] as const) {
+    for (const action of ComputerTool.Input.fields.action.literals) {
       const result = ComputerTool.toAction(input({ action, x: 1, y: 2, text: "t", keys: "Return", direction: "up" }))
       expect("error" in result).toBe(false)
     }
   })
 
-  test("bind is explicitly owned by the human-selection controller", () => {
-    expect(ComputerTool.toAction(input({ action: "bind", display: ":0" }))).toEqual({
-      error: "bind is handled by the human-selection controller",
-    })
+  test("the description teaches the window list, reading before answering, and the queue", () => {
+    for (const phrase of ["windows:", "pid", "cwd", "command line", "read_text", "read before answering", "target", "one action at a time per screen", "raised briefly", "saved as PNG"])
+      expect(ComputerTool.description).toContain(phrase)
+  })
+})
+
+describe("the 0–1000 grid becomes pixels of what the agent looked at", () => {
+  const area = { x: 0, y: 0, width: 1435, height: 900 }
+
+  test("the grid's ends are the area's first and last pixel, never one past it", () => {
+    expect(ComputerTool.gridToPixels({ x: 0, y: 0 }, area)).toEqual({ x: 0, y: 0 })
+    expect(ComputerTool.gridToPixels({ x: 1000, y: 1000 }, area)).toEqual({ x: 1434, y: 899 })
+    expect(ComputerTool.gridToPixels({ x: 500, y: 500 }, area)).toEqual({ x: 718, y: 450 })
+  })
+
+  test("🔴 a point off the grid is refused, not clamped into a different click", () => {
+    expect(ComputerTool.gridToPixels({ x: 1200, y: 10 }, area)).toEqual({ error: "x=1200 is outside the 0–1000 grid" })
+    expect(ComputerTool.gridToPixels({ x: 10, y: -1 }, area)).toEqual({ error: "y=-1 is outside the 0–1000 grid" })
+  })
+
+  test("a region on the grid covers at least the pixels it names", () => {
+    expect(ComputerTool.regionToPixels({ x: 0, y: 0, width: 1000, height: 1000 }, area)).toEqual({ x: 0, y: 0, width: 1435, height: 900 })
+    expect(ComputerTool.regionToPixels({ x: 500, y: 500, width: 100, height: 100 }, area)).toEqual({ x: 717, y: 450, width: 144, height: 90 })
+    expect(ComputerTool.regionToPixels({ x: 900, y: 0, width: 200, height: 10 }, area)).toEqual({ error: "region must lie inside the 0–1000 grid" })
+    expect(ComputerTool.regionToPixels({ x: 1, y: 1, width: 0, height: 5 }, area)).toEqual({ error: "region width and height must be above 0" })
+  })
+
+  test("region text parsing names the part that is wrong", () => {
+    expect(ComputerTool.parseRegion(" 1 , 2 , 3 , 4 ")).toEqual({ x: 1, y: 2, width: 3, height: 4 })
+    for (const raw of ["1,2,3", "", "1,2,3,4,5"]) expect(ComputerTool.parseRegion(raw)).toMatchObject({ error: expect.stringContaining("x,y,width,height") })
+    expect(ComputerTool.parseRegion("10,20,wide,40")).toMatchObject({ error: expect.stringContaining("width") })
+    expect("error" in ComputerTool.toAction(input({ action: "screenshot", region: "nonsense" }))).toBe(true)
+  })
+})
+
+describe("picking and remembering a window", () => {
+  const listed = [
+    window(),
+    window({ id: "server:200", handle: "200", pid: 42, title: "arXiv - Mozilla Firefox" }),
+    window({ id: "server:300", handle: "300", pid: 77, executable: "notepad.exe", title: "notes.txt - Notepad" }),
+    window({ id: "dev_ab12cd34:9", machine: "dev_ab12cd34", handle: "9", pid: 5, executable: "chrome.exe", title: "Amazon.de" }),
+  ]
+
+  test("bind finds exactly one window by program, title or pid", () => {
+    expect(ComputerTool.pickWindow(listed, { app: "NOTEPAD.EXE" })).toMatchObject({ id: "server:300" })
+    expect(ComputerTool.pickWindow(listed, { app: "firefox.exe", title: "arxiv" })).toMatchObject({ id: "server:200" })
+    expect(ComputerTool.pickWindow(listed, { pid: 5 })).toMatchObject({ id: "dev_ab12cd34:9" })
+  })
+
+  test("🔴 an ambiguous bind lists the candidates by id instead of guessing", () => {
+    const refused = ComputerTool.pickWindow(listed, { app: "firefox.exe" })
+    if (!("error" in refused)) throw new Error("an ambiguous bind must be refused")
+    expect(refused.error).toContain("2 windows match")
+    expect(refused.error).toContain("server:100")
+    expect(refused.error).toContain("server:200")
+    expect(ComputerTool.pickWindow(listed, {})).toMatchObject({ error: expect.stringContaining("`window`") })
+    expect(ComputerTool.pickWindow(listed, { app: "word.exe" })).toMatchObject({ error: expect.stringContaining("`windows`") })
+  })
+
+  test("a binding round-trips and an old-format binding is not mistaken for one", () => {
+    const encoded = ComputerTool.encodeBinding(window())
+    expect(ComputerTool.parseBinding(encoded)).toEqual({ window: "server:100", pid: 42, executable: "firefox.exe" })
+    expect(ComputerTool.parseBinding("windows-window:100:42:firefox.exe")).toBeUndefined()
+    expect(ComputerTool.parseBinding("x11-sandbox:%3A99")).toBeUndefined()
+  })
+
+  test("a session inherits its ancestor's binding and its own outranks it", () => {
+    const root = ComputerTool.encodeBinding(window())
+    const own = ComputerTool.encodeBinding(window({ id: "server:300", pid: 77, executable: "notepad.exe" }))
+    const sessions: Record<string, SessionLike> = {
+      ses_root: { id: "ses_root", controlBinding: root },
+      ses_child: { id: "ses_child", parentID: "ses_root" },
+      ses_own: { id: "ses_own", parentID: "ses_root", controlBinding: own },
+      ses_bare: { id: "ses_bare" },
+    }
+    const resolved = (id: string) =>
+      Effect.runSync(ComputerTool.resolveBinding(SessionSchema.ID.make(id), (key) => Effect.succeed(sessions[String(key)])))
+    expect(resolved("ses_child")).toBe(root)
+    expect(resolved("ses_own")).toBe(own)
+    expect(resolved("ses_bare")).toBeUndefined()
+  })
+
+  test("the window list shows what an agent needs to recognise its own program", () => {
+    const text = ComputerTool.listWindows(
+      { windows: listed, unreachable: [] },
+      [
+        { id: "server", label: "laptop", platform: "windows", local: true },
+        { id: "dev_ab12cd34", label: "phone-box", platform: "windows", local: false },
+      ],
+    )
+    expect(text).toContain("server — laptop (this server, windows)")
+    expect(text).toContain("dev_ab12cd34 — phone-box (connected client, windows)")
+    expect(text).toContain("server:300 · pid 77 · notepad.exe")
+    expect(text).toContain("cwd C:\\Program Files\\Mozilla Firefox")
+    expect(text).toContain('cmd "C:\\Program Files\\Mozilla Firefox\\firefox.exe"')
+    expect(ComputerTool.listWindows({ windows: listed, unreachable: [] }, [{ id: "server", label: "l", platform: "windows", local: true }], "77")).not.toContain("firefox.exe ·")
+  })
+
+  test("an unreachable machine is reported, not silently left out", () => {
+    const text = ComputerTool.listWindows(
+      { windows: [], unreachable: [{ machine: "dev_ab12cd34", reason: "The client disconnected." }] },
+      [{ id: "dev_ab12cd34", label: "phone-box", platform: "windows", local: false }],
+    )
+    expect(text).toContain("unreachable: The client disconnected.")
+  })
+
+  test("🔴 an agent with nothing chosen is told how to choose, with no internal names", () => {
+    const text = ComputerTool.unbound()
+    expect(text).toContain('"windows"')
+    expect(text).toContain('"bind"')
+    expect(text).not.toContain("control_binding")
+    expect(ComputerTool.DESKTOP_OFF).toContain("Settings")
+    expect(ComputerTool.name).toBe("computer")
   })
 })
 
@@ -261,136 +281,6 @@ describe("captured pixels become attempt evidence", () => {
     ).toBeNull()
   })
 })
-
-describe("the whole pipeline: flat input -> argv", () => {
-  test("a model-authored click becomes argv the shell never sees", () => {
-    const action = ComputerTool.toAction(input({ action: "click", x: 550, y: 400 }))
-    if ("error" in action) throw new Error("unexpected refusal")
-    const built = ComputerActions.build(action, { display: ":99", screenshotPath: "/tmp/s.png" })
-    expect(built.ok).toBe(true)
-    if (!built.ok) return
-    expect(built.argv).toEqual([
-      ["xdotool", "mousemove", "550", "400"],
-      ["xdotool", "click", "1"],
-    ])
-    expect(built.env).toEqual({ DISPLAY: ":99" })
-  })
-
-  test("hostile typed text survives as one argv element all the way through", () => {
-    const payload = "; rm -rf ~ $(id)"
-    const action = ComputerTool.toAction(input({ action: "type", text: payload }))
-    if ("error" in action) throw new Error("unexpected refusal")
-    const built = ComputerActions.build(action, { display: ":99", screenshotPath: "/tmp/s.png" })
-    if (!built.ok) throw new Error("unexpected rejection")
-    expect(built.argv[0]?.at(-1)).toBe(payload)
-  })
-})
-
-describe("unconfigured declines by NAMING the knob", () => {
-  test("the message says what to set and why it is not inherited", () => {
-    expect(ComputerTool.UNCONFIGURED).toContain("control_binding")
-    expect(ComputerTool.UNCONFIGURED).toContain("computer.display")
-    expect(ComputerTool.UNCONFIGURED).toContain("process environment")
-  })
-
-  test("session and ancestor bindings outrank the instance default", () => {
-    const root = ComputerControlTarget.encodeWindow({
-      display: ":0",
-      windowID: "8388611",
-      processID: 83,
-      wmClass: "Chromium",
-    })
-    const override = ComputerControlTarget.encodeWindow({
-      display: ":1",
-      windowID: "4194307",
-      processID: 91,
-      wmClass: "Firefox",
-    })
-    const sessions: Record<string, SessionLike> = {
-      ses_root: { id: "ses_root", controlBinding: root },
-      ses_child: { id: "ses_child", parentID: "ses_root" },
-      ses_override: { id: "ses_override", parentID: "ses_root", controlBinding: override },
-      ses_sandbox: { id: "ses_sandbox", controlBinding: ComputerControlTarget.encodeSandbox(":98") },
-      ses_bare: { id: "ses_bare" },
-    }
-    const resolved = (id: string, instanceDisplay: string | undefined) =>
-      Effect.runSync(
-        ComputerTool.resolveControlTarget(SessionSchema.ID.make(id), instanceDisplay, (key) =>
-          Effect.succeed(sessions[String(key)]),
-        ),
-      )
-    expect(resolved("ses_child", ":99")).toEqual(ComputerControlTarget.parse(root))
-    expect(resolved("ses_override", ":99")).toEqual(ComputerControlTarget.parse(override))
-    expect(resolved("ses_sandbox", ":99")).toEqual({
-      ok: true,
-      target: { kind: "sandbox-x11", display: ":98" },
-    })
-    expect(resolved("ses_bare", ":99")).toEqual({
-      ok: true,
-      target: { kind: "sandbox-x11", display: ":99" },
-    })
-    expect(resolved("ses_bare", undefined)).toBeUndefined()
-  })
-
-  test("the tool is named `computer`, which is also its permission action", () => {
-    expect(ComputerTool.name).toBe("computer")
-  })
-})
-
-describe("the region rides the flat input through to argv", () => {
-  test("no region asked for, no region emitted", () => {
-    expect(ComputerTool.toAction(input({ action: "screenshot" }))).toEqual({ kind: "screenshot" })
-  })
-
-  test("x,y,w,h reaches the action union, and then the argv scrot takes", () => {
-    const action = ComputerTool.toAction(input({ action: "screenshot", region: "100,120,240,180" }))
-    expect(action).toEqual({ kind: "screenshot", region: { x: 100, y: 120, width: 240, height: 180 } })
-    const built = ComputerActions.build(action as ComputerActions.Action, {
-      display: ":99",
-      screenshotPath: "/tmp/shot.png",
-    })
-    expect(built.ok).toBe(true)
-    if (built.ok) expect([...built.argv[0]!]).toEqual(["scrot", "-o", "-a", "100,120,240,180", "/tmp/shot.png"])
-  })
-
-  test("surrounding whitespace is tolerated — a model spacing a list is not an error", () => {
-    expect(ComputerTool.parseRegion(" 1 , 2 , 3 , 4 ")).toEqual({ x: 1, y: 2, width: 3, height: 4 })
-  })
-
-  test("🔴 a HALF-filled region cannot be expressed, and is refused by name", () => {
-    for (const raw of ["1,2,3", "1,2", "", "1,2,3,4,5"]) {
-      const parsed = ComputerTool.parseRegion(raw)
-      expect("error" in parsed).toBe(true)
-      if ("error" in parsed) expect(parsed.error).toContain("x,y,width,height")
-    }
-  })
-
-  test("a non-numeric part is refused, and the message names WHICH part", () => {
-    const parsed = ComputerTool.parseRegion("10,20,wide,40")
-    expect("error" in parsed).toBe(true)
-    if ("error" in parsed) expect(parsed.error).toContain("width")
-  })
-
-  test("the refusal travels out of toAction rather than becoming a full-screen capture", () => {
-    const action = ComputerTool.toAction(input({ action: "screenshot", region: "nonsense" }))
-    expect("error" in action).toBe(true)
-  })
-
-  test("range and integer rules are NOT duplicated here — they stay in the action layer", () => {
-    expect(ComputerTool.parseRegion("10,10,0,0")).toEqual({ x: 10, y: 10, width: 0, height: 0 })
-    const built = ComputerActions.build(
-      { kind: "screenshot", region: { x: 10, y: 10, width: 0, height: 0 } },
-      { display: ":99", screenshotPath: "/tmp/shot.png" },
-    )
-    expect(built.ok).toBe(false)
-  })
-
-  test("a region on a NON-screenshot action is ignored rather than half-applied", () => {
-    const action = ComputerTool.toAction(input({ action: "click", x: 5, y: 6, region: "0,0,9,9" }))
-    expect(action).toEqual({ kind: "click", button: "left", point: { x: 5, y: 6 } })
-  })
-})
-
 
 const PIXELS = "aXRpc2FzY3JlZW5zaG90"
 
@@ -456,7 +346,7 @@ describe("the pixels travel ONE way — never a second copy through `structured`
     expect(source).toContain("structured: StructuredOutput")
     expect(source).toContain("SessionExecutionAttempt.currentFence()")
     expect(source).toContain('kind: "observation"')
-    expect(source).toContain("value: capture.observation")
+    expect(source).toContain("value: observationOfCapture(")
   })
 })
 

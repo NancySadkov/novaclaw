@@ -171,7 +171,7 @@ test("settings switches its navigation orientation when a phone rotates", async 
   expect(bounds.page).toEqual(bounds.area)
   const tabs = page.getByRole("tablist").first()
   await expect(tabs).toHaveAttribute("aria-orientation", "horizontal")
-  await expect(page.locator('[data-action="settings-profile-enabled"]')).toBeVisible()
+  await expect(page.locator('[data-action="settings-operator-shared"]')).toBeVisible()
   const general = page.getByRole("tab", { name: "General", exact: true })
   await general.focus()
   await page.keyboard.press("ArrowRight")

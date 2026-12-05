@@ -11,7 +11,7 @@ export const below = (input: { readonly needs: Requirement; readonly bound: Taxo
 export const notice = (input: { needs: Requirement; bound: Taxonomy; model: string }): string =>
   `${opening(input.model)}, which is rated ${ModelTaxonomy.label(input.bound)} — your role is set up expecting a ` +
   `${ModelTaxonomy.label(input.needs)} model. Nothing is blocked and you should carry on. But say so plainly to the ` +
-  `user the first time it matters, work in smaller and more carefully checked steps than you ` +
+  `operator the first time it matters, work in smaller and more carefully checked steps than you ` +
   `otherwise would, and do not quietly take on something large as though nothing had changed.`
 
 export const alreadyTold = (input: { readonly transcript: readonly string[]; readonly model: string }): boolean =>

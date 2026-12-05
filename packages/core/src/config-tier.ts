@@ -49,6 +49,8 @@ export const KEY_TIERS: Readonly<Record<keyof Config.Info, Tier>> = {
   local_model_catalog: "privileged",
   mcp: "privileged",
   novagarb: "privileged",
+  emotionDictionary: "consequential",
+  compaction: "privileged",
   models: "privileged",
   community: "privileged",
   offline: "privileged",
@@ -56,8 +58,6 @@ export const KEY_TIERS: Readonly<Record<keyof Config.Info, Tier>> = {
   server: "privileged",
   computer: "privileged",
   tool_policy: "privileged",
-  user_profile: "privileged",
-  username: "privileged",
   web_search: "privileged",
 }
 

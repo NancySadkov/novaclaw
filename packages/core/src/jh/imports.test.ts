@@ -15,6 +15,7 @@ function violationFor(filename: string, spec: string): string | undefined {
   if (spec === "../util/path") return undefined
   if (spec === "../util/kill-tree") return undefined
   if (spec === "../util/owned-processes") return undefined
+  if (spec === "../util/process-job") return undefined
   if (spec === "../util/token") return undefined
   if (spec === "@novaclaw/schema/log") return undefined
   if (spec === "../presence") return undefined

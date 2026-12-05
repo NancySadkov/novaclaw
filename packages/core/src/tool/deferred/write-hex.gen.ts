@@ -11,13 +11,13 @@ name: "tool/write-hex",
 layer: LazyBuiltin.layer({
 definition: new ToolDefinition({
   "name": "write-hex",
-  "description": "Patch bytes in a BINARY file at a byte offset (in place — the rest of the file is untouched; writing at the file size appends; a missing file is created only at offset 0). `data` is hex text — canonical input example:\n  4d 5a 90 00 03 00 00 00 ; first 8 bytes\n  ff fe\nAnything after \";\" is a comment, blank lines and indentation are ignored, and a byte may be written as 4d, 0x4d, 4dh or 4d-h — so read-hex output can be edited and written back verbatim. Use this (not `write`) for any non-text file.",
+  "description": "Patch bytes of binary file in place at offset; at file size appends. `data` is hex; read-hex output accepted verbatim. Use instead of `write` for non-text files",
   "inputSchema": {
     "type": "object",
     "properties": {
       "filename": {
         "type": "string",
-        "description": "File to patch (created when missing, but only at offset 0). Relative paths resolve within the active Location."
+        "description": "File; missing file created only at offset 0; relative to active Location"
       },
       "offset": {
         "anyOf": [
@@ -45,7 +45,7 @@ definition: new ToolDefinition({
                 ]
               }
             ],
-            "description": "Byte offset to write at (default 0). At most the current file size — writing AT the size appends."
+            "description": "Byte offset, default 0, max file size; at size appends"
           },
           {
             "type": "null"
@@ -54,7 +54,7 @@ definition: new ToolDefinition({
       },
       "data": {
         "type": "string",
-        "description": "Hex bytes to write, e.g. \"4d 5a 90 00 ; patched header\". Anything after \";\" on a line is a comment; blank lines and indentation are ignored; a byte may be written as 4d, 0x4d, 4dh or 4d-h."
+        "description": "Hex bytes, e.g. \"4d 5a 90 00 ; header\"; \";\" starts comment; byte as 4d, 0x4d, 4dh or 4d-h"
       }
     },
     "required": [

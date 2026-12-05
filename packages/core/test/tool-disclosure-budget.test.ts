@@ -63,6 +63,12 @@ describe("nativeDefinitions — the disclosure budget", () => {
     expect(has(definitions, 1, "tool_call")).toBe(true)
   })
 
+  test("🔴 a tool the harness tells the model to call by name is never deferred: exit, the plan and the memo pair", () => {
+    const named = [tool("exit", 600), tool("todowrite", 500), tool("memo_set", 400), tool("memo_clear", 300)]
+    const definitions = [...discovery, colleague, ...fat, ...named]
+    for (const name of ["exit", "todowrite", "memo_set", "memo_clear"]) expect(has(definitions, 1, name)).toBe(true)
+  })
+
   test("the budget still defers the fat tools — this is not 'disclose everything'", () => {
     const definitions = [...discovery, colleague, ...fat]
     const disclosed = NAMES(nativeDefinitions(definitions as never, 400))

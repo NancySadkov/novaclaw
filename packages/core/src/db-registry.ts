@@ -55,6 +55,25 @@ const CONFIG_BACKED_TABLES: ReadonlySet<string> = new Set([
 
 export type Writer = "developer" | "agent"
 
+const PRIVATE_TABLES: ReadonlySet<string> = new Set(["agent_diary"])
+
+export const privateTables = (): ReadonlySet<string> => PRIVATE_TABLES
+
+const privateRefusal = (name: string) =>
+  new RegistryError({
+    message:
+      `"${name}" holds every colleague's own diary, so no colleague may read or change it here. ` +
+      "Your diary is reached by typing its visceral into your reply or thinking: today, yesterday or a date to read a page, " +
+      "recall and a pattern to search it, remember and what to write to add a line to today's page.",
+  })
+
+const assertReadable = (table: string, reader: Writer = "developer") =>
+  Effect.gen(function* () {
+    const name = yield* assertTable(table)
+    if (reader === "agent" && PRIVATE_TABLES.has(name)) return yield* privateRefusal(name)
+    return name
+  })
+
 const assertWritable = (table: string, writer: Writer = "developer") =>
   Effect.gen(function* () {
     const name = yield* assertTable(table)
@@ -65,6 +84,7 @@ const assertWritable = (table: string, writer: Writer = "developer") =>
           `skips a migration on the next boot, which can leave this instance unable to start. ` +
           `Browsing it is fine.`,
       })
+    if (writer === "agent" && PRIVATE_TABLES.has(name)) return yield* privateRefusal(name)
     if (writer === "agent" && CONFIG_BACKED_TABLES.has(name))
       return yield* new RegistryError({
         message:
@@ -98,9 +118,14 @@ export const tables = Effect.fn("DbRegistry.tables")(function* () {
   return result
 })
 
-export const rows = Effect.fn("DbRegistry.rows")(function* (input: { table: string; limit?: number; offset?: number }) {
+export const rows = Effect.fn("DbRegistry.rows")(function* (input: {
+  table: string
+  limit?: number
+  offset?: number
+  reader?: Writer
+}) {
   const { db } = yield* Database.Service
-  const table = yield* assertTable(input.table)
+  const table = yield* assertReadable(input.table, input.reader)
   const columns = yield* tableColumns(table)
   const limit = Math.max(1, Math.min(input.limit ?? 100, 500))
   const offset = Math.max(0, input.offset ?? 0)

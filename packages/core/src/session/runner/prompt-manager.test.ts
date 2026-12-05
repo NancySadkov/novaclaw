@@ -69,6 +69,20 @@ describe("PromptManager — the one system prompt", () => {
     expect(PromptManager.generate({ ...base, kind: "chat", jobInstructions: undefined })).toBe("")
   })
 
+  test("an agent with viscerals is told at the tool search that they are not tools; one without is not told", () => {
+    const visceral = PromptManager.generate({ ...base, viscerals: "# Viscerals\n~calc <expression>~ computes." })
+    expect(visceral).toContain(PromptManager.VISCERALS_ARE_NOT_TOOLS)
+    expect(visceral.indexOf(PromptManager.VISCERALS_ARE_NOT_TOOLS)).toBeLessThan(visceral.indexOf("memo_set"))
+    expect(PromptManager.generate(base)).not.toContain(PromptManager.VISCERALS_ARE_NOT_TOOLS)
+  })
+
+  test("an agent whose tools are viscerals is told its tools use that syntax, never a native call format", () => {
+    const prompt = PromptManager.generate({ ...base, viscerals: "# Viscerals\n~calc <expression>~ computes.", toolsAsViscerals: true })
+    expect(prompt).toContain(PromptManager.TOOLS_ARE_VISCERALS)
+    expect(prompt).not.toContain(PromptManager.VISCERALS_ARE_NOT_TOOLS)
+    expect(prompt).not.toContain("call tool_search")
+  })
+
   test("the owning human never receives a harness prompt", () => {
     expect(PromptManager.generate({ ...base, kind: "human" })).toBe("")
     expect(PromptManager.generate({ ...base, kind: "human", personality: "Curious and warm." })).toBe("")

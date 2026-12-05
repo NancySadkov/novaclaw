@@ -91,7 +91,7 @@ export const isQuotaBody = (message: string): boolean => QUOTA_BODY.test(message
 
 const REASONING_EFFORT_PARAM = /reasoning[_ .]?effort/i
 const REASONING_EFFORT_REFUSAL =
-  /not supported|unsupported|does not support|not valid|invalid|unrecognized|unexpected|not allowed/i
+  /not (?:yet )?supported|unsupported|does not support|not valid|invalid|unrecognized|unexpected|not allowed/i
 
 const MANDATORY_REASONING_SUBJECT = /\b(?:reasoning|thinking)\b/i
 const MANDATORY_REASONING_FORCED =

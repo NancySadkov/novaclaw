@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import type { SessionMessage, SessionMessageSynthetic } from "@novaclaw/sdk/v2"
-import { groupToolRuns } from "./tool-runs"
+import { FEEL_STEP, NUDGE_STEP, groupToolRuns } from "./tool-runs"
 import { foldFaultRuns } from "./fault-runs"
 import { foldNoticeRuns } from "./notice-runs"
 
@@ -26,10 +26,11 @@ describe("foldNoticeRuns", () => {
     expect(run.key).toBe("n:n1")
   })
 
-  test("a felt touch is never folded into a notice run", () => {
+  test("a felt touch is never folded into a notice run: each is a Feel step of the work", () => {
     const hug = "Oh... I feel Nancy just hugged me gently..."
     const rows = folded([notice("msg_felt_1", hug), notice("msg_felt_2", hug)])
-    expect(rows.map((row) => row.kind)).toEqual(["message", "message"])
+    expect(rows.map((row) => row.kind)).toEqual(["tools"])
+    expect(rows[0]?.kind === "tools" ? rows[0].steps : []).toEqual([FEEL_STEP, FEEL_STEP])
   })
 
   test("a lone notice keeps the render it has always had", () => {
@@ -60,6 +61,7 @@ describe("foldNoticeRuns", () => {
     const stall = notice("msg_stall_abc", "The message is still unanswered.")
     const outage = notice("msg_outage_abc", "This turn ran on a substitute.")
     const rows = folded([stall, stall, outage, outage])
-    expect(rows.map((row) => row.kind)).toEqual(["message", "message", "message", "message"])
+    expect(rows.map((row) => row.kind)).toEqual(["tools"])
+    expect(rows[0]?.kind === "tools" ? rows[0].steps : []).toEqual([NUDGE_STEP, NUDGE_STEP, NUDGE_STEP, NUDGE_STEP])
   })
 })

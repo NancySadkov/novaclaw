@@ -17,26 +17,23 @@ export const name = "register-app"
 const RouteId = Schema.Literals(MANIFEST_ROUTE_IDS)
 
 export const Input = Schema.Struct({
-  title: Schema.String.annotate({ description: "Display title for the app tile (e.g. 'Stock Prices')" }),
+  title: Schema.String.annotate({ description: "Tile title" }),
   id: Schema.optional(Schema.String).annotate({
-    description:
-      "Lowercase slug id (a-z, 0-9, -, _). Derived from the title when omitted; reusing an id updates that app.",
+    description: "Slug a-z 0-9 - _, default from title; existing id updates",
   }),
-  subtitle: Schema.optional(Schema.String).annotate({ description: "One-line description shown on the tile" }),
-  icon: Schema.optional(Schema.String).annotate({ description: "Sprite icon name (optional; a default is used)" }),
+  subtitle: Schema.optional(Schema.String).annotate({ description: "Tile line" }),
+  icon: Schema.optional(Schema.String).annotate({ description: "Sprite icon name" }),
   accent: Schema.optional(Schema.String).annotate({
-    description: "CSS accent color for the tile, e.g. #38bdf8 (optional)",
+    description: "CSS color, e.g. #38bdf8",
   }),
   open_type: Schema.Literals(["route", "url", "prompt"]).annotate({
-    description:
-      "What the tile opens: 'route' = a built-in app selected by id, 'url' = an external http(s) page, 'prompt' = a new chat pre-filled with this prompt",
+    description: "route: built-in app; url: http(s) page; prompt: new chat prefilled",
   }),
   route_id: Schema.optional(RouteId).annotate({
-    description: `Built-in app to open when open_type is 'route'. Choose one of: ${MANIFEST_ROUTE_IDS.join(", ")}`,
+    description: `route: ${MANIFEST_ROUTE_IDS.join(", ")}`,
   }),
   open_value: Schema.optional(Schema.String).annotate({
-    description:
-      "External URL or prompt text when open_type is 'url' or 'prompt'. Example: open_type 'prompt' + open_value 'Show me today's stock prices for my portfolio'",
+    description: "url: URL. prompt: prompt text",
   }),
 })
 
@@ -59,10 +56,10 @@ export const Output = Schema.Struct({
 export type Output = typeof Output.Type
 
 export const toModelOutput = (output: Output) =>
-  `Registered home app "${output.title}" (id: ${output.id}). It appears on the user's home screen.`
+  `Registered home app "${output.title}" (id: ${output.id}). It appears on the operator's home screen.`
 
 export const metadata = {
-  description: `Register (or update) an app tile on the user's home screen. An app is a LAUNCHER manifest: it opens a built-in app by route id (${MANIFEST_ROUTE_IDS.join(", ")}), an external URL, or a new chat pre-filled with a prompt — use open_type 'prompt' to turn a repeatable request into a one-tap app. Reusing an id updates that app.`,
+  description: "Add or update launcher tile on #<OPERATOR_NAME>'s home screen. open_type prompt makes repeatable request one-tap",
   input: Input,
   output: Output,
 } as const

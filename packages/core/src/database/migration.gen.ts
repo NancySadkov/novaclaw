@@ -163,6 +163,34 @@ import migration_160 from "./migration/20261116151138_swarm_identity_and_announc
 import migration_161 from "./migration/20261116173725_client_state"
 import migration_162 from "./migration/20261116212418_device_consent"
 import migration_163 from "./migration/20261119180746_session_sense"
+import migration_164 from "./migration/20261122104433_agent_memory"
+import migration_165 from "./migration/20261122190953_engrams"
+import migration_166 from "./migration/20261123082030_diary"
+import migration_167 from "./migration/20261123111231_instance_clock"
+import migration_168 from "./migration/20261124041215_instance_operator"
+import migration_169 from "./migration/20261124120000_operator_markers"
+import migration_170 from "./migration/20261124121602_agent_reminder"
+import migration_171 from "./migration/20261124174827_train"
+import migration_172 from "./migration/20261124210544_train_queue"
+import migration_173 from "./migration/20261125161501_train_probe"
+import migration_174 from "./migration/20261125163654_diary_earlier"
+import migration_175 from "./migration/20261125232848_train_memory"
+import migration_176 from "./migration/20261126210726_train_lora"
+import migration_177 from "./migration/20261127104215_train_pipeline_add"
+import migration_178 from "./migration/20261127104220_train_pipeline_drop"
+import migration_179 from "./migration/20261127180838_train_adapter_removed"
+import migration_180 from "./migration/20261127223059_affect"
+import migration_181 from "./migration/20261128121813_train_persona_source"
+import migration_182 from "./migration/20261130183707_pale_rachel_grey"
+import migration_183 from "./migration/20261130215837_train_no_think_share"
+import migration_184 from "./migration/20261130222843_train_epochs_and_validation"
+import migration_185 from "./migration/20261201041609_train_erase_identity"
+import migration_186 from "./migration/20261201164634_train_test"
+import migration_187 from "./migration/20261202120000_train_drop_verify"
+import migration_188 from "./migration/20261202150000_visceral_one_syntax"
+import migration_189 from "./migration/20261203105628_visceral_shell_notes"
+import migration_190 from "./migration/20261204102040_train_unlearn"
+import migration_191 from "./migration/20261205025029_session_restraint"
 
 export const migrations = [
   migration_0,
@@ -329,4 +357,32 @@ export const migrations = [
   migration_161,
   migration_162,
   migration_163,
+  migration_164,
+  migration_165,
+  migration_166,
+  migration_167,
+  migration_168,
+  migration_169,
+  migration_170,
+  migration_171,
+  migration_172,
+  migration_173,
+  migration_174,
+  migration_175,
+  migration_176,
+  migration_177,
+  migration_178,
+  migration_179,
+  migration_180,
+  migration_181,
+  migration_182,
+  migration_183,
+  migration_184,
+  migration_185,
+  migration_186,
+  migration_187,
+  migration_188,
+  migration_189,
+  migration_190,
+  migration_191,
 ] satisfies DatabaseMigration.Migration[]

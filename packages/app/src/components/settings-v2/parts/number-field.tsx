@@ -1,6 +1,7 @@
 import { Show, createSignal } from "solid-js"
 import { TextInputV2 } from "@novaclaw/ui/v2/text-input-v2"
 import { useLanguage } from "@/context/language"
+import { formatTokenCount, parseTokenCount } from "@/utils/token-count"
 
 export interface SettingsNumberFieldProps {
   readonly value: () => number | undefined
@@ -14,13 +15,14 @@ export interface SettingsNumberFieldProps {
   readonly ariaLabel: string
   readonly unit?: string
   readonly class?: string
+  readonly tokens?: boolean
 }
 
 export function parseSettingsNumber(
   raw: string,
-  range: { min: number; max: number; allowDecimal?: boolean },
+  range: { min: number; max: number; allowDecimal?: boolean; tokens?: boolean },
 ): number | undefined {
-  const parsed = Number(raw.trim())
+  const parsed = range.tokens ? (parseTokenCount(raw) ?? Number.NaN) : Number(raw.trim())
   if (!Number.isFinite(parsed)) return undefined
   if (!range.allowDecimal && !Number.isInteger(parsed)) return undefined
   if (parsed < range.min || parsed > range.max) return undefined
@@ -33,7 +35,7 @@ export function SettingsNumberFieldV2(props: SettingsNumberFieldProps) {
 
   const text = () => {
     const value = props.value()
-    return value === undefined ? "" : String(value)
+    return value === undefined ? "" : props.tokens ? formatTokenCount(value) : String(value)
   }
 
   const commit = (input: HTMLInputElement) => {
@@ -59,7 +61,7 @@ export function SettingsNumberFieldV2(props: SettingsNumberFieldProps) {
     <div class="flex flex-col gap-1">
       <div class={props.class}>
         <TextInputV2
-          type="number"
+          type={props.tokens ? "text" : "number"}
           appearance="base"
           min={String(props.min)}
           max={String(props.max)}

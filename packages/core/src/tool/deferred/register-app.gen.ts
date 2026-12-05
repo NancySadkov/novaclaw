@@ -11,13 +11,13 @@ name: "tool/register-app",
 layer: LazyBuiltin.layer({
 definition: new ToolDefinition({
   "name": "register-app",
-  "description": "Register (or update) an app tile on the user's home screen. An app is a LAUNCHER manifest: it opens a built-in app by route id (contacts, models, files, projects, debug, terminal), an external URL, or a new chat pre-filled with a prompt — use open_type 'prompt' to turn a repeatable request into a one-tap app. Reusing an id updates that app.",
+  "description": "Add or update launcher tile on #<OPERATOR_NAME>'s home screen. open_type prompt makes repeatable request one-tap",
   "inputSchema": {
     "type": "object",
     "properties": {
       "title": {
         "type": "string",
-        "description": "Display title for the app tile (e.g. 'Stock Prices')"
+        "description": "Tile title"
       },
       "id": {
         "anyOf": [
@@ -28,7 +28,7 @@ definition: new ToolDefinition({
             "type": "null"
           }
         ],
-        "description": "Lowercase slug id (a-z, 0-9, -, _). Derived from the title when omitted; reusing an id updates that app."
+        "description": "Slug a-z 0-9 - _, default from title; existing id updates"
       },
       "subtitle": {
         "anyOf": [
@@ -39,7 +39,7 @@ definition: new ToolDefinition({
             "type": "null"
           }
         ],
-        "description": "One-line description shown on the tile"
+        "description": "Tile line"
       },
       "icon": {
         "anyOf": [
@@ -50,7 +50,7 @@ definition: new ToolDefinition({
             "type": "null"
           }
         ],
-        "description": "Sprite icon name (optional; a default is used)"
+        "description": "Sprite icon name"
       },
       "accent": {
         "anyOf": [
@@ -61,7 +61,7 @@ definition: new ToolDefinition({
             "type": "null"
           }
         ],
-        "description": "CSS accent color for the tile, e.g. #38bdf8 (optional)"
+        "description": "CSS color, e.g. #38bdf8"
       },
       "open_type": {
         "type": "string",
@@ -70,7 +70,7 @@ definition: new ToolDefinition({
           "url",
           "prompt"
         ],
-        "description": "What the tile opens: 'route' = a built-in app selected by id, 'url' = an external http(s) page, 'prompt' = a new chat pre-filled with this prompt"
+        "description": "route: built-in app; url: http(s) page; prompt: new chat prefilled"
       },
       "route_id": {
         "anyOf": [
@@ -89,7 +89,7 @@ definition: new ToolDefinition({
             "type": "null"
           }
         ],
-        "description": "Built-in app to open when open_type is 'route'. Choose one of: contacts, models, files, projects, debug, terminal"
+        "description": "route: contacts, models, files, projects, debug, terminal"
       },
       "open_value": {
         "anyOf": [
@@ -100,7 +100,7 @@ definition: new ToolDefinition({
             "type": "null"
           }
         ],
-        "description": "External URL or prompt text when open_type is 'url' or 'prompt'. Example: open_type 'prompt' + open_value 'Show me today's stock prices for my portfolio'"
+        "description": "url: URL. prompt: prompt text"
       }
     },
     "required": [

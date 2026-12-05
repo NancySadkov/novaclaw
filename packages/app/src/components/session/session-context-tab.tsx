@@ -7,7 +7,6 @@ import { createQuery } from "@/utils/query"
 import { useSync } from "@/context/sync"
 import { useServerSync } from "@/context/server-sync"
 import { Icon } from "@novaclaw/ui/v2/icon"
-import { Markdown } from "@novaclaw/session-ui/markdown"
 import { ScrollView } from "@novaclaw/ui/scroll-view"
 import { ButtonV2 } from "@novaclaw/ui/v2/button-v2"
 import type { SessionMessage } from "@novaclaw/sdk/v2/client"
@@ -25,7 +24,8 @@ import { displayName } from "@/apps/contacts"
 import { agentColor } from "@/utils/agent"
 import { getSessionContext, getSessionTokenTotal } from "./session-context-metrics"
 import { estimateSessionContextBreakdown, type SessionContextBreakdownKey } from "./session-context-breakdown"
-import { downloadPlainText, serializeContextSegment, sessionExportFilename } from "./session-context-export"
+import { serializeContextSegment, sessionExportFilename } from "./session-context-export"
+import { JSON_FILE, PLAIN_TEXT, saveFile } from "@/utils/save-file"
 import { createSessionContextFormatter } from "./session-context-format"
 import { sessionCompactionEvents } from "./session-compaction-events"
 import { showToast } from "@/utils/toast"
@@ -205,9 +205,10 @@ export function SessionContextTab() {
   }
 
   const exportSegment = (key: SessionContextBreakdownKey, estimatedTokens: number) => {
-    downloadPlainText(
+    saveFile(
       sessionExportFilename(officerName(), `${key}-context`),
       serializeContextSegment({ key, messages: messages(), estimatedTokens }),
+      PLAIN_TEXT,
     )
   }
 
@@ -224,7 +225,24 @@ export function SessionContextTab() {
         showToast({ variant: "error", title: language.t("context.export.promptEmpty") })
         return
       }
-      downloadPlainText(sessionExportFilename(officerName(), "prompt"), body)
+      saveFile(sessionExportFilename(officerName(), "prompt"), body, PLAIN_TEXT)
+    } catch (error) {
+      showToast({
+        variant: "error",
+        title: language.t("common.requestFailed"),
+        description: error instanceof Error ? error.message : String(error),
+      })
+    }
+  }
+
+  const exportTraining = async () => {
+    const id = params.id
+    if (!id) return
+    try {
+      const response = await sdk().client.v2.session.trainingConversation({ sessionID: id })
+      const document = response.data?.data?.document
+      if (document === undefined) throw new Error(language.t("context.export.trainingEmpty"))
+      saveFile(sessionExportFilename(officerName(), "training", "json"), `${JSON.stringify(document, null, 2)}\n`, JSON_FILE)
     } catch (error) {
       showToast({
         variant: "error",
@@ -254,7 +272,7 @@ export function SessionContextTab() {
       },
       messages: messages(),
     })
-    downloadPlainText(sessionExportFilename(officerName(), "session", "json"), document)
+    saveFile(sessionExportFilename(officerName(), "session", "json"), document, PLAIN_TEXT)
   }
 
   const navigate = useNavigate()
@@ -632,9 +650,12 @@ export function SessionContextTab() {
             }
           >
             {(prompt) => (
-              <div class="mt-3 min-w-0 select-text overflow-x-auto rounded-md bg-v2-background-bg-layer-01 px-3 py-2">
-                <Markdown text={prompt()} class="text-12-regular" />
-              </div>
+              <pre
+                data-component="system-prompt-raw"
+                class="mt-3 min-w-0 select-text overflow-x-auto whitespace-pre-wrap break-words rounded-md bg-v2-background-bg-layer-01 px-3 py-2 font-mono text-12-regular"
+              >
+                {prompt()}
+              </pre>
             )}
           </Show>
         </details>
@@ -646,6 +667,9 @@ export function SessionContextTab() {
             </ButtonV2>
             <ButtonV2 type="button" variant="outline" icon="download" onClick={exportSession}>
               {language.t("context.export.session")}
+            </ButtonV2>
+            <ButtonV2 type="button" variant="outline" icon="download" onClick={() => void exportTraining()}>
+              {language.t("context.export.training")}
             </ButtonV2>
             {/* Import pairs with Export Session here so the two read as one round trip. It CREATES a
                 session (a `build` posture root, so importing on demand never collides with a

@@ -1,5 +1,6 @@
 export * as EmotionFaces from "./emotion-faces"
 
+import { Directory } from "../util/directory"
 import { createHash, randomUUID } from "node:crypto"
 import fs from "node:fs/promises"
 import path from "node:path"
@@ -148,7 +149,7 @@ export const writeSetIn = async (
 ): Promise<readonly string[]> => {
   const target = setPathIn(dataDirectory, agentID)
   const part = `${target}.${randomUUID()}.part`
-  await fs.mkdir(path.dirname(target), { recursive: true })
+  await Directory.ensure(path.dirname(target))
   const kept: string[] = []
   const valid = async function* () {
     for await (const face of faces) {
@@ -190,7 +191,7 @@ export const importIn = async (dataDirectory: string, agentID: string, zipFile: 
 export const importBytesIn = async (dataDirectory: string, agentID: string, zip: Uint8Array): Promise<readonly string[]> => {
   if (zip.length > MAX_SET_BYTES) throw new Error(`An emotion set may be at most ${MAX_SET_BYTES / 1024 / 1024} MB.`)
   const upload = path.join(Avatar.rootIn(dataDirectory), `${keyOf(agentID)}-emotions.${randomUUID()}.upload`)
-  await fs.mkdir(path.dirname(upload), { recursive: true })
+  await Directory.ensure(path.dirname(upload))
   await fs.writeFile(upload, zip)
   try {
     return await importIn(dataDirectory, agentID, upload)

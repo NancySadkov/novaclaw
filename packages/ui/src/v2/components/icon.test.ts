@@ -14,7 +14,7 @@ describe("the text-field copy affordance", () => {
   })
 
   test("the emoji picker and the touch palette have glyphs of their own", () => {
-    expect(["face-smile", "hand"].every(isIconName)).toBe(true)
+    expect(["face-smile", "hand", "excite"].every(isIconName)).toBe(true)
   })
 
   test("the voice controls have glyphs of their own", () => {

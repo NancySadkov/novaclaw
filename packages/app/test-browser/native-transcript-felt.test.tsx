@@ -58,16 +58,16 @@ function mount(messages: SessionMessage[]) {
 }
 
 describe("a felt touch in the transcript", () => {
-  test("shows as a Felt tool row, never as a message card", () => {
+  test("shows as a Feel tool row, never as a message card", () => {
     const host = mount([prompt, felt])
     const row = host.querySelector('[data-slot="native-felt"]')
     expect(row, "the touch renders as a tool row").not.toBeNull()
-    expect(row!.textContent).toContain("Felt")
+    expect(row!.textContent).toContain("Feel")
     expect(row!.textContent).toContain("Oh... I feel Nancy just kissed me on the lips gently...")
     expect(host.querySelector('[data-slot="native-notice-visible"]')).toBeNull()
   })
 
-  test("a touch felt mid-thought shows as a Felt row inside the thinking, between its two halves", () => {
+  test("a touch felt mid-thought shows as a Feel row inside the thinking, between its two halves", () => {
     const thinking = {
       id: "msg_a1",
       type: "assistant",
@@ -83,7 +83,7 @@ describe("a felt touch in the transcript", () => {
     } as unknown as SessionMessage
     const host = mount([prompt, thinking])
     const row = host.querySelector('[data-slot="native-felt"]')
-    expect(row, "the mid-thought touch renders as a Felt row").not.toBeNull()
+    expect(row, "the mid-thought touch renders as a Feel row").not.toBeNull()
     expect(row!.textContent).toContain("Nancy just hugged you gently...")
     expect(row!.textContent).not.toContain("*")
     expect(host.querySelectorAll('[data-slot="native-reasoning"]').length).toBe(2)

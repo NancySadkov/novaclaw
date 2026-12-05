@@ -4,7 +4,7 @@ import { EffectDrizzleSqlite } from "@novaclaw/effect-drizzle-sqlite"
 import { Log } from "@novaclaw/schema/log"
 import { sql } from "drizzle-orm"
 import { layer as sqliteLayer } from "#sqlite"
-import { Cause, Context, Data, Duration, Effect, Layer, Option, Schedule } from "effect"
+import { Cause, Context, Data, Duration, Effect, Layer, Option, Schedule, Semaphore } from "effect"
 import { DatabasePath } from "./db-path"
 import { DatabaseMigration } from "./migration"
 import { migrations } from "./migration.gen"
@@ -225,6 +225,8 @@ const refuse = (fault: Fault): Effect.Effect<never> =>
     return yield* Effect.die(new Unusable({ fault, message: fault.summary }))
   })
 
+const initializing = Semaphore.makeUnsafe(1)
+
 const build = Effect.gen(function* () {
   const db = yield* makeDatabase
 
@@ -234,12 +236,16 @@ const build = Effect.gen(function* () {
   yield* db.run("PRAGMA cache_size = -64000")
   yield* db.run("PRAGMA foreign_keys = ON")
   yield* db.run("PRAGMA wal_checkpoint(PASSIVE)")
-  yield* DatabaseMigration.apply(db).pipe(
-    Effect.catchCause((cause) =>
-      Effect.flatMap(describeMigrationFailure(db, cause), (diagnosis) => Effect.fail(new Diagnosed({ diagnosis }))),
-    ),
+  yield* initializing.withPermit(
+    Effect.gen(function* () {
+      yield* DatabaseMigration.apply(db).pipe(
+        Effect.catchCause((cause) =>
+          Effect.flatMap(describeMigrationFailure(db, cause), (diagnosis) => Effect.fail(new Diagnosed({ diagnosis }))),
+        ),
+      )
+      yield* NamelessIds.apply(db, { dataDirectory: () => Global.Path.data, scratchRoot: () => Scratch.root() })
+    }),
   )
-  yield* NamelessIds.apply(db, { dataDirectory: () => Global.Path.data, scratchRoot: () => Scratch.root() })
 
   return { db }
 })

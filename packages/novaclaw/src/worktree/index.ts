@@ -1,3 +1,4 @@
+import { Directory } from "@novaclaw/core/util/directory"
 import { LayerNode } from "@novaclaw/core/effect/layer-node"
 import { path } from "@novaclaw/core/effect/app-node-platform"
 import { Global } from "@novaclaw/core/global"
@@ -168,7 +169,7 @@ export const layer: Layer.Layer<
 
     const ensureWorktreeRoot = Effect.fnUntraced(function* (origin: string) {
       const root = worktreeRootPath(origin)
-      yield* fs.makeDirectory(root, { recursive: true }).pipe(Effect.orDie)
+      yield* Directory.ensureEffect(root).pipe(Effect.orDie)
       return root
     })
 

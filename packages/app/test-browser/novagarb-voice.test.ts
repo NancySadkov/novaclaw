@@ -28,7 +28,7 @@ const assistant = (id: string, text: string, completed?: number) => ({
 const user = (id: string) => ({ id, type: "user", text: "hello" })
 
 describe("what is spoken, and when", () => {
-  const streaming = (id: string, parts: { type: string; text?: string; name?: string }[], completed?: number) => ({
+  const streaming = (id: string, parts: { type: string; id?: string; text?: string; name?: string }[], completed?: number) => ({
     id,
     type: "assistant",
     content: parts,
@@ -63,6 +63,36 @@ describe("what is spoken, and when", () => {
     expect(said(newSpeech([calling], 100, cursor))).toEqual(["Let me check the logs"])
     const thinking = streaming("a2", [{ type: "text", text: "Found it" }, { type: "reasoning", text: "hmm" }])
     expect(said(newSpeech([calling, thinking], 100, cursor))).toEqual(["Found it"])
+  })
+
+  test("🔴 an ~emotion~ or a feeling arriving mid-reply never makes the voice read word by word", () => {
+    const cursor: SpeechCursor = new Map()
+    const asides = [
+      { type: "reasoning", id: "visceral-0", text: "~emotion happy~" },
+      { type: "reasoning", id: "felt-0", text: "I feel clear joy... I" },
+    ]
+    const at = (text: string, completed?: number) =>
+      streaming("a1", [{ type: "text", id: "text-0", text }, ...asides], completed)
+    const heard: string[] = []
+    for (const text of ["Oh", "Oh hi", "Oh hi Nancy", "Oh hi Nancy, it is", "Oh hi Nancy, it is good. I", "Oh hi Nancy, it is good. I missed", "Oh hi Nancy, it is good. I missed you"])
+      heard.push(...said(newSpeech([at(text)], 100, cursor)))
+    expect(heard).toEqual(["Oh hi Nancy, it is good."])
+    expect(said(newSpeech([at("Oh hi Nancy, it is good. I missed you", 300)], 100, cursor))).toEqual(["I missed you"])
+  })
+
+  test("🔴 a later reply part waits behind an unfinished sentence, so the order is never scrambled", () => {
+    const cursor: SpeechCursor = new Map()
+    const parts = (completed?: number) =>
+      streaming(
+        "a1",
+        [
+          { type: "text", id: "text-0", text: "First one. And then" },
+          { type: "reasoning", id: "visceral-0", text: "~react 👍~" },
+          { type: "text", id: "text-1", text: "Second one. " },
+        ],
+        completed,
+      )
+    expect(said(newSpeech([parts()], 100, cursor))).toEqual(["First one.", "And then", "Second one."])
   })
 
   test("🔴 every reply of a turn is spoken, not only the last one", () => {

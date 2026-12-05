@@ -30,12 +30,24 @@ import type {
 } from "@novaclaw/sdk/v2"
 import { isSteerText, stripSteerProvenance, stripAutomatedEcho } from "@novaclaw/core/session/steer-provenance"
 import { SummaryText } from "@novaclaw/core/session/summary-text"
-import { isFelt, isNotice, isOutage, isVisceralThoughtRecord } from "@novaclaw/core/session/notice"
+import { FELT_PART_PREFIX, isFelt, isNotice, isOutage, isVisceralThoughtRecord } from "@novaclaw/core/session/notice"
 import { SessionOrigin } from "@novaclaw/core/session/origin"
 import { Token } from "@novaclaw/core/util/token"
 import { isInFlightAssistant, isOptimistic, unqueuedPending } from "../message-fold"
-import { answerStart, foldClosing, groupTurns, nestToolWork, stableGroups, type TurnGroup } from "../turn-group"
-import { groupToolRuns, toolRunLead, toolRunSummary, type AssistantFragment, type ToolRun } from "../tool-runs"
+import { Popover as KobaltePopover } from "@kobalte/core/popover"
+import { answerStart, foldClosing, groupTurns, stableGroups, turnIdentity, type TurnGroup } from "../turn-group"
+import {
+  CONTEXT_STEP,
+  FEEL_STEP,
+  NUDGE_STEP,
+  REASON_STEP,
+  firstStepPartID,
+  groupToolRuns,
+  toolRunLead,
+  toolRunSummary,
+  type AssistantFragment,
+  type ToolRun,
+} from "../tool-runs"
 import { foldFaultRuns, type FaultRun } from "../fault-runs"
 import { foldNoticeRuns, type NoticeRun } from "../notice-runs"
 import { reasoningTokenLabel } from "./reasoning-count"
@@ -45,15 +57,14 @@ import { toolInputForDisplay } from "./tool-input-preview"
 import { fileMutationDisplayPaths } from "./tool-file-path"
 import { Markdown } from "../../components/markdown"
 import {
-  reasoningGoesInReceipt,
-  reasoningOpenDefault,
-  toolOpenDefault,
+  foldOpenDefault,
   type ReasoningFoldMode,
 } from "../reasoning-fold"
 import { turnIsRunning, turnOutcome } from "./turn-receipt"
 import { EXIT_PART, writtenAnswer } from "../answer-text"
 import { BasicToolV2 } from "./basic-tool-v2"
 import { UserAttachments } from "./user-attachments"
+import { TurnSounds } from "./turn-sounds"
 import { ToolErrorCardV2 } from "./tool-error-card-v2"
 import {
   sessionErrorDisplay,
@@ -79,8 +90,8 @@ import {
 } from "./turn-receipt"
 
 
-type FoldModes = { reasoning: ReasoningFoldMode; tool: ReasoningFoldMode; settled: boolean }
-const defaultFoldModes: Accessor<FoldModes> = () => ({ reasoning: "collapsed", tool: "collapsed", settled: true })
+type FoldModes = { reasoning: ReasoningFoldMode; tool: ReasoningFoldMode }
+const defaultFoldModes: Accessor<FoldModes> = () => ({ reasoning: "collapsed", tool: "collapsed" })
 const ReasoningFoldContext = createContext<Accessor<FoldModes>>(defaultFoldModes)
 
 interface ToolFoldState {
@@ -219,6 +230,8 @@ export function NativeTranscript(props: {
       ),
     ),
   )
+  const turnsByKey = createMemo(() => new Map(turns().map((group) => [turnIdentity(group), group])))
+  const turnKeys = createMemo(() => turns().map(turnIdentity))
   const busy = createMemo(() => turnIsRunning(props.status?.type, props.executionOpen))
   const liveTiming = createMemo(() => (props.status?.type === "busy" ? props.status.timing : undefined))
   const waitNotice = createMemo(() => {
@@ -237,20 +250,6 @@ export function NativeTranscript(props: {
       return undefined
     }
     return undefined
-  })
-  const liveMessageID = createMemo(() => {
-    const open = visible().find((message) => message.type === "assistant" && !message.time.completed)
-    return open?.type === "assistant" ? open.id : undefined
-  })
-  const liveReasoning = createMemo(() => {
-    const open = visible().find((message) => message.type === "assistant" && !message.time.completed)
-    if (open?.type !== "assistant") return undefined
-    const text = open.content
-      .filter((part) => part.type === "reasoning")
-      .map((part) => (part.type === "reasoning" ? part.text : ""))
-      .join("")
-      .trim()
-    return text.length === 0 ? undefined : text
   })
   const liveTokens = createMemo(() => {
     const runTotal = props.liveGeneratedTokens
@@ -291,7 +290,6 @@ export function NativeTranscript(props: {
         value={() => ({
           reasoning: props.reasoningFold ?? "collapsed",
           tool: props.toolFold ?? props.reasoningFold ?? "collapsed",
-          settled: !busy(),
         })}
       >
         <TranscriptDirectoryContext.Provider value={() => props.directory}>
@@ -319,15 +317,22 @@ export function NativeTranscript(props: {
                 })}
               >
                 <div data-component="native-transcript" class={props.class}>
-                  <For each={turns()}>
-                    {(group, index) => (
-                      <Turn
-                        group={group}
-                        developer={props.developer}
-                        liveTiming={liveTiming() !== undefined}
-                        busy={busy() && !group.completed && index() === turns().length - 1}
-                      />
-                    )}
+                  <For each={turnKeys()}>
+                    {(key, index) => {
+                      const group = () => turnsByKey().get(key)
+                      return (
+                        <Show when={group()}>
+                          {(current) => (
+                            <Turn
+                              group={current()}
+                              developer={props.developer}
+                              liveTiming={liveTiming() !== undefined}
+                              busy={busy() && !current().completed && index() === turnKeys().length - 1}
+                            />
+                          )}
+                        </Show>
+                      )
+                    }}
                   </For>
                   {/* Only prompts the transcript is not already showing — see `unqueuedPending`. Both lists hold
               the first prompt of a session while it waits for the runner. */}
@@ -355,7 +360,7 @@ export function NativeTranscript(props: {
                     }
                   </For>
                   <Show
-                    when={activeToolID() ? undefined : liveTiming()}
+                    when={liveTiming()}
                     fallback={
                       <Show
                         when={
@@ -372,14 +377,11 @@ export function NativeTranscript(props: {
                     }
                   >
                     {(timing) => (
-                      <TurnReceipt
-                        messageID={liveMessageID()}
+                      <LiveWorking
                         timing={timing()}
-                        live
                         developer={props.developer}
                         runStartedAt={runStartedAt()}
                         tokens={liveTokens()}
-                        reasoning={liveReasoning()}
                       />
                     )}
                   </Show>
@@ -462,8 +464,8 @@ function Turn(props: {
       if (message.type !== "assistant") continue
       for (const part of message.content) {
         if (part.type !== "tool" && part.type !== "reasoning") continue
-        if (fold.get(`${part.type === "tool" ? "t" : "r"}:${part.id}`) === true || fold.get(`g:${part.id}`) === true)
-          return true
+        const own = part.type === "tool" ? `t:${part.id}` : reasoningFoldKey(message.id, part.id)
+        if (fold.get(own) === true || fold.get(`g:${message.id}:${part.id}`) === true) return true
       }
     }
     return false
@@ -535,6 +537,7 @@ function Turn(props: {
                     text={line()}
                     created={closingMessage.time.created}
                     reactions={closingMessage.reactions}
+                    timing={firstStepPartID(closingMessage.content) === undefined ? closingMessage.timing : undefined}
                   />
                 </div>
                 )
@@ -543,6 +546,7 @@ function Turn(props: {
           </>
         )}
       </Show>
+      <TurnSounds messages={body()} />
     </div>
   )
 }
@@ -570,6 +574,7 @@ function AnswerActions(props: {
   text: string
   created: number
   reactions?: readonly ReactionEntry[]
+  timing?: TurnTiming
 }) {
   const i18n = useI18n()
   const actions = useContext(TranscriptActionsContext)
@@ -613,6 +618,7 @@ function AnswerActions(props: {
           {liked() ? `${i18n.t("ui.message.liked")} 👍` : i18n.t("ui.message.like")}
         </button>
       </Show>
+      <StepProfile timing={props.timing} />
       <MessageTimestamp created={props.created} />
     </div>
   )
@@ -700,6 +706,7 @@ function ToolRunGroup(props: { run: ToolRun; developer?: boolean; liveTiming?: b
   const folds = useContext(ToolFoldContext)
   const foldMode = useContext(ReasoningFoldContext)
   const actions = useContext(TranscriptActionsContext)
+  const stepName = useStepName()
   const leadRecording = () =>
     props.run.fragments.some(
       (fragment) =>
@@ -717,21 +724,9 @@ function ToolRunGroup(props: { run: ToolRun; developer?: boolean; liveTiming?: b
     const stored = folds().get(props.run.key)
     if (stored !== undefined) return stored
     if (props.run.tools.some((part) => folds().get(`t:${part.id}`) === true)) return true
-    if (running()) return true
-    return reasoningOpenDefault(foldMode().tool, true, foldMode().settled)
+    return foldOpenDefault(foldMode().tool)
   }
-  const byKey = createMemo(() => new Map(props.run.fragments.map((fragment) => [fragment.key, fragment])))
-  const fragments = () => (
-    <For each={[...byKey().keys()]}>
-      {(key) => (
-        <Show when={byKey().get(key)}>
-          {(fragment) => (
-            <AssistantSlice fragment={fragment()} developer={props.developer} liveTiming={props.liveTiming} />
-          )}
-        </Show>
-      )}
-    </For>
-  )
+  const byKey = createMemo(() => new Map(props.run.entries.map((entry) => [entry.key, entry])))
   return (
     <details data-slot="native-tool-run" open={open() || undefined}>
       <summary
@@ -758,16 +753,56 @@ function ToolRunGroup(props: { run: ToolRun; developer?: boolean; liveTiming?: b
             </span>
           </Show>
           <span data-slot="native-tool-run-tools">
-            {i18n.t("ui.transcript.usedTools")} {toolRunSummary(props.run.tools)}
+            {i18n.t("ui.transcript.usedTools")} {toolRunSummary(props.run.steps, stepName)}
           </span>
           <Show when={running()}>
             <span data-slot="native-working-dot" role="status" aria-label={i18n.t("ui.transcript.working")} />
           </Show>
         </span>
       </summary>
-      <div data-slot="native-tool-run-body">{fragments()}</div>
+      <div data-slot="native-tool-run-body">
+        <For each={[...byKey().keys()]}>
+          {(key) => {
+            const entry = () => byKey().get(key)
+            const fragment = createMemo(() => {
+              const value = entry()
+              return value?.kind === "fragment" ? value.fragment : undefined
+            })
+            const message = createMemo(() => {
+              const value = entry()
+              return value?.kind === "message" ? value.message : undefined
+            })
+            return (
+              <Switch>
+                <Match when={fragment()}>
+                  {(value) => <AssistantSlice fragment={value()} developer={props.developer} liveTiming={props.liveTiming} />}
+                </Match>
+                <Match when={message()}>
+                  {(value) => <NativeMessage message={value()} developer={props.developer} liveTiming={props.liveTiming} />}
+                </Match>
+              </Switch>
+            )
+          }}
+        </For>
+      </div>
     </details>
   )
+}
+
+function useStepName() {
+  const i18n = useI18n()
+  const named: Readonly<Record<string, string>> = {
+    [REASON_STEP]: "ui.transcript.step.reason",
+    [NUDGE_STEP]: "ui.transcript.steer",
+    [FEEL_STEP]: "ui.transcript.felt",
+    [CONTEXT_STEP]: "ui.transcript.context",
+  }
+  return (step: string): string => {
+    const key = named[step]
+    return key === undefined
+      ? step.charAt(0).toUpperCase() + step.slice(1).replaceAll("_", " ")
+      : i18n.t(key as Parameters<typeof i18n.t>[0])
+  }
 }
 
 function FaultFold(props: { run: FaultRun; developer?: boolean; liveTiming?: boolean }) {
@@ -972,13 +1007,18 @@ function QueuedMessage(props: {
   )
 }
 
-function FeltMessage(props: { id: string; text: string }) {
+function FeltMessage(props: { id: string; text: string; timing?: TurnTiming }) {
   const i18n = useI18n()
   return (
     <BasicToolV2
       data-slot="native-felt"
       status="completed"
-      trigger={{ icon: toolIcon("feel"), title: i18n.t("ui.transcript.felt"), subtitle: props.text }}
+      trigger={{
+        icon: toolIcon("feel"),
+        title: i18n.t("ui.transcript.felt"),
+        subtitle: props.text,
+        action: <StepProfile timing={props.timing} />,
+      }}
     />
   )
 }
@@ -1127,17 +1167,35 @@ function UserMessage(props: { message: SessionMessageUser }) {
 
 function SteerMessage(props: { text: string; cacheKey?: string; files?: SessionMessageUser["files"] }) {
   const i18n = useI18n()
+  const toolFold = useContext(ToolFoldContext)
+  const key = () => `n:${props.cacheKey ?? props.text.slice(0, 40)}`
+  const open = () => toolFold().get(key()) ?? (props.files?.length ?? 0) > 0
   return (
-    <details data-slot="native-notice" data-kind="steer" open={(props.files?.length ?? 0) > 0 ? true : undefined}>
-      <summary>{i18n.t("ui.transcript.steer")}</summary>
+    <BasicToolV2
+      data-slot="native-notice"
+      data-kind="steer"
+      open={open()}
+      onOpenChange={(value) => toolFold().set(key(), value)}
+      trigger={{ icon: "prompt", title: i18n.t("ui.transcript.steer"), subtitle: firstLine(props.text) }}
+    >
       <div data-slot="native-notice-body">
         <Markdown text={props.text} cacheKey={props.cacheKey} />
         <UserAttachments files={props.files} />
       </div>
-    </details>
+    </BasicToolV2>
   )
 }
 
+const FIRST_LINE_CHARS = 80
+
+function firstLine(text: string): string | undefined {
+  const line = text
+    .split("\n")
+    .map((row) => row.replace(/^[#>*\-\s]+/, "").trim())
+    .find((row) => row.length > 0)
+  if (line === undefined) return undefined
+  return line.length > FIRST_LINE_CHARS ? `${line.slice(0, FIRST_LINE_CHARS - 1)}…` : line
+}
 
 function AssistantMessage(props: {
   message: SessionMessageAssistant
@@ -1149,14 +1207,6 @@ function AssistantMessage(props: {
   receipt?: boolean
 }) {
   const i18n = useI18n()
-  const working = () =>
-    !props.message.time.completed &&
-    !props.message.content.some(
-      (c) =>
-        (c.type === "text" && stripAutomatedEcho(c.text).trim().length > 0) ||
-        (c.type === "reasoning" && stripAutomatedEcho(c.text).trim().length > 0) ||
-        c.type === "tool",
-    )
   const copyableText = () => writtenAnswer(props.message)
   const reasoningParts = createMemo(
     () => props.message.content.filter((c) => c.type === "reasoning" && c.text.trim().length > 0).length,
@@ -1172,19 +1222,11 @@ function AssistantMessage(props: {
     if (props.half === "answer") return props.message.content.slice(split())
     return props.message.content
   }
-  const toolWork = createMemo(() => nestToolWork(props.message.content))
+  const profiledPartID = createMemo(() => firstStepPartID(props.message.content))
+  const timingOf = (partID: string) => (profiledPartID() === partID ? props.message.timing : undefined)
   const showReceipt = () => props.receipt ?? props.half !== "answer"
   const showChrome = () => props.chrome ?? props.half !== "work"
-  const receiptTiming = () => (toolWork().profilingToolID ? undefined : props.message.timing)
-  const receiptHoldsReasoning = () =>
-    reasoningGoesInReceipt({ half: props.half, hasTiming: receiptTiming() !== undefined })
-  const foldedReasoning = () =>
-    receiptHoldsReasoning()
-      ? parts().filter(
-          (part): part is SessionMessageAssistantReasoning =>
-            part.type === "reasoning" && part.text.trim().length > 0 && !toolWork().nestedReasoningIDs.has(part.id),
-        )
-      : []
+  const live = () => !props.message.time.completed && !props.liveTiming
   return (
     <div data-slot="native-assistant" data-message-id={props.message.id}>
       <For each={parts()}>
@@ -1221,46 +1263,29 @@ function AssistantMessage(props: {
             </Match>
             <Match when={part.type === "reasoning" && part}>
               {(p) => (
-                <Show
-                  when={
-                    p().text.trim() &&
-                    !(props.liveTiming && !props.message.time.completed) &&
-                    !toolWork().nestedReasoningIDs.has(p().id) &&
-                    !receiptHoldsReasoning()
-                  }
-                >
-                  <ReasoningPart part={p()} tokens={reasoningTokens()} cacheKey={`${props.message.id}:${p().id}`} />
+                <Show when={p().text.trim()}>
+                  <ReasoningPart
+                    part={p()}
+                    owner={props.message.id}
+                    tokens={reasoningTokens()}
+                    timing={timingOf(p().id)}
+                    cacheKey={`${props.message.id}:${p().id}`}
+                  />
                 </Show>
               )}
             </Match>
             <Match when={part.type === "tool" && part}>
-              {(p) => (
-                <ToolPart
-                  part={p()}
-                  reasoningParts={toolWork().reasoningByTool.get(p().id)}
-                  reasoningTokens={reasoningTokens()}
-                  timing={toolWork().profilingToolID === p().id ? props.message.timing : undefined}
-                  developer={props.developer}
-                />
-              )}
+              {(p) => <ToolPart part={p()} timing={timingOf(p().id)} developer={props.developer} />}
             </Match>
           </Switch>
         )}
       </For>
-      <Show when={showReceipt() && ((working() && !props.liveTiming) || receiptTiming())}>
-        <TurnReceipt
-          messageID={props.message.id}
-          timing={receiptTiming()}
-          live={working() && !props.liveTiming}
-          developer={props.developer}
-          reasoningParts={foldedReasoning()}
-          reasoningTokens={reasoningTokens()}
-        />
+      <Show when={showReceipt() && live()}>
+        <div data-slot="native-working" aria-live="polite">
+          <span data-slot="native-working-dot" />
+          <span>{i18n.t("ui.transcript.working")}</span>
+        </div>
       </Show>
-      {/* The per-turn "N files changed" strip is deliberately NOT rendered. It repeated what the tool
-          rows above it already say, and it re-listed build output on every rebuild (`pi.exe` after each
-          compile), which buried the actual conversation. The git-changes tab is the surface for "what
-          changed" and shows it properly. */}
       <Show when={showChrome() && props.message.error && sessionErrorDisplay(props.message.error)}>
         {(fault) => (
           <Show
@@ -1293,6 +1318,7 @@ function AssistantMessage(props: {
           text={copyableText()}
           created={props.message.time.created}
           reactions={props.message.reactions}
+          timing={profiledPartID() === undefined ? props.message.timing : undefined}
         />
       </Show>
     </div>
@@ -1320,99 +1346,98 @@ function ElapsedTime(props: { startedAt: number; completedAt?: number; live: boo
   )
 }
 
-function TurnProfiling(props: {
-  timing: TurnTiming
-  live: boolean
-  developer?: boolean
-  tokens?: string
-  runStartedAt?: number
-}) {
-  const i18n = useI18n()
+function ProfilePhases(props: { timing: TurnTiming; live: boolean; developer?: boolean }) {
   const attempts = () =>
     props.timing.providerAttempts.filter(
       (attempt) => attempt.outcome !== "completed" || props.timing.providerAttempts.length > 1,
     )
   return (
-    <details data-slot="native-turn-profiling">
-      <summary>
-        <span data-slot="native-turn-summary">
-          <span>{i18n.t("ui.transcript.profiling")}</span>
-          <Show when={props.tokens}>{(count) => <span data-slot="native-turn-tokens">{count()}</span>}</Show>
-          <Show when={props.runStartedAt !== undefined}>
-            <ElapsedTime startedAt={props.runStartedAt!} live={props.live} />
-          </Show>
-        </span>
-      </summary>
-      <ol data-slot="native-turn-phases">
-        <For each={props.timing.phases}>
-          {(phase) => (
-            <li data-current={props.live && phase.completedAt === undefined ? "" : undefined}>
-              <div data-slot="native-turn-phase">
-                <span>{phaseLabel(phase.phase)}</span>
-                <ElapsedTime startedAt={phase.startedAt} completedAt={phase.completedAt} live={props.live} />
-              </div>
-              <Show when={recallNote(phase.recall) !== undefined}>
-                <ul data-slot="native-turn-details">
-                  <li>{recallNote(phase.recall)}</li>
-                </ul>
-              </Show>
-              <Show when={props.developer && phase.details?.length}>
-                <ul data-slot="native-turn-details">
-                  <For each={phase.details}>
-                    {(detail) => (
-                      <li>
-                        <span>{detailLabel(detail.phase)}</span>
-                        <ElapsedTime startedAt={detail.startedAt} completedAt={detail.completedAt} live={props.live} />
-                      </li>
-                    )}
-                  </For>
-                </ul>
-              </Show>
-            </li>
-          )}
-        </For>
-        <For each={attempts()}>
-          {(attempt) => (
-            <li data-kind={attempt.outcome === "retry" ? "retry" : "attempt"}>
-              <div data-slot="native-turn-phase">
-                <span>{attemptLabel(attempt)}</span>
-                <ElapsedTime startedAt={attempt.dispatchedAt} completedAt={attempt.completedAt} live={props.live} />
-              </div>
-            </li>
-          )}
-        </For>
-      </ol>
-    </details>
+    <ol data-slot="native-turn-phases">
+      <For each={props.timing.phases}>
+        {(phase) => (
+          <li data-current={props.live && phase.completedAt === undefined ? "" : undefined}>
+            <div data-slot="native-turn-phase">
+              <span>{phaseLabel(phase.phase)}</span>
+              <ElapsedTime startedAt={phase.startedAt} completedAt={phase.completedAt} live={props.live} />
+            </div>
+            <Show when={recallNote(phase.recall) !== undefined}>
+              <ul data-slot="native-turn-details">
+                <li>{recallNote(phase.recall)}</li>
+              </ul>
+            </Show>
+            <Show when={props.developer && phase.details?.length}>
+              <ul data-slot="native-turn-details">
+                <For each={phase.details}>
+                  {(detail) => (
+                    <li>
+                      <span>{detailLabel(detail.phase)}</span>
+                      <ElapsedTime startedAt={detail.startedAt} completedAt={detail.completedAt} live={props.live} />
+                    </li>
+                  )}
+                </For>
+              </ul>
+            </Show>
+          </li>
+        )}
+      </For>
+      <For each={attempts()}>
+        {(attempt) => (
+          <li data-kind={attempt.outcome === "retry" ? "retry" : "attempt"}>
+            <div data-slot="native-turn-phase">
+              <span>{attemptLabel(attempt)}</span>
+              <ElapsedTime startedAt={attempt.dispatchedAt} completedAt={attempt.completedAt} live={props.live} />
+            </div>
+          </li>
+        )}
+      </For>
+    </ol>
   )
 }
 
-function TurnReceipt(props: {
-  messageID?: string
-  timing?: TurnTiming
-  live: boolean
-  developer?: boolean
-  runStartedAt?: number
-  tokens?: string
-  reasoning?: string
-  reasoningParts?: readonly SessionMessageAssistantReasoning[]
-  reasoningTokens?: number
-}) {
+function StepProfile(props: { timing?: TurnTiming; live?: boolean; developer?: boolean }) {
+  const i18n = useI18n()
+  const [open, setOpen] = createSignal(false)
+  return (
+    <Show when={props.timing}>
+      {(timing) => (
+        <KobaltePopover placement="bottom-start" gutter={6} modal={false} open={open()} onOpenChange={setOpen}>
+          <KobaltePopover.Trigger
+            as="span"
+            data-slot="native-step-profile"
+            data-open={open() ? "" : undefined}
+            aria-label={i18n.t("ui.transcript.profiling")}
+            title={i18n.t("ui.transcript.profiling")}
+            onClick={(event: MouseEvent) => event.stopPropagation()}
+            onPointerDown={(event: PointerEvent) => event.stopPropagation()}
+            onKeyDown={(event: KeyboardEvent) => event.stopPropagation()}
+          >
+            <span aria-hidden="true">⏱</span>
+          </KobaltePopover.Trigger>
+          <KobaltePopover.Portal>
+            <KobaltePopover.Content data-component="native-step-profile-popup" onClick={(event: MouseEvent) => event.stopPropagation()}>
+              <div data-slot="native-step-profile-head">
+                <span>{i18n.t("ui.transcript.profiling")}</span>
+                <ElapsedTime startedAt={timing().startedAt} completedAt={timing().completedAt} live={props.live === true} />
+              </div>
+              <ProfilePhases timing={timing()} live={props.live === true} developer={props.developer} />
+            </KobaltePopover.Content>
+          </KobaltePopover.Portal>
+        </KobaltePopover>
+      )}
+    </Show>
+  )
+}
+
+function LiveWorking(props: { timing: TurnTiming; developer?: boolean; runStartedAt?: number; tokens?: string }) {
   const i18n = useI18n()
   const messages = useContext(TranscriptMessagesContext)
-  const timing = () => props.timing
-  const actions = useContext(TranscriptActionsContext)
-  const working = () => i18n.t("ui.transcript.working")
-  const liveLabel = () => working()
   const [tick, setTick] = createSignal(Date.now())
   createEffect(() => {
-    if (!props.live) return
     const timer = setInterval(() => setTick(Date.now()), 1000)
     onCleanup(() => clearInterval(timer))
   })
   const note = () => {
-    const value = timing()
-    if (!props.live || !value) return undefined
-    const phase = currentPhase(value)
+    const phase = currentPhase(props.timing)
     return phase
       ? longStageNote(phase.phase, elapsedMs(phase.startedAt, phase.completedAt, tick()), {
           imageAttachments: imageAttachmentsForCurrentRun(messages()),
@@ -1420,70 +1445,22 @@ function TurnReceipt(props: {
       : undefined
   }
   return (
-    <Show
-      when={timing()}
-      fallback={
-        <Show when={props.live}>
-          <div data-slot="native-working" aria-live="polite">
-            <span data-slot="native-working-dot" />
-            <span>{working()}</span>
+    <>
+      <div data-slot="native-working" data-live="" aria-live="polite">
+        <span data-slot="native-working-dot" aria-hidden="true" />
+        <span>{i18n.t("ui.transcript.working")}</span>
+        <Show when={props.tokens}>{(count) => <span data-slot="native-turn-tokens">{count()}</span>}</Show>
+        <ElapsedTime startedAt={props.runStartedAt ?? props.timing.startedAt} completedAt={props.timing.completedAt} live />
+        <StepProfile timing={props.timing} live developer={props.developer} />
+      </div>
+      <Show when={note()}>
+        {(text) => (
+          <div data-slot="native-turn-note" role="status">
+            {text()}
           </div>
-        </Show>
-      }
-    >
-      {(value) => (
-        <>
-          <details data-slot="native-turn-receipt" data-live={props.live ? "" : undefined}>
-            <summary aria-live={props.live ? "polite" : undefined}>
-              <span data-slot="native-turn-summary">
-                <Show when={props.live}>
-                  <span data-slot="native-working-dot" aria-hidden="true" />
-                </Show>
-                {/* Owner ruling 2026-08-11: the settled label is just "Details" — the internals are
-                  there for whoever wants to open the hood, and a longer name advertises them. */}
-                <span>{props.live ? liveLabel() : i18n.t("ui.transcript.details")}</span>
-                <Show when={props.tokens}>{(count) => <span data-slot="native-turn-tokens">{count()}</span>}</Show>
-                <ElapsedTime
-                  startedAt={props.live ? (props.runStartedAt ?? value().startedAt) : value().startedAt}
-                  completedAt={value().completedAt}
-                  live={props.live}
-                />
-              </span>
-            </summary>
-            <Show when={props.reasoning}>
-              {(text) => (
-                <div data-slot="native-turn-reasoning">
-                  <Markdown text={text()} cacheKey={props.messageID ? `${props.messageID}:reasoning` : undefined} />
-                </div>
-              )}
-            </Show>
-            <Show when={props.reasoningParts?.length}>
-              <div data-slot="native-turn-reasoning-parts">
-                <For each={props.reasoningParts}>
-                  {(part) => (
-                    <ReasoningPart
-                      part={part}
-                      tokens={props.reasoningTokens}
-                      cacheKey={props.messageID ? `${props.messageID}:reasoning:${part.id}` : undefined}
-                    />
-                  )}
-                </For>
-              </div>
-            </Show>
-            <TurnProfiling timing={value()} live={props.live} developer={props.developer} />
-          </details>
-          {/* Outside the fold on purpose: the whole point is that it reaches someone who has NOT
-            opened the receipt and is wondering whether the thing is stuck. */}
-          <Show when={note()}>
-            {(text) => (
-              <div data-slot="native-turn-note" role="status">
-                {text()}
-              </div>
-            )}
-          </Show>
-        </>
-      )}
-    </Show>
+        )}
+      </Show>
+    </>
   )
 }
 
@@ -1538,95 +1515,56 @@ function FaultCard(props: {
   )
 }
 
-function ReasoningPart(props: { part: SessionMessageAssistantReasoning; tokens?: number; cacheKey?: string }) {
+export const reasoningFoldKey = (owner: string, partID: string): string => `r:${owner}:${partID}`
+
+export const RECEIPT_LIVE_KEY = "receipt:live"
+
+export const receiptFoldKey = (messageID: string | undefined): string => `receipt:${messageID ?? "live"}`
+
+function ReasoningPart(props: {
+  part: SessionMessageAssistantReasoning
+  owner: string
+  tokens?: number
+  timing?: TurnTiming
+  cacheKey?: string
+}) {
   if (isVisceralThoughtRecord(props.part.id)) return null
-  if (props.part.id.startsWith("felt-")) return <FeltMessage id={props.part.id} text={props.part.text.replace(/^\*|\*$/g, "")} />
+  if (props.part.id.startsWith(FELT_PART_PREFIX))
+    return <FeltMessage id={props.part.id} text={props.part.text.replace(/^\*|\*$/g, "")} timing={props.timing} />
   const i18n = useI18n()
   const foldMode = useContext(ReasoningFoldContext)
   const toolFold = useContext(ToolFoldContext)
-  const key = () => `r:${props.part.id}`
+  const key = () => reasoningFoldKey(props.owner, props.part.id)
   const completed = () => !!props.part.time?.completed
   const open = () =>
-    toolFold().get(key()) ?? reasoningOpenDefault(foldMode().reasoning, completed(), foldMode().settled)
+    toolFold().get(key()) ?? foldOpenDefault(foldMode().reasoning)
   const tokenLabel = () => reasoningTokenLabel(props.tokens, props.part.text)
   return (
-    <details data-slot="native-reasoning" open={open()} data-streaming={completed() ? undefined : ""}>
-      <summary
-        onClick={(event) => {
-          event.preventDefault()
-          toolFold().set(key(), !open())
-        }}
-      >
-        <Show
-          when={!completed()}
-          fallback={
-            <span data-slot="native-reasoning-done">
-              <span>{i18n.t("ui.transcript.reasoning")}</span>
-              <span data-slot="native-reasoning-count">{tokenLabel()}</span>
-            </span>
-          }
-        >
-          <span data-slot="native-reasoning-live">
-            <span data-slot="native-reasoning-live-dot" />
-            <span>{i18n.t("ui.transcript.reasoning.live")}</span>
-            <span data-slot="native-reasoning-count">{tokenLabel()}</span>
-          </span>
-        </Show>
-      </summary>
+    <BasicToolV2
+      data-slot="native-reasoning"
+      data-streaming={completed() ? undefined : ""}
+      status={completed() ? "completed" : "running"}
+      expandWhilePending
+      open={open()}
+      onOpenChange={(value) => toolFold().set(key(), value)}
+      trigger={{
+        icon: "brain",
+        title: i18n.t(completed() ? "ui.transcript.step.reason" : "ui.transcript.reasoning.live"),
+        subtitle: tokenLabel(),
+        action: <StepProfile timing={props.timing} />,
+      }}
+    >
       <div data-slot="native-reasoning-body">
         <Markdown text={props.part.text.replaceAll("~", "\\~")} cacheKey={props.cacheKey} />
       </div>
-    </details>
+    </BasicToolV2>
   )
 }
 
-function ToolPrelude(props: {
-  part: SessionMessageAssistantTool
-  reasoningParts?: readonly SessionMessageAssistantReasoning[]
-  reasoningTokens?: number
-  timing?: TurnTiming
-  developer?: boolean
-}) {
-  const toolContext = useContext(ToolContext)
-  const active = () => toolContext().active
-  const live = () => active()?.toolID === props.part.id
-  const timing = () => (live() ? active()?.timing : props.timing)
-  return (
-    <Show when={(props.reasoningParts?.length ?? 0) > 0 || timing() !== undefined}>
-      <div data-slot="native-tool-prelude">
-        <Show when={props.reasoningParts?.length}>
-          <div data-slot="native-turn-reasoning-parts">
-            <For each={props.reasoningParts}>
-              {(part) => (
-                <ReasoningPart
-                  part={part}
-                  tokens={props.reasoningTokens}
-                  cacheKey={`${props.part.id}:reasoning:${part.id}`}
-                />
-              )}
-            </For>
-          </div>
-        </Show>
-        <Show when={timing()}>
-          {(value) => (
-            <TurnProfiling
-              timing={value()}
-              live={live()}
-              developer={props.developer}
-              tokens={live() ? active()?.tokens : undefined}
-              runStartedAt={live() ? active()?.runStartedAt : undefined}
-            />
-          )}
-        </Show>
-      </div>
-    </Show>
-  )
-}
+
 
 function ToolPart(props: {
   part: SessionMessageAssistantTool
-  reasoningParts?: readonly SessionMessageAssistantReasoning[]
-  reasoningTokens?: number
   timing?: TurnTiming
   developer?: boolean
 }) {
@@ -1636,7 +1574,7 @@ function ToolPart(props: {
   const meta = () => toolMeta(props.part, i18n, messages())
   const foldMode = useContext(ReasoningFoldContext)
   const toolFold = useContext(ToolFoldContext)
-  const cardDefault = () => (props.part.name === "todowrite" ? false : toolOpenDefault(foldMode().tool))
+  const cardDefault = () => (props.part.name === "todowrite" ? false : foldOpenDefault(foldMode().tool))
   const cardOpen = createMemo(() => toolFold().get(`t:${props.part.id}`) ?? cardDefault())
   const setCardOpen = (value: boolean) => toolFold().set(`t:${props.part.id}`, value)
   const faultText = useFaultText()
@@ -1661,21 +1599,13 @@ function ToolPart(props: {
           toolTimeoutMs(props.part.name, input(), toolContext().maxTimeoutMs),
         )
       : undefined
-  const prelude = () => (
-    <ToolPrelude
-      part={props.part}
-      reasoningParts={props.reasoningParts}
-      reasoningTokens={props.reasoningTokens}
-      timing={props.timing}
-      developer={props.developer}
-    />
-  )
+  const profile = () => <StepProfile timing={props.timing} developer={props.developer} />
   return (
     <Switch>
       <Match when={props.part.name === "todowrite"}>
         <TodoTool
           part={props.part}
-          prelude={prelude()}
+          action={profile()}
           active={toolContext().active?.toolID === props.part.id}
           open={cardOpen()}
           onOpenChange={setCardOpen}
@@ -1690,15 +1620,11 @@ function ToolPart(props: {
               <>
                 {props.part.name === "bash" ? bashTitle() : meta().title}
                 <span data-slot="native-tool-failed">{i18n.t("ui.toolErrorCard.failed")}</span>
+                {profile()}
               </>
             }
             subtitle={faultText(sessionErrorDisplay(state().error))}
-            suffix={
-              <>
-                {prelude()}
-                <ToolBody part={props.part} />
-              </>
-            }
+            suffix={<ToolBody part={props.part} />}
           />
         )}
       </Match>
@@ -1715,9 +1641,9 @@ function ToolPart(props: {
             subtitle: props.part.name === "bash" ? undefined : meta().subtitle,
             timing: elapsed(),
             args: meta().args,
+            action: profile(),
           }}
         >
-          {prelude()}
           <ToolBody part={props.part} />
           <Show when={props.part.name === "bash" && props.part.state.status === "running" && actions().onStopCommand}>
             <CommandStop onStop={(reason) => actions().onStopCommand?.(props.part.id, reason)} />
@@ -1762,7 +1688,7 @@ function CommandStop(props: { onStop: (reason: string) => void | Promise<void> }
 
 function TodoTool(props: {
   part: SessionMessageAssistantTool
-  prelude?: JSX.Element
+  action?: JSX.Element
   active?: boolean
   open?: boolean
   onOpenChange?: (open: boolean) => void
@@ -1784,9 +1710,9 @@ function TodoTool(props: {
         icon: toolIcon(props.part.name),
         title: i18n.t("ui.transcript.todos"),
         subtitle: todos().length ? `${done()}/${todos().length}` : undefined,
+        action: props.action,
       }}
     >
-      {props.prelude}
       <ul data-slot="native-todos">
         <For each={todos()}>
           {(todo) => (
@@ -1927,12 +1853,15 @@ function NoticeMessage(props: {
       </div>
     )
   return (
-    <details data-slot="native-notice" data-kind="system">
-      <summary>{i18n.t("ui.transcript.context")}</summary>
+    <BasicToolV2
+      data-slot="native-notice"
+      data-kind="system"
+      trigger={{ icon: "info", title: i18n.t("ui.transcript.context"), subtitle: firstLine(props.text) }}
+    >
       <div data-slot="native-notice-body">
         <Markdown text={props.text} cacheKey={props.messageID} />
       </div>
-    </details>
+    </BasicToolV2>
   )
 }
 

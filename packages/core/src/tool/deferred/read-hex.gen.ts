@@ -11,13 +11,13 @@ name: "tool/read-hex",
 layer: LazyBuiltin.layer({
 definition: new ToolDefinition({
   "name": "read-hex",
-  "description": "Inspect a BINARY file as a hex dump: 16 hex bytes per line, `;` starts a comment carrying the line's offset and ascii gloss. Reads a window of `length` bytes at `offset` — it pages, so it works on multi-GB images. The output format is exactly what `write-hex` accepts, so you can edit a dump and write it back. Use this (not `read`) for .bin/.iso/.o/object files/images and any non-text file.",
+  "description": "Hex dump of binary file, 16 bytes per line, `;` comment with offset and ascii. Pages by offset, fine on multi-GB files. Output is valid `write-hex` input. Use instead of `read` for non-text files",
   "inputSchema": {
     "type": "object",
     "properties": {
       "filename": {
         "type": "string",
-        "description": "File to inspect. Relative paths resolve within the active Location."
+        "description": "File; relative to active Location"
       },
       "offset": {
         "anyOf": [
@@ -45,7 +45,7 @@ definition: new ToolDefinition({
                 ]
               }
             ],
-            "description": "Byte offset to start reading from (default 0)."
+            "description": "Start byte, default 0"
           },
           {
             "type": "null"
@@ -78,7 +78,7 @@ definition: new ToolDefinition({
                 ]
               }
             ],
-            "description": "Number of bytes to read (default 1024, max 8192 per call — page with `offset` for more)."
+            "description": "Bytes, default 1024, max 8192; page with `offset`"
           },
           {
             "type": "null"

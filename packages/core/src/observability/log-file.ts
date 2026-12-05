@@ -1,5 +1,6 @@
 export * as LogFile from "./log-file"
 
+import { Directory } from "../util/directory"
 import fsSync from "node:fs"
 import path from "node:path"
 import zlib from "node:zlib"
@@ -210,7 +211,7 @@ export class Writer {
 
   private open(): void {
     try {
-      fsSync.mkdirSync(this.directory, { recursive: true })
+      Directory.ensureSync(this.directory)
       this.fd = fsSync.openSync(this.file, "a")
       this.size = sizeOf(this.file)
       this.activeSince = firstLineTime(this.file)

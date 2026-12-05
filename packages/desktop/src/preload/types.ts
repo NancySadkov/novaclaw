@@ -1,3 +1,4 @@
+import type { DeviceLink } from "@novaclaw/core/device-link/device-link"
 import type { SuperviseStatus } from "@novaclaw/script/supervise"
 export type { SuperviseStatus }
 export type ServerReadyData = {
@@ -23,7 +24,7 @@ export type FatalRendererError = {
   os?: string
 }
 
-export type DeviceCapability = "shell" | "files" | "upload" | "download"
+export type DeviceCapability = DeviceLink.Capability
 
 export type DeviceIdentity = {
   key: string
@@ -55,6 +56,7 @@ export type DeviceAnswer = {
 
 export type ElectronAPI = {
   deviceIdentity: () => Promise<DeviceIdentity>
+  accountName: () => Promise<string | undefined>
   deviceExecute: (call: DeviceCall) => Promise<DeviceAnswer>
   deviceCancel: (id: string) => Promise<void>
   killSidecar: () => Promise<void>
@@ -72,11 +74,6 @@ export type ElectronAPI = {
   onDeepLink: (cb: (urls: string[]) => void) => () => void
   onRecipePackage: (cb: (packages: { name: string; bytes: Uint8Array }[]) => void) => () => void
 
-  openDirectoryPicker: (opts?: {
-    multiple?: boolean
-    title?: string
-    defaultPath?: string
-  }) => Promise<string | string[] | null>
   openFilePicker: (opts?: {
     multiple?: boolean
     title?: string

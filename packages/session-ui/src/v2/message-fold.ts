@@ -418,6 +418,11 @@ export function applySessionNextEvent(messages: SessionMessage[], event: V2Event
       }
       break
     }
+    case "session.next.sounded": {
+      const assistant = findAssistant(messages, event.data.messageID)
+      if (assistant) assistant.sounds = [...(assistant.sounds ?? []), event.data.sound]
+      break
+    }
     case "session.next.reacted": {
       const message = messages.findLast((item) => item.id === event.data.messageID)
       if (message?.type === "user" || message?.type === "assistant")

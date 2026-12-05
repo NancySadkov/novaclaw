@@ -1,5 +1,7 @@
 export * as Speakable from "./speakable"
 
+import { Sentence } from "../sentence"
+
 export const MAX_CHARS = 6_000
 
 export function fromMarkdown(markdown: string): string {

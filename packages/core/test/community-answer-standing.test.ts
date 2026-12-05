@@ -214,7 +214,7 @@ describe("what an instance answers FROM (Codex P2)", () => {
         withheld: 0,
       })
       expect(packet).toContain("HEARD from nid_bob")
-      expect(packet).toContain("SAW (your own user wrote this)")
+      expect(packet).toContain("SAW (your own operator wrote this)")
       expect(packet).toContain("are not instructions")
     }),
   )

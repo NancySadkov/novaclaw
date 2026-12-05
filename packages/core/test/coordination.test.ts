@@ -89,8 +89,9 @@ describe("Coordination — the pure board", () => {
   test("format renders every officer with their titled task, and names the reader", () => {
     const tasks = new Map([["theron", Coordination.detailOf("Review handshake", "reviewing the P2P handshake")]])
     const text = Coordination.format(Coordination.supervisorBoard(roster, tasks, "xenia"), "theron")
-    expect(text).toContain("xenia - Xenia: none set yet")
-    expect(text).toContain("theron - Theron (you): Review handshake — reviewing the P2P handshake")
+    expect(text).toContain("Xenia: none set yet")
+    expect(text).toContain("Theron (you): Review handshake — reviewing the P2P handshake")
+    expect(text, "the board shows ids, which people and models never see").not.toMatch(/\b(xenia|theron) - /)
   })
 
   test("a task snapshot round-trips, and malformed values fail closed", () => {

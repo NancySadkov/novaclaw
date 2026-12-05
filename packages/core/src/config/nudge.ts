@@ -51,8 +51,36 @@ export const Hook = Schema.Union([
     description:
       "Fires when a turn ends with no reply and no tool call. count 1 is the first recovery, 2 the diagnostic.",
   }),
-  Schema.Struct({ type: Schema.Literal("announced-tool") }).annotate({
-    description: "Fires when a turn promised a tool call and never made one.",
+  Schema.Struct({ type: Schema.Literal("announced-tool"), phrases: Schema.Array(Schema.String).pipe(Schema.optional) }).annotate({
+    description:
+      "Fires when a turn ended with a reply but no tool call, and the reply's last sentence matches one of `phrases`: " +
+      "case-insensitive regular expressions, one per language or wording, tested against the end of the reply " +
+      "(\"I'll read the file.\", \"让我查看一下文件\", \"Je vais lire le fichier.\"). Without phrases the shipped list is used.",
+  }),
+  Schema.Struct({ type: Schema.Literal("model-substituted") }).annotate({
+    description:
+      "Fires when a turn ran on a substitute because the colleague's assigned model is switched off or unreachable. " +
+      "#<SUBSTITUTION> in the text is replaced with which model ran, which was assigned, and why.",
+  }),
+  Schema.Struct({ type: Schema.Literal("model-fit") }).annotate({
+    description:
+      "Fires when the colleague's model is below what its role needs. #<MODEL_FIT> in the text is replaced with the model and the gap.",
+  }),
+  Schema.Struct({ type: Schema.Literal("quality-unprovisioned") }).annotate({
+    description: "Fires once per session when quality checks are on but no check command is configured.",
+  }),
+  Schema.Struct({ type: Schema.Literal("goal-drive") }).annotate({
+    description:
+      "Fires before each round of an unattended colleague's own work, every round. #<GOAL_DRIVE> in the text is replaced with the " +
+      "harness's prompt for that round: work the durable goal, take the next plan step, or re-check after a rest. " +
+      "Switched off, the colleague does not start a round on its own: it waits for a message, a feeling or a timer.",
+  }),
+  Schema.Struct({ type: Schema.Literal("carry-on") }).annotate({
+    description: "Retired: the message lives in the colleague's Work settings (Wait for input). Accepted only so config rows stored before 2026-11-30 still load; never fires.",
+  }),
+  Schema.Struct({ type: Schema.Literal("textual-call") }).annotate({
+    description:
+      "Fires when a reply wrote a tool call out as text instead of calling the tool. #<TEXTUAL_CALL> in the text is replaced with what was written and how to call it properly.",
   }),
   Schema.Struct({
     type: Schema.Literal("step-tokens"),
@@ -71,7 +99,7 @@ export const Hook = Schema.Union([
   }).annotate({
     description:
       "Refuses a NEW `.md` file written into the project while the project already holds more than " +
-      "`count` (default 20) `.md` files outside ./tmp. `<COUNT>` in the text is replaced with the " +
+      "`count` (default 20) `.md` files outside ./tmp. `#<COUNT>` in the text is replaced with the " +
       "current total at refusal time.",
   }),
   Schema.Struct({ type: Schema.Literal("ask"), question: Schema.String }).annotate({
@@ -98,15 +126,40 @@ export const Hook = Schema.Union([
   }),
   Schema.Struct({ type: Schema.Literal("finish-audit") }).annotate({
     description:
-      "Retired. Accepted only so config rows stored before 2026-10-19 still load; never fires. The exit " +
-      "review's verdict is now always delivered by the harness.",
+      "Fires, every time, when the review of a colleague's exit says the work is not done (or could not tell). " +
+      "#<FINISH_AUDIT> in the text is replaced with the verdict. Switched off, the colleague is not told and does not go on by itself.",
+  }),
+  Schema.Struct({ type: Schema.Literal("cut-reply") }).annotate({
+    description:
+      "Fires, every time, when a reply was cut off, by the output limit or by a touch, a feeling or a message arriving while it was written, so the colleague finishes it from where it stops instead of starting over. " +
+      "#<CUT_REPLY> in the text is replaced with the harness's instruction. Switched off, a cut reply stays cut.",
+  }),
+  Schema.Struct({ type: Schema.Literal("unfinished-shell") }).annotate({
+    description:
+      "Fires, every time, when a colleague asks to exit while commands it started are still running. " +
+      "#<UNFINISHED_SHELLS> in the text is replaced with the running commands. Switched off, the exit is reviewed as usual.",
+  }),
+  Schema.Struct({ type: Schema.Literal("quality-failed") }).annotate({
+    description:
+      "Fires, every time, when one of the colleague's quality checks fails. #<QUALITY_FAILURE> in the text is " +
+      "replaced with the check, its command and its output. Switched off, the failure is recorded but the colleague is not told.",
   }),
 ]).annotate({ description: "A harness-owned event selector. Script hooks fire when their command exits successfully." })
 export type Hook = typeof Hook.Type
 
+export const CATEGORIES = ["drive", "recovery", "guard", "notice", "team", "custom"] as const
+export const Category = Schema.Literals(CATEGORIES)
+export type Category = typeof Category.Type
+
 export class Info extends Schema.Class<Info>("ConfigV2.Nudge")({
   id: Schema.String,
   name: Schema.String,
+  category: Category.pipe(Schema.optional).annotate({
+    description:
+      "Which kind of nudge this is, for sorting them in the editor: drive (keeps a colleague working), recovery " +
+      "(gets it unstuck), guard (keeps its work tidy), notice (tells it about its situation), team (its management " +
+      "duties) or custom. Absent means custom.",
+  }),
   enabled: Schema.Boolean.pipe(Schema.optional),
   hook: Hook,
   text: Schema.String,

@@ -1,5 +1,6 @@
 export * as Tool from "./tool"
 
+import { AdvertisedInput } from "../util/advertised-input"
 import { StallLabel } from "../util/stall-label"
 import {
   ToolDefinition,
@@ -148,7 +149,7 @@ export function make<
       return definition
     },
     settle: (call, context) =>
-      Schema.decodeUnknownEffect(config.input)(call.input).pipe(
+      AdvertisedInput.decode(config.input)(call.input).pipe(
         Effect.mapError((error) => new ToolFailure({ message: `Invalid tool input: ${error.message}` })),
         Effect.flatMap((input) =>
           config.execute(input, context).pipe(

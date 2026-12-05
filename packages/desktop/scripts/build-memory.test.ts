@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
-import { MINIMUM_FREE_BYTES } from "./build-memory"
+import { MINIMUM_COMMIT_BYTES } from "./build-memory"
 import { BUILD_MEMORY_LIMIT_BYTES } from "../../../script/lib/build-memory"
 import desktopConfiguration from "../electron.vite.config"
 
@@ -36,8 +36,8 @@ test("Electron production stages run in separate processes while development ret
 })
 
 test("admission uses the same budget the operating system enforces", () => {
-  expect(MINIMUM_FREE_BYTES).toBe(BUILD_MEMORY_LIMIT_BYTES)
-  expect(MINIMUM_FREE_BYTES).toBe(1.25 * 1024 ** 3)
+  expect(MINIMUM_COMMIT_BYTES).toBe(BUILD_MEMORY_LIMIT_BYTES)
+  expect(MINIMUM_COMMIT_BYTES).toBe(2 * 1024 ** 3)
 })
 
 test("every desktop build and packaging entry point enters the bounded runner", () => {

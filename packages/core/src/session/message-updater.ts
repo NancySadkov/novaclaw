@@ -550,6 +550,10 @@ export function update(adapter: Adapter, event: SessionEvent.Event) {
           draft.emotion = event.data.emotion
           if (event.data.sentences !== undefined) draft.emotions = [...event.data.sentences]
         }),
+      "session.next.sounded": (event) =>
+        updateOwnedAssistant(event.data.messageID, (draft) => {
+          draft.sounds = [...(draft.sounds ?? []), event.data.sound]
+        }),
       "session.next.reacted": (event) =>
         Effect.gen(function* () {
           const message = yield* adapter.getMessage(event.data.messageID)

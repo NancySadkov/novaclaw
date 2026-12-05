@@ -1,4 +1,5 @@
 import { createSimpleContext } from "@novaclaw/ui/context"
+import type { DeviceLink } from "@novaclaw/core/device-link/device-link"
 import type { ServerStorage } from "@/utils/server-storage"
 import type { Accessor } from "solid-js"
 
@@ -73,6 +74,8 @@ type PlatformBase = {
   supervisor?: SupervisorPlatform
 
   device?: DevicePlatform
+
+  accountName?(): Promise<string | undefined>
 }
 
 export type DevicePlatform = {
@@ -80,7 +83,7 @@ export type DevicePlatform = {
     key: string
     label: string
     platform: "desktop"
-    capabilities: ("shell" | "files" | "upload" | "download")[]
+    capabilities: DeviceLink.Capability[]
     enabled: boolean
     localServer: boolean
   }>
@@ -106,7 +109,6 @@ export type Platform = PlatformBase &
     | {
         platform: "desktop"
         os?: DesktopOS
-        openDirectoryPickerDialog(opts?: OpenDirectoryPickerOptions): Promise<PickerPaths>
       }
   )
 

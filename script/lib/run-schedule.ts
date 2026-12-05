@@ -2,20 +2,17 @@
 export interface Reservation {
   readonly unit: string
   readonly commitBytes: number
-  readonly residentBytes: number
   readonly profiled: boolean
 }
 
 export interface Budget {
   readonly commitBytes: number
-  readonly residentBytes: number
 }
 
 export type Admission = { readonly admit: true } | { readonly admit: false; readonly reason: string }
 
 export const poolBudget = (headroom: Budget, slackBytes: number): Budget => ({
   commitBytes: Math.max(0, headroom.commitBytes - slackBytes),
-  residentBytes: Math.max(0, headroom.residentBytes - slackBytes),
 })
 
 export const DEFAULT_MAX_CONCURRENCY = 4
@@ -44,20 +41,12 @@ export function admits(
     return { admit: false, reason: `${unprofiled.unit} has no measured memory profile and is running alone` }
   const gb = (bytes: number) => `${(bytes / 1024 ** 3).toFixed(1)} GB`
   const heldCommit = inFlight.reduce((a, r) => a + r.commitBytes, 0)
-  const heldResident = inFlight.reduce((a, r) => a + r.residentBytes, 0)
   if (heldCommit + candidate.commitBytes > budget.commitBytes)
     return {
       admit: false,
       reason:
         `commit budget: ${inFlight.length} unit(s) hold ${gb(heldCommit)} of ${gb(budget.commitBytes)}, ` +
         `and ${candidate.unit} needs ${gb(candidate.commitBytes)}`,
-    }
-  if (heldResident + candidate.residentBytes > budget.residentBytes)
-    return {
-      admit: false,
-      reason:
-        `resident budget: ${inFlight.length} unit(s) hold ${gb(heldResident)} of ${gb(budget.residentBytes)}, ` +
-        `and ${candidate.unit} needs ${gb(candidate.residentBytes)}`,
     }
   return { admit: true }
 }

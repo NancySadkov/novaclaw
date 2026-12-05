@@ -159,6 +159,7 @@ describe("ruling 4: every Config.Info key is classified, and an unclassified one
     ])
 
     expect(of("consequential")).toEqual([
+      "emotionDictionary",
       "expertise",
       "harness_drives",
       "max_officers",
@@ -178,6 +179,7 @@ describe("ruling 4: every Config.Info key is classified, and an unclassified one
       "capability_services",
       "commands",
       "community",
+      "compaction",
       "computer",
       "default_agent",
       "endpoint_credentials",
@@ -192,8 +194,6 @@ describe("ruling 4: every Config.Info key is classified, and an unclassified one
       "references",
       "server",
       "tool_policy",
-      "user_profile",
-      "username",
       "web_search",
     ])
 
@@ -311,11 +311,11 @@ describe("ruling 4: an operational write proceeds, a consequential or privileged
     const asserted: Asserted[] = []
     return withTool(recording(asserted), ({ registry, settings }) =>
       Effect.gen(function* () {
-        const result = yield* call(registry, { op: "set", config: { username: "Nova Operator" } })
+        const result = yield* call(registry, { op: "set", config: { web_search: { searxngUrl: "http://localhost:8080" } } })
         expect(result.type).toBe("text")
 
-        expect(asserted).toEqual([expect.objectContaining({ need: "privileged", subjects: ["the username setting"] })])
-        expect((yield* settings.all()).username).toBe("Nova Operator")
+        expect(asserted).toEqual([expect.objectContaining({ need: "privileged", subjects: ["the web_search setting"] })])
+        expect((yield* settings.all()).web_search).toEqual({ searxngUrl: "http://localhost:8080" })
       }),
     )
   })
@@ -326,16 +326,16 @@ describe("ruling 4: an operational write proceeds, a consequential or privileged
       Effect.gen(function* () {
         const result = yield* call(registry, {
           op: "set",
-          config: { tool_output: { max_bytes: 1024 }, model: "spark/qwen", username: "Nova Operator" },
+          config: { tool_output: { max_bytes: 1024 }, model: "spark/qwen", web_search: { searxngUrl: "http://localhost:8080" } },
         })
         expect(result.type).toBe("text")
 
         expect(asserted).toHaveLength(1)
-        expect(asserted[0]!.subjects).toEqual(["the model setting", "the username setting"])
+        expect(asserted[0]!.subjects).toEqual(["the model setting", "the web_search setting"])
 
         const all = yield* settings.all()
         expect(all.tool_output).toEqual({ max_bytes: 1024 })
-        expect(all.username).toBe("Nova Operator")
+        expect(all.web_search).toEqual({ searxngUrl: "http://localhost:8080" })
         expect(yield* catalog.getDefault()).toBe("spark/qwen")
       }),
     )
@@ -431,14 +431,14 @@ describe("ruling 2: a write that did not happen never reports success", () => {
   it.live("a refused write changes NOTHING, and reports the kernel's own denial", () =>
     withTool(denying, ({ registry, settings }) =>
       Effect.gen(function* () {
-        yield* settings.set("username", "before-the-refused-write")
+        yield* settings.set("web_search", { searxngUrl: "http://before-the-refused-write.invalid" })
 
-        const result = yield* call(registry, { op: "set", config: { username: "after-the-refused-write" } })
+        const result = yield* call(registry, { op: "set", config: { web_search: { searxngUrl: "http://after-the-refused-write.invalid" } } })
         expect(result.type).toBe("error")
         expect(textOf(result)).toContain("Nothing was written")
         expect(textOf(result)).toContain("Not allowed")
 
-        expect((yield* settings.all()).username).toBe("before-the-refused-write")
+        expect((yield* settings.all()).web_search).toEqual({ searxngUrl: "http://before-the-refused-write.invalid" })
       }),
     ),
   )
@@ -547,15 +547,15 @@ describe("ruling 2: a write that did not happen never reports success", () => {
       Effect.gen(function* () {
         const result = yield* call(registry, {
           op: "set",
-          config: { $schema: "https://novaclaw.app/config.json", username: "Nova Operator" },
+          config: { $schema: "https://novaclaw.app/config.json", web_search: { searxngUrl: "http://localhost:8080" } },
         })
         expect(result.type).toBe("text")
-        expect(textOf(result)).toContain("Saved to this instance's configuration: username")
+        expect(textOf(result)).toContain("Saved to this instance's configuration: web_search")
         expect(textOf(result)).toContain("DISCARDED")
         expect(textOf(result)).toContain("$schema")
 
-        expect(asserted.map((entry) => entry.subjects)).toEqual([["the username setting"]])
-        expect((yield* settings.all()).username).toBe("Nova Operator")
+        expect(asserted.map((entry) => entry.subjects)).toEqual([["the web_search setting"]])
+        expect((yield* settings.all()).web_search).toEqual({ searxngUrl: "http://localhost:8080" })
       }),
     )
   })
@@ -569,7 +569,7 @@ describe("read: no consent card, and no credentials", () => {
       Effect.gen(function* () {
         const survey = yield* call(registry, { op: "read" })
         expect(survey.type).toBe("text")
-        expect(textOf(survey)).toContain("username [privileged]")
+        expect(textOf(survey)).toContain("web_search [privileged]")
         expect(textOf(survey)).toContain("tool_output [operational]")
         expect(textOf(survey)).toContain("model [consequential]")
         expect(asserted).toEqual([])
@@ -685,7 +685,7 @@ describe("schema: an agent can discover what is settable", () => {
         const missing = ConfigProjection.keys().filter((key) => !text.includes(`\n${key} [`))
         expect(missing).toEqual([])
         expect(ConfigProjection.keys().length).toBeGreaterThan(40)
-        expect(text).toContain("username [privileged]")
+        expect(text).toContain("web_search [privileged]")
         expect(text).toContain("tool_output [operational]")
         expect(text).toContain("model [consequential]")
         expect(text).toContain('{"op":"schema","keys":["models"],"depth":2}')
@@ -699,17 +699,17 @@ describe("schema: an agent can discover what is settable", () => {
   it.live("the survey describes the SCHEMA and never the stored values", () =>
     withTool(recording([]), ({ registry, settings }) =>
       Effect.gen(function* () {
-        yield* settings.set("username", "a-value-only-this-instance-has")
+        yield* settings.set("web_search", { searxngUrl: "http://a-value-only-this-instance-has.invalid" })
         yield* settings.set("server", { port: 4096, password: "hunter2" })
 
-        for (const input of [{ op: "schema" }, { op: "schema", keys: ["username", "server"], depth: 2 }]) {
+        for (const input of [{ op: "schema" }, { op: "schema", keys: ["web_search", "server"], depth: 2 }]) {
           const text = textOf(yield* call(registry, input))
-          expect(textOf(yield* call(registry, { op: "read", keys: ["username"] }))).toContain(
+          expect(textOf(yield* call(registry, { op: "read", keys: ["web_search"] }))).toContain(
             "a-value-only-this-instance-has",
           )
           expect(text).not.toContain("a-value-only-this-instance-has")
           expect(text).not.toContain("hunter2")
-          expect(text).toContain("username")
+          expect(text).toContain("web_search")
         }
       }),
     ),
@@ -753,7 +753,7 @@ describe("schema: an agent can discover what is settable", () => {
         for (const keys of [[], ["", "   "]]) {
           const text = textOf(yield* call(registry, { op: "schema", keys }))
           expect(text).toContain("configuration schema")
-          expect(text).toContain("username [privileged]")
+          expect(text).toContain("web_search [privileged]")
         }
       }),
     ),

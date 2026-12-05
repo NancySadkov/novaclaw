@@ -15,7 +15,7 @@ import { ServerConnection, serverName } from "@/context/server"
 import { useServerManagementController } from "../dialog-select-server"
 import { ConfigExportImport } from "./config-io"
 import { SettingsPoliciesSection } from "./policies"
-import { SettingsProfileSection } from "./profile"
+import { SettingsOperatorSection } from "./operator"
 import { useSettings } from "@/context/settings"
 import { offlineStatus, type OfflineStatus } from "@/utils/fs-api"
 import { Link } from "../link"
@@ -165,13 +165,12 @@ export const SettingsGeneralV2: Component<{
           minLevel="advanced"
           title={language.t("settings.general.row.offline.title")}
           description={
-            <details>
-              <summary class="cursor-pointer">
-                {offlineLabel() || language.t("settings.general.row.offline.title")}
-              </summary>
-              <p>{language.t("settings.general.row.offline.description")}</p>
-            </details>
+            <>
+              {language.t("settings.general.row.offline.description")}
+              <Show when={offlineLabel()}>{(label) => <span class="block">{label()}</span>}</Show>
+            </>
           }
+          info={language.t("settings.general.row.offline.description.more")}
         >
           <div data-action="settings-offline-mode">
             <Switch checked={offlineEnabled()} onChange={(checked) => void writeConfig({ offline: checked })} />
@@ -302,7 +301,7 @@ export const SettingsGeneralV2: Component<{
 
         <GeneralSection />
 
-        <SettingsProfileSection />
+        <SettingsOperatorSection />
 
         {/* 🗑️ `SettingsProjectSection` stood here: the folder's own `novaclaw.json` — which file governs
             it, which rules it adds, which paths it forbids, and the `.gitignore` import. It went with the
@@ -328,6 +327,7 @@ export const SettingsGeneralV2: Component<{
                 minLevel="developer"
                 title={language.t("settings.general.row.configIO.title")}
                 description={language.t("settings.general.row.configIO.description")}
+                info={language.t("settings.general.row.configIO.description.more")}
               >
                 <div data-action="settings-config-io">
                   <ConfigExportImport />

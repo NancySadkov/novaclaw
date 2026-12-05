@@ -52,6 +52,11 @@ export function tail(): { push(text: string): void; fault(): StartupFault.Fault 
   }
 }
 
+const crossOrigin = (request: http.IncomingMessage): Record<string, string> => ({
+  "access-control-allow-origin": request.headers.origin ?? "*",
+  vary: "origin",
+})
+
 export async function publish(input: {
   readonly hostname: string
   readonly port: number
@@ -63,7 +68,20 @@ export async function publish(input: {
   const body = JSON.stringify(StartupFault.render(input.fault))
   const length = Buffer.byteLength(body)
   const server = http.createServer((request, response) => {
+    const readable = crossOrigin(request)
+    if (request.method === "OPTIONS") {
+      response.writeHead(204, {
+        ...readable,
+        "access-control-allow-methods": "GET, HEAD, OPTIONS",
+        "access-control-allow-headers": request.headers["access-control-request-headers"] ?? "*",
+        "access-control-max-age": "60",
+      })
+      response.end()
+      return
+    }
     response.writeHead(StartupFault.STATUS, {
+      ...readable,
+      "access-control-expose-headers": StartupFault.HEADER,
       "content-type": "application/json; charset=utf-8",
       "content-length": String(length),
       "cache-control": "no-store",

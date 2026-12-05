@@ -13,7 +13,7 @@ name: "tool/session",
 layer: LazyBuiltin.layer({
 definition: new ToolDefinition({
   "name": "session",
-  "description": "Inspect session components and manage YOUR OWN through one typed registry. Operations: schema describes available kinds and their exact JSON shape; read gets one singleton or set member; list gets every member of one kind; set validates and stores a value; remove clears it so inheritance can resume. Read/list may name any session in this instance; prompt-bearing values require privileged approval. Set/remove remain self-only and reject a target. Start with schema when unsure. Component ids are only for set-valued kinds.",
+  "description": "Typed registry of session components. Ops: schema (kinds and exact JSON shape; start here when unsure), read (singleton or set member), list (all members of kind), set (validate, store), remove (clear; inheritance resumes). Read/list: any session in instance; prompt-bearing values need privileged approval. Set/remove: own session only, reject target. Component id only for set-valued kinds",
   "inputSchema": {
     "anyOf": [
       {
@@ -34,7 +34,7 @@ definition: new ToolDefinition({
                 "type": "null"
               }
             ],
-            "description": "One component kind to describe. Omit to survey every component this kernel exposes."
+            "description": "Component kind; omit for all"
           }
         },
         "required": [
@@ -65,7 +65,7 @@ definition: new ToolDefinition({
                 "type": "null"
               }
             ],
-            "description": "Session to inspect. Omit for your own session."
+            "description": "Target session; default own"
           },
           "kind": {
             "type": "string"
@@ -110,7 +110,7 @@ definition: new ToolDefinition({
                 "type": "null"
               }
             ],
-            "description": "Session to inspect. Omit for your own session."
+            "description": "Target session; default own"
           },
           "kind": {
             "type": "string"
@@ -145,7 +145,7 @@ definition: new ToolDefinition({
                 "type": "null"
               }
             ],
-            "description": "Reserved for a future descendant-write capability. Omit: writes are self-only."
+            "description": "Reserved; omit, writes self-only"
           },
           "kind": {
             "type": "string"
@@ -192,7 +192,7 @@ definition: new ToolDefinition({
                 "type": "null"
               }
             ],
-            "description": "Reserved for a future descendant-write capability. Omit: writes are self-only."
+            "description": "Reserved; omit, writes self-only"
           },
           "kind": {
             "type": "string"

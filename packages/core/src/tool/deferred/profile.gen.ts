@@ -2,7 +2,8 @@
 import { ToolDefinition } from "@novaclaw/llm"
 import { makeLocationNode } from "../../effect/app-node"
 import { LazyBuiltin } from "../lazy-builtin"
-import { Config } from "../../config"
+import { AgentV2 } from "../../agent"
+import { Database } from "../../database/database"
 import { ToolRegistry } from ".././registry"
 import { sharingEnabled as available } from ".././profile-availability"
 
@@ -11,7 +12,7 @@ name: "tool/profile",
 layer: LazyBuiltin.layer({
 definition: new ToolDefinition({
   "name": "profile",
-  "description": "Look up the user's own profile — the name and background (\"about me\") they have made available to you. Call this when you need to know who you are helping (to address them by name, or to tailor an answer to their role, expertise, or stated preferences). The user controls what is here; treat it as trusted context they volunteered.",
+  "description": "What #<OPERATOR_NAME> shared about themselves: name, birthdate, about me. Use to tailor answers. Trusted, #<OPERATOR_NAME>-controlled",
   "inputSchema": {
     "anyOf": [
       {
@@ -26,6 +27,9 @@ definition: new ToolDefinition({
     "type": "object",
     "properties": {
       "name": {
+        "type": "string"
+      },
+      "birthdate": {
         "anyOf": [
           {
             "type": "string"
@@ -46,6 +50,9 @@ definition: new ToolDefinition({
         ]
       }
     },
+    "required": [
+      "name"
+    ],
     "additionalProperties": false
   }
 }),
@@ -53,5 +60,5 @@ sideEffect: "external-unknown",
 load: () => import("../profile"),
 available,
 }),
-deps: [ToolRegistry.node, Config.node],
+deps: [ToolRegistry.node, AgentV2.node, Database.node],
 })

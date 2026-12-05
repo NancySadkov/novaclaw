@@ -490,7 +490,7 @@ describe("session tool", () => {
             value: os.tmpdir(),
           })
           expect(outside.type).toBe("error")
-          expect(textOf(outside)).toContain("chosen by the user or a superior officer")
+          expect(textOf(outside)).toContain("chosen by the operator or a superior officer")
           expect(asserted).toEqual([])
 
           yield* db

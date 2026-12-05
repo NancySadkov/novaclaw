@@ -10,19 +10,21 @@ import { Shutdown } from "@novaclaw/core/shutdown"
 import { OwnedProcesses } from "@novaclaw/core/util/owned-processes"
 import { disposeAllInstances } from "@/project/instance-runtime"
 import { AppRuntime } from "@/effect/app-runtime"
-import { InstanceJob } from "@/util/instance-job"
+import { ProcessJob } from "@novaclaw/core/util/process-job"
 import { ExitIntent } from "../exit-intent"
+import { Database } from "@novaclaw/core/database/database"
+import { InstanceClock } from "@novaclaw/core/instance-clock"
 
 const SHUTDOWN_DEADLINE = "5 seconds"
 
 export const run = (args: NetworkOptions, starting: StartingResponder.Responder) =>
   AppRuntime.runPromise(
     Effect.gen(function* () {
-      const containment = yield* Effect.promise(() => InstanceJob.adopt())
+      const containment = ProcessJob.adopt()
       if (containment !== "adopted")
         console.error(
           `[instance-job] OS process containment is ${containment}: ancestors will still be reaped, ` +
-            `but a hard stop relies on cooperative teardown. See util/instance-job.ts.`,
+            `but a hard stop relies on cooperative teardown. See core/util/process-job.ts.`,
         )
       const { Server } = yield* Effect.promise(() => import("../../server/server"))
       if (!ServerLaunchCredential.isSet()) {
@@ -31,6 +33,7 @@ export const run = (args: NetworkOptions, starting: StartingResponder.Responder)
             "requests on its bind address. Pass --password, or set one in Settings → Instances.",
         )
       }
+      if (!InstanceClock.isAllowed()) yield* InstanceClock.set((yield* Database.Service).db, undefined)
       const opts = yield* resolveNetworkOptions(args)
       StartupProgress.beat("starting services")
       const server = yield* Effect.promise(() =>

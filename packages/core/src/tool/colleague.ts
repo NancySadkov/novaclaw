@@ -20,52 +20,49 @@ const ListOp = Schema.Struct({
 const AskOp = Schema.Struct({
   op: Schema.Literal("ask"),
   colleague: Schema.String.annotate({
-    description: "Which colleague, by name (from `list`).",
+    description: "Colleague name from `list`",
   }),
   message: Schema.String.annotate({
-    description:
-      "What you are asking them to do, in full. They do not see your conversation — say what they need to know.",
+    description: "Full request; they cannot see your conversation",
   }),
 })
 
 const AskGroupOp = Schema.Struct({
   op: Schema.Literal("ask_group"),
   colleagues: Schema.Array(Schema.String).annotate({
-    description: "Two or more colleagues, by name. Each gets it in their own chat and can see who else was asked.",
+    description: "Two or more colleague names; each sees who else was asked",
   }),
   message: Schema.String.annotate({
-    description: "What you are putting to all of them, in full — they do not see your conversation.",
+    description: "Full message; they cannot see your conversation",
   }),
 })
 
 const IdentityOp = Schema.Struct({
   op: Schema.Literal("identity"),
   colleague: Schema.String.annotate({
-    description: "Which colleague's portrait to inspect, by name (from `list`).",
+    description: "Colleague name from `list`",
   }),
 })
 
 const HireOp = Schema.Struct({
   op: Schema.Literal("hire"),
   title: Schema.String.annotate({
-    description: 'The job, in two or three words: "Bookkeeper", "Talent Scout". Not "Helper".',
+    description: 'Job in 2-3 words, e.g. "Bookkeeper"; not "Helper"',
   }),
   brief: Schema.String.annotate({
-    description:
-      "What this colleague owns, and what it must never do without asking. This is its standing " +
-      "instruction — it outlives every conversation, so write it for the job, not for today.",
+    description: "What it owns and must never do unasked; standing instruction, write for job not today",
   }),
 })
 
 const RetireOp = Schema.Struct({
   op: Schema.Literal("retire"),
-  colleague: Schema.String.annotate({ description: "Which colleague to retire, by name." }),
+  colleague: Schema.String.annotate({ description: "Colleague name" }),
 })
 
 const SetSuperiorOp = Schema.Struct({
   op: Schema.Literal("set_superior"),
-  colleague: Schema.String.annotate({ description: "The officer whose reporting line changes, by name." }),
-  superior: Schema.String.annotate({ description: "Their new superior, by name. Use `Nova` for the CEO." }),
+  colleague: Schema.String.annotate({ description: "Officer name" }),
+  superior: Schema.String.annotate({ description: "New superior name; `Nova` for CEO" }),
 })
 
 export const Input = Schema.Union([ListOp, IdentityOp, AskOp, AskGroupOp, HireOp, RetireOp, SetSuperiorOp])
@@ -99,7 +96,7 @@ export const formatRoster = (
   selfID: string,
 ): string => {
   const rows = agents.filter((agent) => agent.id !== selfID)
-  if (rows.length === 0) return "You have no colleagues yet. Ask the user whether to hire one, or do the work yourself."
+  if (rows.length === 0) return "You have no colleagues yet. Ask the operator whether to hire one, or do the work yourself."
   return rows
     .map((agent) => {
       const name = agent.name?.trim() || agent.id
@@ -139,17 +136,10 @@ export const layer = Layer.effectDiscard(
       .register({
         [name]: Tool.make({
           description:
-            "Your colleagues — the other named agents on this instance, each with its own chat, memory and job. " +
-            "`list` shows who works here and what they own. `ask` hands one of them a piece of work; they answer " +
-            "in their own chat, in their own time, and this does not wait for them. Messages to deeper officers " +
-            "follow the chain of command through your direct report or superior. Use it instead of doing " +
-            "someone else's job. " +
-            "`ask_group` puts one message to several colleagues at once, each in their own chat. " +
-            "`identity` returns a colleague's exact instance-owned portrait so you can recognise who you are " +
-            "working with. " +
-            "`hire` and `retire` staff the organization and are Nova's alone — a hire is given a name from the " +
-            "instance's own pool, so colleagues never read as people. `set_superior` changes an officer's " +
-            "reporting line; Nova alone may organize it, and the hierarchy cannot form a cycle.",
+            "Other agents on this instance. list: who works here, what they own. ask: hand one work; " +
+            "answers in its own chat later, no wait; deeper officers reached via chain of command. Use instead " +
+            "of doing their job. ask_group: one message to several. identity: colleague's portrait. hire, " +
+            "retire, set_superior: Nova only; hierarchy cannot cycle",
           input: Input,
           output: ModelOutput,
           structured: Output,
@@ -226,7 +216,7 @@ export const layer = Layer.effectDiscard(
                   ok: true,
                   message:
                     `Hired ${hired.name} as ${input.title}. They have no chat yet — open them ` +
-                    `in Contacts to start one, or tell the user who they now have.`,
+                    `in Contacts to start one, or tell the operator who they now have.`,
                 } satisfies Output
               }
 
@@ -251,7 +241,7 @@ export const layer = Layer.effectDiscard(
                   ok: true,
                   message:
                     `Retired ${retiredName}. Their chat is archived and what they remembered is set aside, so nobody ` +
-                    `inherits it — the name goes back into the pool. Tell the user what they used to own, in case ` +
+                    `inherits it — the name goes back into the pool. Tell the operator what they used to own, in case ` +
                     `it needs a new owner.`,
                 } satisfies Output
               }
@@ -299,7 +289,7 @@ export const layer = Layer.effectDiscard(
                   return yield* new ToolFailure({
                     message:
                       `No colleague called ${unknown.map((id) => `"${id}"`).join(", ")}. Call \`list\` to see who ` +
-                      `works here — and if nobody owns this work, say so to the user rather than inventing someone.`,
+                      `works here — and if nobody owns this work, say so to the operator rather than inventing someone.`,
                   })
 
                 const outcome = yield* handoff.deliverGroup({
@@ -314,7 +304,7 @@ export const layer = Layer.effectDiscard(
                     ok: false,
                     message:
                       `None of them have an open chat to leave this in: ${names(outcome.missing)}. ` +
-                      `Open them in Contacts, or tell the user who is unreachable.`,
+                      `Open them in Contacts, or tell the operator who is unreachable.`,
                   } satisfies Output
                 return {
                   ok: true,
@@ -347,7 +337,7 @@ export const layer = Layer.effectDiscard(
                 return yield* new ToolFailure({
                   message:
                     `No colleague called "${input.colleague.trim()}". Call \`list\` to see who works here — and if nobody owns ` +
-                    `this work, say so to the user rather than inventing someone.`,
+                    `this work, say so to the operator rather than inventing someone.`,
                 })
 
               const outcome = yield* handoff.deliver({
@@ -375,11 +365,11 @@ export const layer = Layer.effectDiscard(
                     ? `Left it with ${nameOf(outcome.recipient ?? target)}, in their own chat, and they have started on it.${redirectNote} ` +
                       `Their answer will ` +
                       `arrive HERE as a message from them — later, in their own time. Do NOT wait for it and do not ` +
-                      `stall this turn: finish what you can do yourself and tell the user who has the rest.`
+                      `stall this turn: finish what you can do yourself and tell the operator who has the rest.`
                     :
                       `Stored the message in ${nameOf(outcome.recipient ?? target)}'s chat.${redirectNote} ` +
                       `It is queued${outcome.deferred ? ` because ${outcome.deferred}` : " because no executor is attached"}; ` +
-                      `their chat will read it on its next run. Their answer will arrive here if and when they write it. Tell the user it is queued ` +
+                      `their chat will read it on its next run. Their answer will arrive here if and when they write it. Tell the operator it is queued ` +
                       `with that colleague rather than under way, and do not wait for it.`,
               } satisfies Output
             }).pipe(

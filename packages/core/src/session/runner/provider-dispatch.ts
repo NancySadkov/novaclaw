@@ -23,10 +23,12 @@ import { ProviderRetry } from "./provider-retry"
 import { ReasoningBudget } from "./reasoning-budget"
 import { CloseThinking } from "./close-thinking"
 import { VisceralStream } from "./visceral-stream"
+import { LeakedMarkup } from "./leaked-markup"
 
 const thinkingEnabled = CloseThinking.thinkingEnabled
 
 export const answerNow = CloseThinking.answerNow
+export const answerQuestion = CloseThinking.answerQuestion
 export const answeringNow = CloseThinking.answeringNow
 
 export const withoutHostedReasoning = (request: LLMRequest): LLMRequest => {
@@ -46,6 +48,44 @@ export const withoutHostedReasoning = (request: LLMRequest): LLMRequest => {
           includeThoughts: false,
         },
       },
+    },
+  })
+}
+
+const configuredThinking = (request: LLMRequest): boolean | undefined => {
+  for (const body of [request.http?.body, request.model.defaults?.http?.body, request.model.route.defaults.http?.body]) {
+    const asked = (body as { chat_template_kwargs?: { enable_thinking?: unknown } } | undefined)?.chat_template_kwargs?.enable_thinking
+    if (typeof asked === "boolean") return asked
+  }
+  return undefined
+}
+
+const configuredPreserve = (request: LLMRequest): boolean =>
+  [request.http?.body, request.model.defaults?.http?.body, request.model.route.defaults.http?.body].some(
+    (body) =>
+      typeof (body as { chat_template_kwargs?: { preserve_thinking?: unknown } } | undefined)?.chat_template_kwargs
+        ?.preserve_thinking === "boolean",
+  )
+
+export const withHostedReasoning = (request: LLMRequest): LLMRequest => {
+  if (!CloseThinking.closable(request)) return request
+  const thinking = configuredThinking(request) === undefined ? { enable_thinking: true } : {}
+  const preserve = configuredPreserve(request) ? {} : { preserve_thinking: true }
+  if (Object.keys(thinking).length === 0 && Object.keys(preserve).length === 0) return request
+  const input = LLM.requestInput(request)
+  const kwargsOf = (body: unknown): Record<string, unknown> =>
+    (body as { chat_template_kwargs?: Record<string, unknown> } | undefined)?.chat_template_kwargs ?? {}
+  const body = (input.http?.body ?? {}) as Record<string, unknown>
+  const inherited = {
+    ...kwargsOf(request.model.route.defaults.http?.body),
+    ...kwargsOf(request.model.defaults?.http?.body),
+    ...kwargsOf(body),
+  }
+  return LLM.request({
+    ...input,
+    http: {
+      ...(input.http ?? {}),
+      body: { ...body, chat_template_kwargs: { ...inherited, ...thinking, ...preserve } },
     },
   })
 }
@@ -116,14 +156,16 @@ const budgeted = (input: Pick<StreamInput, "request" | "enabled" | "budget">): i
 export const openingRequest = (input: Pick<StreamInput, "request" | "enabled" | "budget">): LLMRequest =>
   fitOutput(budgeted(input) ? ReasoningBudget.openingRequest({ request: input.request, budget: input.budget }) : input.request)
 
-const build = (input: StreamInput): Stream.Stream<import("@novaclaw/llm").LLMEvent, LLMError> => {
+const build = (input: StreamInput): Stream.Stream<import("@novaclaw/llm").LLMEvent, LLMError> =>
+  LeakedMarkup.scrub(generated(input))
+
+const generated = (input: StreamInput): Stream.Stream<import("@novaclaw/llm").LLMEvent, LLMError> => {
   const source = (request: LLMRequest, observation: { readonly anchorable: boolean }) => {
     const sent =
       input.firstResponseMs === undefined ? request : LLM.updateRequest(request, { firstResponseMs: input.firstResponseMs })
-    const stream =
-      input.onProgress === undefined
-        ? input.llm.stream(sent)
-        : input.llm.stream(sent).pipe(Stream.tap((event) => input.onProgress!(event)))
+    const transcribe = input.viscera?.transcribe
+    const raw = transcribe === undefined ? input.llm.stream(sent) : LeakedMarkup.scrub(input.llm.stream(sent), transcribe)
+    const stream = input.onProgress === undefined ? raw : raw.pipe(Stream.tap((event) => input.onProgress!(event)))
     if (input.onProviderStep === undefined) return stream
     return stream.pipe(
       Stream.tap((event) =>

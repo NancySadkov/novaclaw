@@ -186,3 +186,53 @@ describe("editor-core (ui-arch P4a)", () => {
     expect(window.getSelection()?.anchorOffset).toBe(0)
   })
 })
+
+describe("🔴 the prompt never takes a selection the user made elsewhere", () => {
+  const selectOutside = () => {
+    const transcript = document.createElement("p")
+    transcript.textContent = "the user's own message, partly selected"
+    document.body.appendChild(transcript)
+    const range = document.createRange()
+    range.setStart(transcript.firstChild!, 4)
+    range.setEnd(transcript.firstChild!, 15)
+    const selection = window.getSelection()!
+    selection.removeAllRanges()
+    selection.addRange(range)
+    return transcript
+  }
+  const selectedText = () => window.getSelection()?.toString()
+
+  test("a re-render with a remembered cursor leaves the outside selection alone", () => {
+    selectOutside()
+    core.renderWithCursor([{ type: "text", content: "draft", start: 0, end: 5 }], 3)
+    expect(selectedText()).toBe("user's own ")
+    expect(host.textContent).toBe("draft")
+  })
+
+  test("restoring the cursor after the composer moves leaves it alone", () => {
+    core.render([{ type: "text", content: "draft", start: 0, end: 5 }])
+    selectOutside()
+    core.restoreCursor(2)
+    expect(selectedText()).toBe("user's own ")
+  })
+
+  test("auto-placing the caret leaves it alone", () => {
+    selectOutside()
+    core.placeCursorAtEnd()
+    expect(selectedText()).toBe("user's own ")
+  })
+
+  test("NEGATIVE CONTROL: with no outside selection the cursor is restored as before", () => {
+    core.render([{ type: "text", content: "draft", start: 0, end: 5 }])
+    window.getSelection()?.removeAllRanges()
+    core.restoreCursor(2)
+    expect(getCursorPosition(host)).toBe(2)
+  })
+
+  test("an explicit focus into the prompt still wins, because the user asked for it", () => {
+    core.render([{ type: "text", content: "draft", start: 0, end: 5 }])
+    selectOutside()
+    core.focusAt(4)
+    expect(getCursorPosition(host)).toBe(4)
+  })
+})

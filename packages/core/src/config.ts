@@ -29,6 +29,8 @@ import { ConfigProviderConnection } from "./config/provider-connection"
 import { ConfigReference } from "./config/reference"
 import { ConfigServer } from "./config/server"
 import { ConfigNovaGarb } from "./config/novagarb"
+import { ConfigEmotionDictionary } from "./config/emotion-dictionary"
+import { ConfigCompaction } from "./config/compaction"
 import { ConfigToolOutput } from "./config/tool-output"
 import { ConfigToolRouting } from "./config/tool-routing"
 import { ConfigComputer } from "./config/computer"
@@ -63,12 +65,6 @@ export class Info extends Schema.Class<Info>("Config.Info")({
       "Default primary agent to use when no session agent is selected. ⚠️ Ruling 4: PRIVILEGED — " +
       "selection is authorship here, because the chosen agent decides the system prompt and the " +
       "folder access every future session opens with.",
-  }),
-  username: Schema.String.pipe(Schema.optional).annotate({
-    description:
-      "Username displayed in conversations. ⚠️ Ruling 4: PRIVILEGED, " +
-      "which is not obvious from the name — `tool/profile.ts` falls back to this string as the profile " +
-      "NAME it hands the model, so it is free text that reaches a future session's context.",
   }),
   expertise: Schema.Literals(["normal", "advanced", "developer"]).pipe(Schema.optional).annotate({
     description:
@@ -121,6 +117,14 @@ export class Info extends Schema.Class<Info>("Config.Info")({
   mcp: ConfigMCP.Info.pipe(Schema.optional).annotate({
     description: "MCP server configuration",
   }),
+  compaction: ConfigCompaction.Info.pipe(Schema.optional).annotate({
+    description:
+      "How every agent compacts its context unless its own Compaction settings say otherwise: the summary prompt and how many tool calls between compactions (0: only when the context is full)",
+  }),
+  emotionDictionary: ConfigEmotionDictionary.Info.pipe(Schema.optional).annotate({
+    description:
+      "The emotions agents can feel: the built-in ones with the user's changes and the ones the user added. NovaGarb's classifier picks from these when something happens to an agent, such as a touch",
+  }),
   novagarb: ConfigNovaGarb.Info.pipe(Schema.optional).annotate({
     description:
       "Connection to a NovaGarb media studio, the optional sister app that gives agents pictures, video, music, sound, a voice and ears",
@@ -129,21 +133,6 @@ export class Info extends Schema.Class<Info>("Config.Info")({
     description:
       "Provider connection liveness limits. Runtime-editable so a working model can repair an endpoint-specific timeout without rebuilding or restarting NovaClaw",
   }),
-  user_profile: Schema.Struct({
-    enabled: Schema.Boolean.pipe(Schema.optional).annotate({
-      description:
-        "When true, the assistant may look up this profile on demand via the `profile` tool (instead of it being absent). Off = the profile is not shared with the model (B4).",
-    }),
-    name: Schema.String.pipe(Schema.optional).annotate({ description: "The user's name" }),
-    about: Schema.String.pipe(Schema.optional).annotate({
-      description: "Background / 'about me' the assistant should know (role, expertise, preferences)",
-    }),
-  })
-    .pipe(Schema.optional)
-    .annotate({
-      description:
-        "User profile the model can read (name + background). Delivered on demand through the `profile` tool when enabled (B4)",
-    }),
   harness_drives: ConfigHarnessDrives.Info.pipe(Schema.optional).annotate({
     description:
       "The automatic continuations applied to a turn that thinks it is finished (re-grounding, set completion, " +

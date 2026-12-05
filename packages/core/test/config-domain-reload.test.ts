@@ -45,6 +45,7 @@ const it = testEffect(
 const decodeInfo = Schema.decodeUnknownSync(Config.Info)
 
 const PROBE = "wired-through-the-write"
+const PROBE_AGENT = "agt_0a1b2c3d4e5f6a7b"
 
 const withLocation = <A, E, R>(body: (location: Location.Ref, directory: string) => Effect.Effect<A, E, R>) =>
   Effect.acquireRelease(
@@ -61,7 +62,7 @@ describe("a config write re-materialises the domain it edited", () => {
           yield* plugins.ready
 
           const agents = yield* AgentV2.Service
-          const id = AgentV2.ID.make(PROBE)
+          const id = AgentV2.ID.make(PROBE_AGENT)
           expect(yield* agents.get(id)).toBeUndefined()
 
           const dispatchedBefore = ConfigStoreWrite.reloadsDispatched("agents")
@@ -69,13 +70,13 @@ describe("a config write re-materialises the domain it edited", () => {
 
           const started = performance.now()
           yield* ConfigStoreWrite.apply(
-            decodeInfo({ agents: { [PROBE]: { description: "an agent edited at runtime" } } }),
+            decodeInfo({ agents: { [PROBE_AGENT]: { description: "an agent edited at runtime" } } }),
           )
           const elapsed = performance.now() - started
 
           expect((yield* agents.get(id))?.description).toBe("an agent edited at runtime")
 
-          yield* ConfigStoreWrite.apply(decodeInfo({ agents: { [PROBE]: { description: "edited again" } } }))
+          yield* ConfigStoreWrite.apply(decodeInfo({ agents: { [PROBE_AGENT]: { description: "edited again" } } }))
           expect((yield* agents.get(id))?.description).toBe("edited again")
 
           expect(ConfigStoreWrite.reloadsDispatched("agents") - dispatchedBefore).toBe(2)
@@ -126,10 +127,10 @@ describe("the reload guard is per-key, and a failed reload is described honestly
       yield* ConfigStoreWrite.apply(decodeInfo({ tool_output: { max_lines: 17 } }))
       expect(seen).toEqual([])
 
-      yield* ConfigStoreWrite.apply(decodeInfo({ agents: { [PROBE]: { description: "d" } } }))
+      yield* ConfigStoreWrite.apply(decodeInfo({ agents: { [PROBE_AGENT]: { description: "d" } } }))
       expect(seen).toEqual(["agents"])
 
-      yield* ConfigStoreWrite.apply(decodeInfo({ default_agent: PROBE }))
+      yield* ConfigStoreWrite.apply(decodeInfo({ default_agent: PROBE_AGENT }))
       expect(seen).toEqual(["agents", "agents"])
     }),
   )
@@ -144,7 +145,7 @@ describe("the reload guard is per-key, and a failed reload is described honestly
         }),
       )
 
-      const exit = yield* ConfigStoreWrite.apply(decodeInfo({ agents: { [PROBE]: { description: "durable" } } })).pipe(
+      const exit = yield* ConfigStoreWrite.apply(decodeInfo({ agents: { [PROBE_AGENT]: { description: "durable" } } })).pipe(
         Effect.exit,
       )
 
@@ -156,7 +157,7 @@ describe("the reload guard is per-key, and a failed reload is described honestly
       expect(sibling).toBe(1)
 
       const store = yield* AgentConfigStore.Service
-      expect((yield* store.agents())[PROBE]?.at(-1)?.description).toBe("durable")
+      expect((yield* store.agents())[PROBE_AGENT]?.at(-1)?.description).toBe("durable")
     }),
   )
 })

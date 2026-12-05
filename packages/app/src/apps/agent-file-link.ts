@@ -172,7 +172,7 @@ const decodeBase64 = (encoded: string): Uint8Array<ArrayBuffer> | undefined => {
   }
 }
 
-const mediaBlob = async (file: HostFile): Promise<Blob | undefined> => {
+export const mediaBlob = async (file: HostFile): Promise<Blob | undefined> => {
   const read = instanceFileReader()
   if (!read || !file.media) return undefined
   const content = await read(file.directory, file.name).catch(() => undefined)
@@ -191,7 +191,7 @@ export const setAgentFilePlayerLabels = (labels: PlayerLabels): void => {
   playerLabels = labels
 }
 
-export const playHostFile = async (href: string, anchor: HTMLElement): Promise<void> => {
+export const playHostFile = async (href: string, anchor: HTMLElement, autoplay = true): Promise<void> => {
   const open = anchor.nextElementSibling
   if (open instanceof HTMLElement && open.classList.contains(PLAYER_CLASS)) {
     open.querySelector<HTMLMediaElement>("audio, video")?.pause()
@@ -210,7 +210,7 @@ export const playHostFile = async (href: string, anchor: HTMLElement): Promise<v
   holder.className = PLAYER_CLASS
   const player = document.createElement(file.media.kind)
   player.controls = true
-  player.autoplay = true
+  player.autoplay = autoplay
   player.src = url
   player.setAttribute("aria-label", file.name)
   const save = document.createElement("button")
@@ -234,7 +234,7 @@ export const agentFileResolver: HostFileResolver = {
     return { name: file.name, image: file.image, ...(file.media ? { media: file.media.kind } : {}) }
   },
   download: (href) => downloadHostFile(href),
-  play: (href, anchor) => void playHostFile(href, anchor),
+  play: (href, anchor, options) => void playHostFile(href, anchor, options?.autoplay ?? true),
   inline: (href) => {
     const file = hostFile(href)
     if (file === undefined || !file.image) return Promise.resolve<HostImage>({ ok: false, reason: "unreadable" })

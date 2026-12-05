@@ -9,8 +9,11 @@ import { ConfigAgent } from "./config/agent"
 import { AvatarAssignment } from "./agent/avatar-assignment"
 import { Nudge } from "./nudge"
 import { AgentV2 } from "./agent"
+import { chosen, OWNER_ID } from "./operator/name"
+import { systemName } from "./operator/system"
 
 const DEFAULT_AGENT_KEY = "default_agent"
+const ACCOUNT_NAME_KEY = "operator_account_name"
 
 export interface Interface {
   readonly agents: () => Effect.Effect<Record<string, ConfigAgent.Info[]>>
@@ -22,6 +25,8 @@ export interface Interface {
   readonly clearDefault: () => Effect.Effect<void>
   readonly setDefaultIfEmpty: (name: string) => Effect.Effect<void>
   readonly isEmpty: () => Effect.Effect<boolean>
+  readonly accountName: () => Effect.Effect<string | undefined>
+  readonly setAccountName: (name: string | undefined) => Effect.Effect<void>
 }
 
 export class Service extends Context.Service<Service, Interface>()("@novaclaw/v2/AgentConfigStore") {}
@@ -91,6 +96,14 @@ export const layer = Layer.effect(
       isEmpty: Effect.fn("AgentConfigStore.isEmpty")(function* () {
         return yield* agents.isEmpty()
       }),
+      accountName: Effect.fn("AgentConfigStore.accountName")(function* () {
+        return yield* settings.get(ACCOUNT_NAME_KEY)
+      }),
+      setAccountName: Effect.fn("AgentConfigStore.setAccountName")(function* (name) {
+        const trimmed = name?.trim()
+        if (trimmed) yield* settings.set(ACCOUNT_NAME_KEY, trimmed)
+        else yield* settings.remove(ACCOUNT_NAME_KEY)
+      }),
     })
   }),
 )
@@ -99,6 +112,14 @@ export const defaultLayer = layer.pipe(Layer.provide(Database.defaultLayer))
 
 export const paused = (store: Pick<Interface, "agents">): Effect.Effect<ReadonlySet<string>> =>
   store.agents().pipe(Effect.map(AgentV2.effectivePausedFromStored))
+
+export const operatorName = (
+  stored: Readonly<Record<string, readonly ConfigAgent.Info[]>>,
+  account: string | undefined,
+): string => chosen({ entered: fold(stored[OWNER_ID] ?? [])?.name, account }, systemName)
+
+export const resolvedOperatorName = (store: Pick<Interface, "agents" | "accountName">): Effect.Effect<string> =>
+  Effect.all([store.agents(), store.accountName()]).pipe(Effect.map(([stored, account]) => operatorName(stored, account)))
 
 export const fold = (layers: readonly ConfigAgent.Info[]): ConfigAgent.Info | undefined =>
   layers.length === 0 ? undefined : layers.reduce((carry, layer) => ({ ...carry, ...layer }) as ConfigAgent.Info)

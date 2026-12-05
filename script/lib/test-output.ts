@@ -26,3 +26,13 @@ export function readFailingNames(output: string): string[] {
     ),
   ].sort()
 }
+
+const sumOrUndefined = (values: ReadonlyArray<number | undefined>): number | undefined =>
+  values.some((value) => value === undefined) ? undefined : values.reduce<number>((a, value) => a + (value ?? 0), 0)
+
+export function readShardCounts(captures: readonly string[]): { skipped: number | undefined; testCount: number | undefined } {
+  return {
+    skipped: sumOrUndefined(captures.map(readSkipCount)),
+    testCount: sumOrUndefined(captures.map(readTestCount)),
+  }
+}

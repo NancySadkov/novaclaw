@@ -10,6 +10,7 @@ const SECRET_COLUMNS: ReadonlyMap<string, ReadonlySet<string>> = new Map([
   ["instance_identity", new Set(["secret_key", "sealing_secret_key"])],
   ["account", new Set(["access_token", "refresh_token"])],
   ["control_account", new Set(["access_token", "refresh_token"])],
+  ["instance_operator", new Set(["secret_question", "secret_answer_hash"])],
   ["catalog_provider", new Set(["layers"])],
 ])
 

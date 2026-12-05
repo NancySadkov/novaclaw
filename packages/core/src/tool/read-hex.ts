@@ -16,13 +16,13 @@ export const name = "read-hex"
 
 export const Input = Schema.Struct({
   filename: Schema.String.annotate({
-    description: "File to inspect. Relative paths resolve within the active Location.",
+    description: "File; relative to active Location",
   }),
   offset: Schema.Number.annotate({
-    description: "Byte offset to start reading from (default 0).",
+    description: "Start byte, default 0",
   }).pipe(Schema.optional),
   length: Schema.Number.annotate({
-    description: `Number of bytes to read (default ${DEFAULT_HEX_BYTES}, max ${MAX_HEX_BYTES} per call — page with \`offset\` for more).`,
+    description: `Bytes, default ${DEFAULT_HEX_BYTES}, max ${MAX_HEX_BYTES}; page with \`offset\``,
   }).pipe(Schema.optional),
 })
 
@@ -44,7 +44,7 @@ export const toModelOutput = (output: Output) => {
 export const metadata = {
   sideEffect: "read",
   description:
-    "Inspect a BINARY file as a hex dump: 16 hex bytes per line, `;` starts a comment carrying the line's offset and ascii gloss. Reads a window of `length` bytes at `offset` — it pages, so it works on multi-GB images. The output format is exactly what `write-hex` accepts, so you can edit a dump and write it back. Use this (not `read`) for .bin/.iso/.o/object files/images and any non-text file.",
+    "Hex dump of binary file, 16 bytes per line, `;` comment with offset and ascii. Pages by offset, fine on multi-GB files. Output is valid `write-hex` input. Use instead of `read` for non-text files",
   input: Input,
   output: Output,
 } as const

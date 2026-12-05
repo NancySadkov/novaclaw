@@ -50,6 +50,7 @@ export const DialogModelStats: Component<{
               <SettingsRowV2
                 title={language.t("settings.models.stats.input")}
                 description={language.t("settings.models.stats.input.desc")}
+                info={language.t("settings.models.stats.input.desc.more")}
               >
                 <span>{integer(usage()?.tokens?.input ?? 0)}</span>
               </SettingsRowV2>

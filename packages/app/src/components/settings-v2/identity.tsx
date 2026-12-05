@@ -13,21 +13,10 @@ import {
 import { SettingsListV2 } from "./parts/list"
 import { SettingsRowV2 } from "./parts/row"
 import { SettingsExplainV2 } from "./explain"
+import { JSON_FILE, saveFile } from "@/utils/save-file"
 
 
 const BACKUP_FILENAME = "novaclaw-identity.json"
-
-function downloadText(filename: string, text: string): void {
-  const blob = new Blob([text], { type: "application/json" })
-  const url = URL.createObjectURL(blob)
-  const anchor = document.createElement("a")
-  anchor.href = url
-  anchor.download = filename
-  document.body.appendChild(anchor)
-  anchor.click()
-  anchor.remove()
-  setTimeout(() => URL.revokeObjectURL(url), 0)
-}
 
 function readBackup(text: string): IdentityBackup | undefined {
   try {
@@ -73,7 +62,7 @@ export const SettingsIdentityV2: Component = () => {
     setBusy(true)
     try {
       const bundle = await instanceIdentityBackup(current.http)
-      downloadText(BACKUP_FILENAME, JSON.stringify(bundle, null, 2))
+      saveFile(BACKUP_FILENAME, JSON.stringify(bundle, null, 2), JSON_FILE)
       setConfirming(false)
     } finally {
       setBusy(false)

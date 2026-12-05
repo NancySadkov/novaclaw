@@ -1,6 +1,7 @@
 export * as ExitIntent from "./exit-intent"
 
-import { mkdirSync, renameSync, writeFileSync } from "node:fs"
+import { Directory } from "@novaclaw/core/util/directory"
+import { renameSync, writeFileSync } from "node:fs"
 import path from "node:path"
 import { containsCanonical } from "@novaclaw/core/util/canonical-path"
 import { Global } from "@novaclaw/core/global"
@@ -58,7 +59,7 @@ export const serialise = (intent: Intent): string => JSON.stringify(intent)
 export const write = (dir: string, intent: Intent, trustedRoots?: readonly string[]): boolean => {
   if (!isTrustedStateDir(dir, trustedRoots)) return false
   try {
-    mkdirSync(dir, { recursive: true })
+    Directory.ensureSync(dir)
     const target = path.join(dir, "exit-intent.json")
     const temporary = `${target}.tmp`
     writeFileSync(temporary, serialise(intent))

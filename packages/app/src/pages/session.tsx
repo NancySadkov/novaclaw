@@ -87,6 +87,7 @@ import { presenceHandoffNotice, presenceView } from "./session/session-presence"
 import { createSessionPresence } from "./session/session-presence-controller"
 import { createReviewController, resolveReviewSource, type ChangeMode } from "./session/review-source"
 import { visibleProviderRecovery } from "./session/composer/session-provider-recovery"
+import { SessionStatusEvent } from "@novaclaw/schema/session-status-event"
 
 type VcsMode = "git" | "branch"
 
@@ -649,7 +650,7 @@ export default function Page() {
     on(
       () => sync().data.session_status[params.id ?? ""]?.type,
       (next, prev) => {
-        if (next !== "idle" || prev === undefined || prev === "idle") return
+        if (next === undefined || !SessionStatusEvent.settled(next) || prev === undefined || SessionStatusEvent.settled(prev)) return
         refreshVcs()
       },
       { defer: true },

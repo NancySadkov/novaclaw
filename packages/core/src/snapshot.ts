@@ -1,6 +1,8 @@
 export * as Snapshot from "./snapshot"
 
+import { Directory } from "./util/directory"
 import { makeLocationNode } from "./effect/app-node"
+import { randomUUID } from "node:crypto"
 import fsp from "node:fs/promises"
 import os from "node:os"
 import path from "path"
@@ -123,39 +125,41 @@ export const layer = Layer.effect(
       return lines.join("\n")
     }
 
-    const writeExcludes = Effect.promise(async () => {
-      await fsp.mkdir(path.join(gitDirectory, "info"), { recursive: true })
-      await fsp.writeFile(path.join(gitDirectory, "info", "exclude"), excludes())
-    })
+    const writeExcludes = (into: string) =>
+      Effect.promise(async () => {
+        await Directory.ensure(path.join(into, "info"))
+        await fsp.writeFile(path.join(into, "info", "exclude"), excludes())
+      })
+
+    const ready = () => new Git.Repository({ worktree, gitDirectory, commonDirectory: gitDirectory })
+
+    const publish = (staging: AbsolutePath) =>
+      Effect.promise(async () => {
+        await Directory.ensure(path.dirname(gitDirectory))
+        const moved = await fsp.rename(staging, gitDirectory).then(
+          () => true,
+          () => false,
+        )
+        if (!moved) await fsp.rm(staging, { recursive: true, force: true }).catch(() => undefined)
+      })
 
     const repository = Effect.fnUntraced(function* () {
-      if (yield* fs.existsSafe(path.join(gitDirectory, "HEAD")))
-        return new Git.Repository({
-          worktree,
-          gitDirectory,
-          commonDirectory: gitDirectory,
+      if (yield* fs.existsSafe(path.join(gitDirectory, "HEAD"))) return ready()
+      if (!source && unsafeShadowWorktree)
+        return yield* new Error({
+          operation: "capture",
+          message: `Refusing to shadow-track ${worktree} (filesystem root / home directory)`,
         })
-      if (!source) {
-        if (unsafeShadowWorktree)
-          return yield* new Error({
-            operation: "capture",
-            message: `Refusing to shadow-track ${worktree} (filesystem root / home directory)`,
-          })
-        const created = yield* git.repo
-          .create({ worktree, gitDirectory })
-          .pipe(Effect.mapError((cause) => failure("capture", cause)))
-        yield* writeExcludes
-        return created
-      }
-      const seeded = yield* git.repo
-        .create({
-          worktree,
-          gitDirectory,
-          seed: source,
-        })
-        .pipe(Effect.mapError((cause) => failure("capture", cause)))
-      yield* writeExcludes
-      return seeded
+      const staging = AbsolutePath.make(`${gitDirectory}.${randomUUID()}.partial`)
+      yield* git.repo
+        .create({ worktree, gitDirectory: staging, ...(source ? { seed: source } : {}) })
+        .pipe(
+          Effect.mapError((cause) => failure("capture", cause)),
+          Effect.tapError(() => Effect.promise(() => fsp.rm(staging, { recursive: true, force: true }).catch(() => undefined))),
+        )
+      yield* writeExcludes(staging)
+      yield* publish(staging)
+      return ready()
     })
 
     const enabled = Effect.fnUntraced(function* () {

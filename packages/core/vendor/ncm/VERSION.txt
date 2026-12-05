@@ -1,0 +1,8 @@
+NCM reference implementation (C), vendored from the Symta repository.
+
+Source commit: 8a823c92bc73839cf2a8ed43fda7e9f4b2b1bc6b (last commit touching ncm/)
+Files: src/ncm.h, src/main.c, src/ncu_file.h, src/ncu_opts.h, tests/cases, tests/expected from ncm/;
+       src/stb_ds.h (v0.65) from runtime/.
+Local changes: build.sh and build.bat take -I from the local src/ folder and an optional output path.
+
+This copy is the oracle for packages/core/src/ncm (TypeScript port) and its conformance test.

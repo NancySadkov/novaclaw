@@ -34,7 +34,14 @@ describe("public event manifest", () => {
       // `session.next.permission.changed` (both durable) and the legacy `permission.*` ruleset events
       // the package index re-exported (one durable). Access is now project + scratch folders, or full
       // access, so nothing about it is a session event.
-    }).toEqual({ server: 87, all: 87, latest: 87, durable: 49 })
+      // 2026-11-29: +4 net (all +4, durable +2). `session.next.emotion.read` and `session.next.reacted`
+      // are durable: the face/voice state and an emoji reaction must survive replay on the message
+      // they belong to. `session.visceral.touched` and `session.visceral.acted` are live-only, and
+      // `sprai.status.changed` became `novagarb.status.changed` with the studio's rename.
+      // 2026-12-03: +1 durable `session.next.sounded`. A sound a colleague played stays on its
+      // message to replay or save after reconnect; it carries a server file path the session's
+      // owner can already read, and adds no reach beyond the authenticated session event stream.
+    }).toEqual({ server: 92, all: 92, latest: 92, durable: 52 })
     expect(SessionRecordEvent.Definitions).toEqual([
       SessionRecordEvent.Created,
       SessionRecordEvent.Updated,

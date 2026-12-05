@@ -4,7 +4,7 @@ import { LLMEvent } from "@novaclaw/llm"
 import { AgentConfigStore } from "@novaclaw/core/agent-config-store"
 import { SessionV2 } from "@novaclaw/core/session"
 import { Prompt } from "@novaclaw/core/session/prompt"
-import { HARNESS_SESSION, completeTurn, drive, makeRunnerHarness } from "./fixture/runner-harness"
+import { HARNESS_SESSION, completeTurn, drive, makeRunnerHarness, novaLayers } from "./fixture/runner-harness"
 
 const exitTurn = (result: string): LLMEvent[] => [
   LLMEvent.stepStart({ index: 0 }),
@@ -32,9 +32,10 @@ describe("a nudge's model check runs in the session, on the session's own prefix
       harness,
       Effect.gen(function* () {
         const agents = yield* AgentConfigStore.Service
-        yield* agents.setLayers("nova", [
-          { nudges: [{ id: "judged", name: "Judged", hook: { type: "ask", question: QUESTION }, text: JUDGED }] },
-        ])
+        yield* agents.setLayers(
+          "nova",
+          novaLayers({ nudges: [{ id: "judged", name: "Judged", hook: { type: "ask", question: QUESTION }, text: JUDGED }] }),
+        )
         const session = yield* SessionV2.Service
         yield* session.prompt({
           sessionID: HARNESS_SESSION,

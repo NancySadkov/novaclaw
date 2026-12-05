@@ -83,6 +83,7 @@ class Model extends Schema.Class<Model>("ConfigV2.Model")({
   taxonomy: Taxonomy.pipe(Schema.optional),
   prefixCache: ModelV2.PrefixCache.pipe(Schema.optional),
   retry: Retry.pipe(Schema.optional),
+  lora: ModelV2.Lora.pipe(Schema.optional),
   disabled: Schema.Boolean.pipe(Schema.optional),
   limit: Limit.pipe(Schema.optional),
 }) {}
@@ -115,6 +116,7 @@ export class ModelEntry extends Schema.Class<ModelEntry>("ConfigV2.ModelEntry")(
   taxonomy: Taxonomy.pipe(Schema.optional),
   prefixCache: ModelV2.PrefixCache.pipe(Schema.optional),
   retry: Retry.pipe(Schema.optional),
+  lora: ModelV2.Lora.pipe(Schema.optional),
   disabled: Schema.Boolean.pipe(Schema.optional),
   limit: Limit.pipe(Schema.optional),
 }) {}

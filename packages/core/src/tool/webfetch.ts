@@ -19,21 +19,19 @@ export const name = "webfetch"
 export const MAX_RESPONSE_BYTES = 5 * 1024 * 1024
 export { DEFAULT_TIMEOUT_SECONDS, MAX_TIMEOUT_SECONDS } from "../webfetch-deadline"
 
-export const description = `Fetch content from an HTTP or HTTPS URL and return it as text, markdown, or HTML. Markdown is the default.
-
-Use a more targeted tool when one is available. This tool is read-only. Large text results may be replaced with a preview while the complete output is retained in managed storage.
-
-Fetches STATIC HTML only — it does not run JavaScript. A chat platform (t.me / Telegram, Discord, VK) returns an empty shell here, with none of the posts. Do NOT report such a page as having no content: read the channel through the \`messenger\` tool instead, using the user's own connected account. If a site refuses us outright, record it as inaccessible rather than retrying.`
+export const description =
+  "Fetch URL. Static HTML only, no JavaScript: chat platforms (Telegram, Discord, VK) return empty shell, not missing content; use `messenger`. " +
+  "Site refusing: record inaccessible, no retry. Large result may be preview, full output stored"
 
 const Timeout = Schema.Number.check(Schema.isGreaterThan(0), Schema.isLessThanOrEqualTo(MAX_TIMEOUT_SECONDS))
 
 export const Input = Schema.Struct({
-  url: Schema.String.annotate({ description: "The HTTP or HTTPS URL to fetch content from" }),
+  url: Schema.String.annotate({ description: "HTTP(S) URL" }),
   format: Schema.Literals(["text", "markdown", "html"])
-    .annotate({ description: "The format to return the content in. Defaults to markdown." })
+    .annotate({ description: "Default markdown" })
     .pipe(Schema.withDecodingDefault(Effect.succeed("markdown" as const))),
   timeout: Timeout.pipe(Schema.optional).annotate({
-    description: `Optional timeout in seconds (maximum: ${MAX_TIMEOUT_SECONDS})`,
+    description: `Seconds, max ${MAX_TIMEOUT_SECONDS}`,
   }),
 })
 

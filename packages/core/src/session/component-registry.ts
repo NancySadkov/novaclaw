@@ -1,5 +1,6 @@
 export * as SessionComponentRegistry from "./component-registry"
 
+import { AdvertisedInput } from "../util/advertised-input"
 import { SessionFeature } from "@novaclaw/schema/session-feature"
 import { and, asc, eq } from "drizzle-orm"
 import { Context, DateTime, Effect, Layer, Schema } from "effect"
@@ -287,7 +288,7 @@ export const ObservationDefinition = kernelDefinition({
 export const GoalDefinition = kernelDefinition({
   kind: "goal",
   description:
-    "The session's durable objective. It survives transcript compaction and steers goal-oriented work. READ-ONLY to an agent: the goal is set by the user or by a superior officer, never by the colleague that must deliver it.",
+    "The session's durable objective. It survives transcript compaction and steers goal-oriented work. READ-ONLY to an agent: the goal is set by the operator or by a superior officer, never by the colleague that must deliver it.",
   cardinality: "singleton",
   lifetime: "entity",
   version: 1,
@@ -297,14 +298,14 @@ export const GoalDefinition = kernelDefinition({
       ? Effect.void
       : Effect.fail(
           new Error(
-            "A session's durable goal is set by the user or by a superior officer, not by the agent that must deliver it: an agent that can rewrite its own objective can walk away from the one it was given.",
+            "A session's durable goal is set by the operator or by a superior officer, not by the agent that must deliver it: an agent that can rewrite its own objective can walk away from the one it was given.",
           ),
         ),
   validateRemove: ({ system }) =>
     system
       ? Effect.void
       : Effect.fail(
-          new Error("A session's durable goal is cleared by the user or by a superior officer, not by the agent."),
+          new Error("A session's durable goal is cleared by the operator or by a superior officer, not by the agent."),
         ),
 })
 
@@ -517,12 +518,12 @@ export const make = (kernelDefinitions: ReadonlyArray<AnyDefinition> = []) =>
       })
 
     const decodeInput = (definition: AnyDefinition, value: unknown) =>
-      Schema.decodeUnknownEffect(definition.codec)(value).pipe(
+      AdvertisedInput.decode(definition.codec)(value).pipe(
         Effect.mapError((cause) => new InvalidValueError({ kind: definition.kind, message: String(cause) })),
       )
 
     const decodeWrite = (definition: AnyDefinition, value: unknown) =>
-      Schema.decodeUnknownEffect(definition.codec, { errors: "all", onExcessProperty: "error" })(value).pipe(
+      AdvertisedInput.decode(definition.codec, { errors: "all", onExcessProperty: "error" })(value).pipe(
         Effect.mapError((cause) => new InvalidValueError({ kind: definition.kind, message: String(cause) })),
       )
 
@@ -1104,7 +1105,7 @@ const compiledDefinitions = Effect.gen(function* () {
     kernelDefinition({
       kind: "control_binding",
       description:
-        "The controlled surface. Use `x11-sandbox:<encoded-display>` for an isolated display. A real desktop requires an exact app grant: `x11-window:<encoded-display>:<window-id>:<pid>:<encoded-WM_CLASS>` or `windows-window:<HWND>:<pid>:<encoded-executable>`. A plain display is never accepted. Descendants inherit it; remove to fall back to the sandbox-only instance default.",
+        'The chat\'s default window for the computer tool, as JSON {"window":"<machine>:<handle>","pid":<pid>,"executable":"<program>"}. The pid and program are checked on every use, so a reused handle is refused. Descendants inherit it; remove it to work with the whole screen.',
       cardinality: "singleton",
       lifetime: "entity",
       version: 1,
@@ -1358,7 +1359,7 @@ const compiledDefinitions = Effect.gen(function* () {
     kernelDefinition({
       kind: "working_folder",
       description:
-        "The absolute working folder for this session. Moving re-derives project identity and the next turn's permission scope. It cannot be removed. READ-ONLY to an agent: the project a colleague works in is chosen by the user or a superior officer.",
+        "The absolute working folder for this session. Moving re-derives project identity and the next turn's permission scope. It cannot be removed. READ-ONLY to an agent: the project a colleague works in is chosen by the operator or a superior officer.",
       cardinality: "singleton",
       lifetime: "entity",
       version: 1,
@@ -1369,7 +1370,7 @@ const compiledDefinitions = Effect.gen(function* () {
           ? Effect.void
           : Effect.fail(
               new Error(
-                "A session's working folder (its project) is chosen by the user or a superior officer, not by the agent working inside it.",
+                "A session's working folder (its project) is chosen by the operator or a superior officer, not by the agent working inside it.",
               ),
             ),
       projection: {

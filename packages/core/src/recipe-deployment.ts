@@ -1,3 +1,4 @@
+import { Directory } from "./util/directory"
 import fs from "node:fs/promises"
 import path from "node:path"
 import { createHmac, randomBytes, randomUUID, timingSafeEqual } from "node:crypto"
@@ -34,7 +35,7 @@ export async function materialize(
     )
   if (!path.isAbsolute(directory)) throw new Error("Use an absolute project folder path on the server.")
   const target = path.resolve(directory)
-  await fs.mkdir(path.dirname(target), { recursive: true })
+  await Directory.ensure(path.dirname(target))
   const parent = await fs.realpath(path.dirname(target))
   const resolved = path.join(parent, path.basename(target))
   const stage = path.join(parent, `.nova-stage-${randomUUID()}`)

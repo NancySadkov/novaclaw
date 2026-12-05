@@ -27,10 +27,7 @@ const DEAD_CORE_ENTRY = 1007
 const LAPTOP_COMMIT_FREE_BYTES = 25.72 * GB
 
 const planFor = (peakMb: number, headroomBytes: number) =>
-  planForDemand(
-    { commitPeakMb: peakMb, residentPeakMb: peakMb },
-    { commitBytes: headroomBytes, residentBytes: headroomBytes },
-  )
+  planForDemand({ commitPeakMb: peakMb }, { commitBytes: headroomBytes })
 
 describe("requiredBytes — a unit's own peak, not a constant", () => {
   test("scales with the measurement and adds fixed slack", () => {
@@ -82,35 +79,13 @@ describe("planFor — the rungs", () => {
   })
 })
 
-describe("core after the resident measurement — each demand meets its own wall", () => {
-  const CORE_RESIDENT_MB = 4616
-
-  test("core can plan whole when both independent walls clear their matching measurement", () => {
-    const plan = planForDemand(
-      { commitPeakMb: MEASURED.core, residentPeakMb: CORE_RESIDENT_MB },
-      { commitBytes: LAPTOP_COMMIT_FREE_BYTES, residentBytes: 8 * GB },
-    )
-    expect(plan.mode).toBe("whole")
+describe("core is planned against commit, the one wall that predicts a crash", () => {
+  test("core runs whole when commit headroom clears its measured peak, however little RAM is free", () => {
+    expect(planFor(MEASURED.core, LAPTOP_COMMIT_FREE_BYTES).mode).toBe("whole")
   })
 
-  test("NEGATIVE CONTROL — swapping the walls recreates the permanent false sharding", () => {
-    const correct = planForDemand(
-      { commitPeakMb: MEASURED.core, residentPeakMb: CORE_RESIDENT_MB },
-      { commitBytes: LAPTOP_COMMIT_FREE_BYTES, residentBytes: 8 * GB },
-    )
-    const crossed = planForDemand(
-      { commitPeakMb: MEASURED.core, residentPeakMb: CORE_RESIDENT_MB },
-      { commitBytes: 8 * GB, residentBytes: LAPTOP_COMMIT_FREE_BYTES },
-    )
-    expect(correct.mode).toBe("whole")
-    expect(crossed.mode).toBe("sharded")
-  })
-
-  test("either real wall can independently force degradation", () => {
-    const demand = { commitPeakMb: MEASURED.core, residentPeakMb: CORE_RESIDENT_MB }
-    expect(planForDemand(demand, { commitBytes: 25 * GB, residentBytes: 4 * GB }).mode).toBe("sharded")
-    expect(planForDemand(demand, { commitBytes: 25 * GB, residentBytes: 8 * GB }).mode).toBe("whole")
-    expect(planForDemand(demand, { commitBytes: 15 * GB, residentBytes: 8 * GB }).mode).toBe("sharded")
+  test("short commit headroom alone shards it", () => {
+    expect(planFor(MEASURED.core, 15 * GB).mode).toBe("sharded")
   })
 
   test("the dead entry would have run core whole on a nearly empty box — the hazard, kept as a case", () => {
@@ -161,14 +136,14 @@ describe("peakFor — an unprofiled unit is assumed expensive", () => {
 
 describe("unitsThatFit — the actionable half of a refusal", () => {
   test("names the units that would still run right now", () => {
-    const headroom = { commitBytes: 2.2 * GB, residentBytes: 2.2 * GB }
-    const fits = unitsThatFit(MEASURED, {}, ["core", "ui", "novaclaw:server"], headroom)
+    const headroom = { commitBytes: 2.2 * GB }
+    const fits = unitsThatFit(MEASURED, ["core", "ui", "novaclaw:server"], headroom)
     expect(fits).toEqual(["ui"])
   })
 
   test("returns nothing when nothing fits, rather than a misleading suggestion", () => {
-    const headroom = { commitBytes: 100 * MB, residentBytes: 100 * MB }
-    expect(unitsThatFit(MEASURED, {}, ["core", "ui"], headroom)).toEqual([])
+    const headroom = { commitBytes: 100 * MB }
+    expect(unitsThatFit(MEASURED, ["core", "ui"], headroom)).toEqual([])
   })
 })
 

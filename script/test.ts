@@ -26,7 +26,7 @@ import * as MemoryPlan from "./lib/memory-plan"
 import * as PeakSampler from "./lib/peak-sampler"
 import * as PeakSeries from "./lib/peak-series"
 import * as RunSchedule from "./lib/run-schedule"
-import { readFailingNames, readSkipCount, readTestCount } from "./lib/test-output"
+import { readFailingNames, readShardCounts } from "./lib/test-output"
 import { failureExcerpt } from "./lib/failure-excerpt"
 import { isUpstreamWatcherCrash } from "./lib/upstream-crash"
 import { typecheckUnits } from "./lib/typecheck-units"
@@ -46,7 +46,7 @@ const enforceTestMemory = (label: string, ownWorkInFlight = false) => {
   const verdict = check(process.argv, {
     allowOverride: false,
     requireMeasurement: true,
-    minimumFreeBytes: MemoryPlan.MIN_VIABLE_BYTES,
+    minimumCommitBytes: MemoryPlan.MIN_VIABLE_BYTES,
     ownWorkInFlight,
   })
   if (verdict.ok) return
@@ -180,14 +180,12 @@ function reapOrphans(pid: number | undefined, label: string) {
 
 function readPeaks(): {
   commit: MemoryPlan.PeakProfile
-  resident: MemoryPlan.PeakProfile
   deliberatelyAbsent: ReadonlySet<string>
   hostCommitWarnPct: Record<string, number>
 } {
   try {
     const parsed = JSON.parse(readFileSync(join(import.meta.dir, "test-baseline.json"), "utf8")) as {
       peaks?: Record<string, number>
-      workingSets?: Record<string, number>
       peaksDeliberatelyAbsent?: string[]
       hostCommitWarnPct?: Record<string, number>
     }
@@ -195,12 +193,11 @@ function readPeaks(): {
       Object.fromEntries(Object.entries(values ?? {}).filter(([, mb]) => Number.isFinite(mb) && mb > 0))
     return {
       commit: valid(parsed.peaks),
-      resident: valid(parsed.workingSets),
       deliberatelyAbsent: new Set(parsed.peaksDeliberatelyAbsent ?? []),
       hostCommitWarnPct: valid(parsed.hostCommitWarnPct),
     }
   } catch {
-    return { commit: {}, resident: {}, deliberatelyAbsent: new Set(), hostCommitWarnPct: {} }
+    return { commit: {}, deliberatelyAbsent: new Set(), hostCommitWarnPct: {} }
   }
 }
 const peakProfiles = readPeaks()
@@ -214,8 +211,8 @@ const allUnitNames = () => runUnits().map((p) => p.name)
 
 function demandOf(name: string, kind: Kind): MemoryPlan.Demand {
   return kind === "typecheck"
-    ? { commitPeakMb: 4096, residentPeakMb: 4096 }
-    : MemoryPlan.demandFor(peakProfiles.commit, peakProfiles.resident, name)
+    ? { commitPeakMb: 4096 }
+    : MemoryPlan.demandFor(peakProfiles.commit, name)
 }
 
 function headroomOrRefuse(name: string, kind: Kind): MemoryHeadroom {
@@ -224,7 +221,7 @@ function headroomOrRefuse(name: string, kind: Kind): MemoryHeadroom {
   abort(
     2,
     `\n\x1b[31mRefusing to start ${kind} unit ${name}: host memory could not be measured.\x1b[0m\n` +
-      `Neither free RAM nor Windows commit charge could be read, so the harness would only be\n` +
+      `Windows commit charge could not be read, so the harness would only be\n` +
       `guessing that this unit fits.\n\n`,
   )
 }
@@ -235,15 +232,13 @@ function planSolo(name: string, kind: Kind, headroom: MemoryHeadroom): MemoryPla
   if (plan.mode !== "refuse") return plan
 
   const gb = (bytes: number) => `${(bytes / 1024 ** 3).toFixed(1)} GB`
-  const fits = MemoryPlan.unitsThatFit(peakProfiles.commit, peakProfiles.resident, allUnitNames(), headroom)
+  const fits = MemoryPlan.unitsThatFit(peakProfiles.commit, allUnitNames(), headroom)
   const consumers = topConsumers()
   abort(
     2,
     `\n\x1b[31mRefusing to start ${kind} unit ${name}: the machine cannot fit it, even split.\x1b[0m\n` +
       `  commit  ${gb(plan.commitRequiredBytes)} needed / ${gb(headroom.commitBytes)} available` +
       `  (peak ${demand.commitPeakMb} MB)\n` +
-      `  resident ${gb(plan.residentRequiredBytes)} needed / ${gb(headroom.residentBytes)} available` +
-      `  (peak ${demand.residentPeakMb} MB)\n` +
       `  sharded ${gb(MemoryPlan.MIN_VIABLE_BYTES)}  (one shard's floor — peak is nearly flat in file count,` +
       ` so splitting harder does not help)\n` +
       (consumers.length ? `  holding it: ${consumers.join(", ")}\n` : "") +
@@ -529,17 +524,8 @@ async function run(job: Job, sharded: number | undefined, overlapped: () => bool
   else runs.push(await spawnWithUpstreamRetry(name, kind, dir, argv, wallclockMs, memKill))
 
   const captured = runs.map((r) => r.captured).join("\n")
-  const complete = runs.every((r) => r.ok)
-  const perShardSkips = kind === "test" ? runs.map((r) => readSkipCount(r.captured)) : []
-  const perShardCounts = kind === "test" ? runs.map((r) => readTestCount(r.captured)) : []
-  const skipped =
-    kind !== "test" || !complete || perShardSkips.some((s) => s === undefined)
-      ? undefined
-      : perShardSkips.reduce<number>((a, s) => a + (s ?? 0), 0)
-  const testCount =
-    kind !== "test" || !complete || perShardCounts.some((count) => count === undefined)
-      ? undefined
-      : perShardCounts.reduce<number>((a, count) => a + (count ?? 0), 0)
+  const { skipped, testCount } =
+    kind === "test" ? readShardCounts(runs.map((r) => r.captured)) : { skipped: undefined, testCount: undefined }
   const peaks = runs.map((r) => r.peakMb).filter((mb): mb is number => mb !== undefined)
   const sampled = runs.map((r) => r.sampledMb).filter((mb): mb is number => mb !== undefined)
   const foreign = runs.map((r) => r.foreignMb).filter((mb): mb is number => mb !== undefined)
@@ -675,8 +661,7 @@ const reservationFor = (job: Job): RunSchedule.Reservation => {
   return {
     unit: job.name,
     commitBytes: MemoryPlan.reservedBytes(demand.commitPeakMb),
-    residentBytes: MemoryPlan.reservedBytes(demand.residentPeakMb),
-    profiled: peakProfiles.commit[job.name] !== undefined && peakProfiles.resident[job.name] !== undefined,
+    profiled: peakProfiles.commit[job.name] !== undefined,
   }
 }
 

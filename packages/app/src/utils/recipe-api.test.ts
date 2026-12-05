@@ -158,6 +158,9 @@ const CUSTOM_READERS: Record<string, string> = {
     "fails to decode and THROWS, so no emotion set is drawn from nothing; an empty emotion picture is " +
     "an image that does not load, and the capsule shows the emotion as a word.",
   "utils/recipe-api.ts": "Refuses an empty or non-ZIP body outright — the tests above.",
+  "components/settings-v2/dialog-pipeline.tsx":
+    "Saves an adapter's tar archive from the GPU box. An empty body THROWS, so no empty file is saved and reported as saved; " +
+    "the caller shows the download as failed.",
   "utils/novagarb-api.ts":
     "Reads the speech for a chat reply as a WAV Blob. An empty body THROWS (`readSpeech`), so nothing " +
     "silent is ever played as if it were the reply.",

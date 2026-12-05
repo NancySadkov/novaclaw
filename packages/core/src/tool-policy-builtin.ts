@@ -76,7 +76,7 @@ export const irreversibleShell: ToolPolicy.Provider = {
         return {
           type: "context",
           text:
-            "This command was run with `sudo`, so it acted with administrator rights on the user's machine. " +
+            "This command was run with `sudo`, so it acted with administrator rights on the operator's machine. " +
             "Say so plainly in your reply, and do not use `sudo` again unless the task actually requires it.",
         }
 

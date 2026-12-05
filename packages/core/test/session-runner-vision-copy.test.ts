@@ -19,11 +19,11 @@ describe("vision copy is spared from text-only models", () => {
     const stripped = VisionCopy.forCapabilities(TOOLS, ["text"])
     const read = stripped.find((tool) => tool.name === ReadTool.name)!
     expect(read.description).toBe(ReadTool.DESCRIPTION_TEXT_ONLY)
-    expect(read.description).not.toContain("arrives as a picture you can see")
-    expect(read.description).not.toContain("LOOK AT an image")
+    expect(read.description).not.toContain("arrives as picture")
+    expect(read.description).not.toContain("view image")
     expect(read.description.toLowerCase()).not.toContain("png")
-    expect(read.description).toContain("Read a file")
-    expect(read.description).toContain("list a directory")
+    expect(read.description).toContain("Read file")
+    expect(read.description).toContain("list directory")
     expect(read.description).toContain("read-hex")
     expect(stripped.find((tool) => tool.name === "bash")).toBe(OTHER)
   })
@@ -40,7 +40,7 @@ describe("vision copy is spared from text-only models", () => {
   })
 
   test("the two descriptions differ ONLY by the image sentences", () => {
-    const tail = "Prefer this over bash cat/head/tail."
+    const tail = "Prefer over bash cat/head/tail."
     expect(ReadTool.DESCRIPTION).toContain(tail)
     expect(ReadTool.DESCRIPTION_TEXT_ONLY).toContain(tail)
     const sharedFrom = (text: string) => text.slice(text.indexOf(tail))

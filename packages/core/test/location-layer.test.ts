@@ -90,6 +90,7 @@ const deferredCoreTools = [
   "revert",
   "schedule",
   "session",
+  "train",
   "trash",
   "write-hex",
 ]

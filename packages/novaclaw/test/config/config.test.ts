@@ -1,4 +1,4 @@
-import { test, expect, describe, afterEach, beforeEach, spyOn } from "bun:test"
+import { test, expect, describe, afterEach, beforeEach } from "bun:test"
 import { Config as ConfigV2 } from "@novaclaw/core/config"
 import { Effect, Exit, Layer, Option, Schema } from "effect"
 import { NodeFileSystem, NodePath } from "@effect/platform-node"
@@ -15,7 +15,6 @@ import { CrossSpawnSpawner } from "@novaclaw/core/cross-spawn-spawner"
 import { testEffect } from "../lib/effect"
 import path from "path"
 import fs from "fs/promises"
-import os from "os"
 import { pathToFileURL } from "url"
 import { Global } from "@novaclaw/core/global"
 import { Filesystem } from "@/util/filesystem"
@@ -176,24 +175,10 @@ function withProcessEnvs<A, E, R>(entries: Record<string, string | undefined>, e
 }
 
 
-it.instance("loads config with defaults when stores are empty", () =>
+it.instance("loads config with defaults when stores are empty, and no OS username is invented", () =>
   Effect.gen(function* () {
     const config = yield* Config.use.get()
-    expect(config.username).toBeDefined()
-  }),
-)
-
-it.instance("falls back to generic username when system user info is unavailable", () =>
-  Effect.gen(function* () {
-    const userInfo = spyOn(os, "userInfo").mockImplementation(() => {
-      throw Object.assign(new Error("missing passwd entry"), { code: "ENOENT" })
-    })
-    try {
-      const config = yield* Config.use.get()
-      expect(config.username).toBe("user")
-    } finally {
-      userInfo.mockRestore()
-    }
+    expect("username" in config).toBe(false)
   }),
 )
 
@@ -202,14 +187,14 @@ it.instance("serves runtime settings from the settings store", () =>
     yield* withStores(
       Effect.gen(function* () {
         const settings = yield* SettingsConfigStore.Service
-        yield* settings.set("username", "store-user")
+        yield* settings.set("folder_bookmarks", ["store-user"])
         yield* settings.set("snapshots", true)
       }),
     )
     yield* Config.use.invalidate()
 
     const config = yield* Config.use.get()
-    expect(config.username).toBe("store-user")
+    expect(config.folder_bookmarks).toEqual(["store-user"])
     expect(config.snapshots).toBe(true)
 
     const globalView = yield* Config.use.getGlobal()
@@ -295,15 +280,15 @@ it.instance("routes every updateConfig key into the stores — a settings key in
     const consumed = yield* withStores(
       ConfigStoreWrite.apply(
         Schema.decodeUnknownSync(ConfigV2.Info)({
-          username: "nancy",
+          folder_bookmarks: ["nancy"],
         }),
       ),
     )
-    expect(consumed.has("username")).toBe(true)
+    expect(consumed.has("folder_bookmarks")).toBe(true)
     yield* Config.use.invalidate()
 
     const config = yield* Config.use.get()
-    expect(config.username).toBe("nancy")
+    expect(config.folder_bookmarks).toEqual(["nancy"])
   }),
 )
 
@@ -317,12 +302,12 @@ it.instance("gets config directories", () =>
 
 it.effect("imports the global-dir jsonc into the stores on first read — and never reads it again", () =>
   withGlobalConfig(
-    { config: { model: "seeded/model", username: "seeded-user" }, name: "novaclaw.jsonc" },
+    { config: { model: "seeded/model", folder_bookmarks: ["seeded-user"] }, name: "novaclaw.jsonc" },
     ({ dir }) =>
       Effect.gen(function* () {
         const first = yield* Config.use.get().pipe(provideInstanceEffect(dir))
         expect(first.model).toBe("seeded/model")
-        expect(first.username).toBe("seeded-user")
+        expect(first.folder_bookmarks).toEqual(["seeded-user"])
 
         yield* FSUtil.use.remove(path.join(dir, "novaclaw.jsonc"))
         yield* Config.use.invalidate()
@@ -343,14 +328,14 @@ it.instance("a project-directory jsonc is NOT a runtime config source", () =>
     const test = yield* TestInstance
     yield* writeConfigEffect(
       test.directory,
-      schemaConfig({ model: "project/model", username: "project-user" }),
+      schemaConfig({ model: "project/model", folder_bookmarks: ["project-user"] }),
       "novaclaw.json",
     )
     yield* Config.use.invalidate()
 
     const config = yield* Config.use.get()
     expect(config.model).not.toBe("project/model")
-    expect(config.username).not.toBe("project-user")
+    expect(config.folder_bookmarks).not.toEqual(["project-user"])
   }),
 )
 
@@ -364,11 +349,11 @@ describe("NOVACLAW_CONFIG_CONTENT", () => {
         "NOVACLAW_CONFIG_CONTENT",
         JSON.stringify({
           $schema: "https://novaclaw.app/config.json",
-          username: "{env:TEST_CONFIG_VAR}",
+          folder_bookmarks: ["{env:TEST_CONFIG_VAR}"],
         }),
         Effect.gen(function* () {
           const config = yield* Config.use.get()
-          expect(config.username).toBe("test_api_key_12345")
+          expect(config.folder_bookmarks).toEqual(["test_api_key_12345"])
         }),
       ),
     ),
@@ -382,11 +367,11 @@ describe("NOVACLAW_CONFIG_CONTENT", () => {
         "NOVACLAW_CONFIG_CONTENT",
         JSON.stringify({
           $schema: "https://novaclaw.app/config.json",
-          username: "{file:./api_key.txt}",
+          folder_bookmarks: ["{file:./api_key.txt}"],
         }),
         Effect.gen(function* () {
           const config = yield* Config.use.get()
-          expect(config.username).toBe("secret_key_from_file")
+          expect(config.folder_bookmarks).toEqual(["secret_key_from_file"])
         }),
       )
     }),
@@ -432,7 +417,7 @@ it.instance("managed settings override ordinary settings but not the store-backe
         const agents = yield* AgentConfigStore.Service
         yield* agents.setDefault("user-agent")
         const settings = yield* SettingsConfigStore.Service
-        yield* settings.set("username", "testuser")
+        yield* settings.set("folder_bookmarks", ["testuser"])
       }),
     )
     yield* Config.use.invalidate()
@@ -445,7 +430,7 @@ it.instance("managed settings override ordinary settings but not the store-backe
     const config = yield* Config.use.get()
     expect(config.model).toBe("managed/model")
     expect(config.default_agent).toBe("user-agent")
-    expect(config.username).toBe("testuser")
+    expect(config.folder_bookmarks).toEqual(["testuser"])
   }),
 )
 
@@ -454,17 +439,17 @@ it.instance("managed settings override store provider filters", () =>
     yield* withStores(
       Effect.gen(function* () {
         const settings = yield* SettingsConfigStore.Service
-        yield* settings.set("username", "from-store")
+        yield* settings.set("folder_bookmarks", ["from-store"])
       }),
     )
     yield* Config.use.invalidate()
     yield* writeManagedSettingsEffect({
       $schema: "https://novaclaw.app/config.json",
-      username: "from-managed",
+      folder_bookmarks: ["from-managed"],
     })
 
     const config = yield* Config.use.get()
-    expect(config.username).toBe("from-managed")
+    expect(config.folder_bookmarks).toEqual(["from-managed"])
   }),
 )
 
@@ -725,7 +710,6 @@ describe("NOVACLAW_DISABLE_PROJECT_CONFIG", () => {
         Effect.gen(function* () {
           const config = yield* Config.use.get()
           expect(config.snapshots).toBe(false)
-          expect(config.username).toBeDefined()
         }),
       )
     }),
@@ -820,14 +804,14 @@ test("parseManagedPlist parses a settings key", async () => {
       await ConfigManaged.parseManagedPlist(
         JSON.stringify({
           $schema: "https://novaclaw.app/config.json",
-          username: "from-plist",
+          folder_bookmarks: ["from-plist"],
         }),
       ),
       "test:mobileconfig",
     ),
     "test:mobileconfig",
   )
-  expect(config.username).toBe("from-plist")
+  expect(config.folder_bookmarks).toEqual(["from-plist"])
 })
 
 test("parseManagedPlist handles empty config", async () => {

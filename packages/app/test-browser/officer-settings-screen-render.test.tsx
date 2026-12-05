@@ -64,7 +64,7 @@ function mount(options: {
   host = document.createElement("div")
   document.body.appendChild(host)
 
-  const connection = { url: "http://localhost:4096", http: "http://localhost:4096" }
+  const connection = { url: "http://localhost:4096", http: { url: "http://localhost:4096" } }
   const agentsCache = {
     list: () => options.agents,
     loading: () => options.agents === undefined,
@@ -307,7 +307,7 @@ describe("Officer Settings screen renders", () => {
     )
 
     const mind = document.querySelector('[data-section="model"][data-settings-tab="mind"]')
-    expect(mind?.textContent).not.toContain("Emotions steer the next sentence")
+    expect(mind?.textContent).not.toContain("prompt.features.affective.title")
     expect(mind?.textContent).not.toContain("agentConfig.mode.interactive")
     expect(mind?.textContent).not.toContain("Goal")
     expect(mind?.textContent).not.toContain("agentConfig.superior")
@@ -319,10 +319,8 @@ describe("Officer Settings screen renders", () => {
     expect(selectText(mode!)).toBe("agentConfig.mode.interactive")
     expect((work?.querySelector('input[type="radio"]') ?? null) === null).toBe(true)
     expect(work?.textContent).not.toContain("Goal")
-    expect(work?.textContent).toContain("Unanswered message reminders")
-    const reminders = [...(work?.querySelectorAll("label") ?? [])]
-      .find((label) => label.textContent?.includes("Unanswered message reminders"))
-      ?.querySelector<HTMLInputElement>('input[type="checkbox"]')
+    expect(work?.textContent).toContain("agentConfig.unansweredReminders")
+    const reminders = work?.querySelector<HTMLInputElement>('[data-field="unanswered-reminders"] input[type="checkbox"]')
     expect(reminders?.checked).toBe(true)
     reminders?.click()
     const interval = work?.querySelector<HTMLInputElement>('input[aria-label="Colleague message interval in minutes"]')
@@ -339,7 +337,7 @@ describe("Officer Settings screen renders", () => {
     expect(document.querySelector('[data-section="strict"][data-settings-tab="quality"]')).not.toBeNull()
     expect(document.querySelector('[data-section="affective"][data-settings-tab="mind"]')).not.toBeNull()
     expect(document.querySelector('[data-section="strict"]')?.textContent).toContain("agentConfig.strict")
-    expect(document.querySelector('[data-section="affective"]')?.textContent).toContain("Emotions steer the next sentence")
+    expect(document.querySelector('[data-section="affective"]')?.textContent).toContain("prompt.features.affective.title")
     expect(document.querySelector('[data-section="introspection"]')).toBeNull()
 
     expect(document.querySelector('[data-section="nudges"][data-settings-tab="nudges"]')).not.toBeNull()
@@ -876,7 +874,7 @@ test("scratch cleanup can be switched off; the days field then goes away and the
   const writes: unknown[] = []
   mount({ agents: [AGENT], write: (patch) => writes.push(patch) })
   await settle()
-  const toggle = document.querySelector<HTMLInputElement>('[data-section="scratch-horizon"] [data-field="scratch-cleanup"]')!
+  const toggle = document.querySelector<HTMLInputElement>('[data-section="scratch-horizon"] [data-field="scratch-cleanup"] input')!
   expect(toggle.checked).toBe(true)
   toggle.checked = false
   toggle.dispatchEvent(new Event("change", { bubbles: true }))
@@ -891,7 +889,7 @@ test("a stored opt-out reloads as switched off", async () => {
   mount({ agents: [{ ...AGENT, config: { scratchCleanup: false } }] })
   await settle()
   expect(
-    document.querySelector<HTMLInputElement>('[data-section="scratch-horizon"] [data-field="scratch-cleanup"]')!.checked,
+    document.querySelector<HTMLInputElement>('[data-section="scratch-horizon"] [data-field="scratch-cleanup"] input')!.checked,
   ).toBe(false)
 })
 
@@ -1012,26 +1010,28 @@ test("Delivery offers the studio's default voice or one specific voice, grouped 
   }
 })
 
-test("Mind opens with the model, then viscerals; personality lives on Profile", async () => {
+test("Mind opens with the model; viscerals have their own tab; personality lives on Profile", async () => {
   mount({ agents: [AGENT] })
   await settle()
   const mind = [...document.querySelectorAll<HTMLElement>('[data-settings-tab="mind"][data-section]')].map(
     (section) => section.dataset["section"],
   )
-  expect(mind.slice(0, 2)).toEqual(["model", "visceral-mode"])
+  expect(mind[0]).toBe("model")
+  expect(mind).not.toContain("visceral-mode")
+  expect(document.querySelector('[data-section="visceral-mode"]')?.getAttribute("data-settings-tab")).toBe("viscerals")
   expect(mind).not.toContain("personality")
   expect(document.querySelector('[data-section="personality"]')?.getAttribute("data-settings-tab")).toBe("profile")
 })
 
-test("Mind carries the Visceral mode switch, which saves its own setting", async () => {
+test("Viscerals carries the Visceral mode switch, which saves its own setting", async () => {
   const writes: unknown[] = []
   mount({ agents: [AGENT], write: (patch) => writes.push(patch) })
   await settle()
-  expect(document.querySelector('[data-section="visceral-mode"][data-settings-tab="mind"]')).not.toBeNull()
-  const mindTab = [...document.querySelectorAll<HTMLButtonElement>("nav button")].find(
-    (button) => button.textContent?.trim() === "Mind",
+  expect(document.querySelector('[data-section="visceral-mode"][data-settings-tab="viscerals"]')).not.toBeNull()
+  const visceralsTab = [...document.querySelectorAll<HTMLButtonElement>("nav button")].find(
+    (button) => button.textContent?.trim() === "Viscerals",
   )
-  mindTab!.click()
+  visceralsTab!.click()
   await settle()
   await settle()
   const control = document.querySelector<HTMLElement>('[data-action="officer-visceral-mode"]')
@@ -1042,37 +1042,37 @@ test("Mind carries the Visceral mode switch, which saves its own setting", async
   expect(writes.at(-1)).toEqual({ agents: { [AGENT.id]: { visceralMode: true } } })
 })
 
-test("Mind lets a visceral colleague feel touches in thoughts or as a feel tool, in thoughts by default", async () => {
+test("Viscerals lets a visceral colleague feel touches in thoughts or as a feel tool, in thoughts by default", async () => {
   const writes: unknown[] = []
   mount({
     agents: [{ ...AGENT, config: { ...(AGENT as { config?: object }).config, visceralMode: true } }],
     write: (patch) => writes.push(patch),
   })
   await settle()
-  const mindTab = [...document.querySelectorAll<HTMLButtonElement>("nav button")].find(
-    (button) => button.textContent?.trim() === "Mind",
+  const visceralsTab = [...document.querySelectorAll<HTMLButtonElement>("nav button")].find(
+    (button) => button.textContent?.trim() === "Viscerals",
   )
-  mindTab!.click()
+  visceralsTab!.click()
   await settle()
   await settle()
   const arrival = document.querySelector<HTMLElement>('[data-action="officer-touch-arrival"]')
   expect(arrival, "Touches arrive is offered once Visceral mode is on").not.toBeNull()
-  expect(selectText(arrival!)).toBe("officer.mind.visceral.arrival.thought")
-  await chooseText(arrival!, "officer.mind.visceral.arrival.tool")
+  expect(selectText(arrival!)).toBe("officer.viscerals.arrival.thought")
+  await chooseText(arrival!, "officer.viscerals.arrival.tool")
   expect(writes.at(-1)).toEqual({ agents: { [AGENT.id]: { touchArrival: "tool" } } })
 })
 
-test("Mind saves a visceral colleague's world actions as clean verbs", async () => {
+test("Viscerals saves a visceral colleague's world actions as clean verbs", async () => {
   const writes: unknown[] = []
   mount({
     agents: [{ ...AGENT, config: { ...(AGENT as { config?: object }).config, visceralMode: true } }],
     write: (patch) => writes.push(patch),
   })
   await settle()
-  const mindTab = [...document.querySelectorAll<HTMLButtonElement>("nav button")].find(
-    (button) => button.textContent?.trim() === "Mind",
+  const visceralsTab = [...document.querySelectorAll<HTMLButtonElement>("nav button")].find(
+    (button) => button.textContent?.trim() === "Viscerals",
   )
-  mindTab!.click()
+  visceralsTab!.click()
   await settle()
   await settle()
   const field = document.querySelector<HTMLElement>('[data-action="officer-world-actions"]')
@@ -1082,6 +1082,72 @@ test("Mind saves a visceral colleague's world actions as clean verbs", async () 
   input.dispatchEvent(new Event("change", { bubbles: true }))
   await settle()
   expect(writes.at(-1)).toEqual({ agents: { [AGENT.id]: { worldActions: ["cover", "steer"] } } })
+})
+
+test("Diary keeps a visceral colleague's diary on by default, shows how many pages it holds, erases them only once confirmed, and saves switching it off", async () => {
+  const writes: unknown[] = []
+  const asked: { url: string; method: string }[] = []
+  const realFetch = globalThis.fetch
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input instanceof Request ? input.url : input)
+    const method = (input instanceof Request ? input.method : init?.method) ?? "GET"
+    asked.push({ url, method })
+    const located = (data: unknown) =>
+      new Response(JSON.stringify({ location: { directory: "C:\\work", root: "C:\\work", origin: "test" }, data }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      })
+    if (url.includes("/diary") && method === "DELETE") return located({ erased: 2 })
+    return url.includes("/diary")
+      ? located({ format: "novaclaw.diary/1", pages: [{ day: "2026-11-21", text: "a" }, { day: "2026-11-22", text: "b" }] })
+      : new Response("{}", { status: 404 })
+  }) as unknown as typeof fetch
+  try {
+    mount({
+      agents: [{ ...AGENT, config: { ...(AGENT as { config?: object }).config, visceralMode: true } }],
+      write: (patch) => writes.push(patch),
+    })
+    await settle()
+    const diaryTab = [...document.querySelectorAll<HTMLButtonElement>("nav button")].find(
+      (button) => button.textContent?.trim() === "Diary",
+    )
+    diaryTab!.click()
+    await settle()
+    await settle()
+    await settle()
+    const control = document.querySelector<HTMLElement>('[data-action="officer-visceral-diary"]')
+    expect(control, "the diary has its own tab").not.toBeNull()
+    const input = (control!.matches("input") ? control : control!.querySelector("input")) as HTMLInputElement | null
+    expect(input?.checked ?? control!.getAttribute("aria-checked") === "true", "the diary starts on").toBe(true)
+    for (let tries = 0; tries < 40 && !asked.some((call) => call.url.includes("/diary")); tries++) await settle()
+    await settle()
+    expect(document.querySelector('[data-action="officer-diary-export"]')).not.toBeNull()
+    expect(asked.some((call) => call.url.includes(`/api/agent/${AGENT.id}/diary`))).toBe(true)
+    expect(document.querySelector('[data-slot="officer-diary-count"]')).not.toBeNull()
+    expect(document.querySelector<HTMLButtonElement>('[data-action="officer-diary-erase"]')?.disabled, "erase is open once pages are held").toBe(false)
+    const compaction = document.querySelector<HTMLElement>('[data-action="officer-compaction-diary"]')
+    const compactionInput = (compaction!.matches("input") ? compaction : compaction!.querySelector("input")) as HTMLInputElement
+    expect(compactionInput.value).toBe("3")
+    compactionInput.value = "5"
+    compactionInput.dispatchEvent(new Event("change", { bubbles: true }))
+    await settle()
+    expect(writes.at(-1)).toEqual({ agents: { [AGENT.id]: { compactionDiaryLines: 5 } } })
+    document.querySelector<HTMLElement>('[data-action="officer-diary-erase"]')!.click()
+    await settle()
+    expect(asked.some((call) => call.method === "DELETE"), "nothing is erased before the user confirms").toBe(false)
+    const confirmButton = [...document.querySelectorAll<HTMLButtonElement>("button")].find(
+      (button) => button.textContent?.trim() === "officer.diary.erase" && button.dataset["action"] !== "officer-diary-erase",
+    )
+    expect(confirmButton, "erasing asks first").not.toBeUndefined()
+    confirmButton!.click()
+    for (let tries = 0; tries < 40 && !asked.some((call) => call.method === "DELETE"); tries++) await settle()
+    expect(asked.some((call) => call.method === "DELETE" && call.url.includes(`/api/agent/${AGENT.id}/diary`))).toBe(true)
+    ;(input ?? control!).click()
+    await settle()
+    expect(writes.at(-1)).toEqual({ agents: { [AGENT.id]: { visceralDiary: false } } })
+  } finally {
+    globalThis.fetch = realFetch
+  }
 })
 
 test("Delivery carries the visual, emoji and touch switches, each off its tab until opened and each saving its own setting", async () => {

@@ -13,7 +13,10 @@ export const name = "projects"
 export const metadata = {
   sideEffect: "non-idempotent",
   description:
-    "Nova manages the workgroup's projects here. List projects and officers, create or edit an objective, ordered phases and an optional absolute server directory (null clears the folder), assign an officer to one project (null releases them), mark phases pending or complete, pause/resume, or delete a project. Phase IDs must be unique stable strings. Edit and delete require the current revision from list. Assignments deliver the objective, plan and folder to the officer's chat. Pausing holds assigned officers and their workers at the next safe step; resuming preserves individual pauses. Nova oversees every project and is not assigned to one. Nova manages all projects. Project managers can list their own project and edit its plan or mark its phases; other officers report progress to their superior.",
+    "Manage workgroup projects: objective, ordered phases, absolute server folder (null clears), officer assignment (null releases), phase status, pause/resume, delete. " +
+    "Phase ids unique and stable. Edit, delete need current revision from list. Assignment sends objective, plan, folder to officer's chat. " +
+    "Pause holds officers and workers at next safe step; resume keeps individual pauses. " +
+    "Nova manages all, never assigned. Project manager: list own project, edit plan, mark phases. Others report to superior",
   input: WorkProject.Command,
   output: WorkProject.Snapshot,
 } as const

@@ -1,3 +1,4 @@
+import { Directory } from "@novaclaw/core/util/directory"
 import fs from "node:fs"
 import path from "path"
 import { writeHeapSnapshot } from "node:v8"
@@ -60,7 +61,7 @@ export function start() {
     const file = path.join(home, `heap-${process.pid}-${new Date().toISOString().replace(/[:.]/g, "")}.heapsnapshot`)
     await Promise.resolve()
       .then(() => {
-        fs.mkdirSync(home, { recursive: true })
+        Directory.ensureSync(home)
         prune(home, KEEP - 1)
         writeHeapSnapshot(file)
       })

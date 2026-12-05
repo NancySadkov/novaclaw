@@ -39,48 +39,6 @@ export interface AnswerPart {
   readonly text?: string
 }
 
-export interface ToolWorkPart extends AnswerPart {
-  readonly id: string
-}
-
-export interface NestedToolWork<T extends ToolWorkPart> {
-  readonly reasoningByTool: ReadonlyMap<string, readonly Extract<T, { readonly type: "reasoning" }>[]>
-  readonly nestedReasoningIDs: ReadonlySet<string>
-  readonly profilingToolID: string | undefined
-}
-
-export function nestToolWork<T extends ToolWorkPart>(parts: readonly T[]): NestedToolWork<T> {
-  type Reasoning = Extract<T, { readonly type: "reasoning" }>
-  const reasoningByTool = new Map<string, readonly Reasoning[]>()
-  const nestedReasoningIDs = new Set<string>()
-  let pending: Reasoning[] = []
-  let lastTool: T | undefined
-  let profilingToolID: string | undefined
-
-  for (const part of parts) {
-    if (part.type === "reasoning") {
-      if ((part.text ?? "").trim()) pending.push(part as Reasoning)
-      continue
-    }
-    if (part.type !== "tool") continue
-
-    lastTool = part
-    profilingToolID ??= part.id
-    if (pending.length === 0) continue
-    reasoningByTool.set(part.id, pending)
-    for (const reasoning of pending) nestedReasoningIDs.add(reasoning.id)
-    pending = []
-  }
-
-  if (lastTool !== undefined && pending.length > 0) {
-    const existing = reasoningByTool.get(lastTool.id) ?? []
-    reasoningByTool.set(lastTool.id, [...existing, ...pending])
-    for (const reasoning of pending) nestedReasoningIDs.add(reasoning.id)
-  }
-
-  return { reasoningByTool, nestedReasoningIDs, profilingToolID }
-}
-
 export function answerStart(content: readonly AnswerPart[]): number {
   let start = content.length
   for (let i = content.length - 1; i >= 0; i--) {
@@ -127,4 +85,8 @@ export function foldClosing<T>(input: {
   if (input.running || !input.completed || !input.hasWork) return undefined
   if (!input.hasAnswer && input.outcome === undefined) return undefined
   return input.closing
+}
+
+export function turnIdentity<T extends { readonly id: string }>(group: TurnGroup<T>): string {
+  return group.lead?.id ?? group.body[0]?.id ?? ""
 }
