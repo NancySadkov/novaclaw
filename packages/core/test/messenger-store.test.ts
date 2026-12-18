@@ -85,6 +85,38 @@ describe("MessengerStore", () => {
     }),
   )
 
+  it.effect("history keeps both directions, knows a sender only by what passed, and trims each chat to its newest lines", () =>
+    Effect.gen(function* () {
+      const store = yield* MessengerStore.Service
+      const account = yield* store.createAccount({ agentID: "nova", driverID: "fake", label: "history", enabled: true, settings: {} })
+      const stranger = { accountID: account.id, chatID: "dm-9", senderID: "u9", direct: true }
+      expect(yield* store.hasHistory(stranger)).toBe(false)
+
+      const first = { accountID: account.id, chatID: "dm-9", messageID: "m1", senderID: "u9", author: "Jason", direction: "in" as const, text: "hi", at: 1_000 }
+      yield* store.recordMessage(first)
+      yield* store.recordMessage(first)
+      expect(yield* store.hasHistory({ ...stranger, messageID: "m1" })).toBe(false)
+      expect(yield* store.hasHistory(stranger)).toBe(true)
+      expect(yield* store.hasHistory({ ...stranger, senderID: "u10", direct: false })).toBe(false)
+
+      yield* store.recordMessage({ accountID: account.id, chatID: "dm-9", direction: "out", text: "who is this?", at: 2_000 })
+      expect(yield* store.hasHistory({ ...stranger, senderID: "u10" })).toBe(true)
+      const lines = yield* store.history({ accountID: account.id, chatID: "dm-9", limit: 10 })
+      expect(lines.map((line) => [line.direction, line.author, line.text])).toEqual([
+        ["in", "Jason", "hi"],
+        ["out", undefined, "who is this?"],
+      ])
+
+      for (let index = 0; index < MessengerStore.HISTORY_KEPT + 5; index++)
+        yield* store.recordMessage({ accountID: account.id, chatID: "group-1", senderID: `s${index}`, author: "x", direction: "in", text: `line ${index}`, at: 10_000 + index })
+      const kept = yield* store.history({ accountID: account.id, chatID: "group-1", limit: MessengerStore.HISTORY_KEPT + 50 })
+      expect(kept).toHaveLength(MessengerStore.HISTORY_KEPT)
+      expect(kept[0]?.text).toBe("line 5")
+      expect(kept.at(-1)?.text).toBe(`line ${MessengerStore.HISTORY_KEPT + 4}`)
+      expect(yield* store.history({ accountID: account.id, chatID: "dm-9", limit: 10 })).toHaveLength(2)
+    }),
+  )
+
   it.effect("accounts round-trip, patch, and list", () =>
     Effect.gen(function* () {
       const store = yield* MessengerStore.Service

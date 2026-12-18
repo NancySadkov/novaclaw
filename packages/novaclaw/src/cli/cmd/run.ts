@@ -17,6 +17,7 @@ import type { ToolPart } from "./run/types"
 import { resolveRunRoot } from "./run/root"
 import { FormatError, FormatUnknownError } from "../error"
 import { SessionStatusEvent } from "@novaclaw/schema/session-status-event"
+import { readerText } from "@novaclaw/core/session/automated-echo"
 
 type ModelInput = string
 
@@ -686,7 +687,7 @@ export const RunCommand = effectCmd({
 
             if (event.type === "session.next.text.ended") {
               if (emit("text", { text: event.data.text })) continue
-              const text = event.data.text.trim()
+              const text = readerText(event.data.text).trim()
               if (!text) continue
               if (!process.stdout.isTTY) {
                 process.stdout.write(text + EOL)

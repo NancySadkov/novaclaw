@@ -8,7 +8,7 @@ import type { ReasoningBudget } from "./reasoning-budget"
 
 export const oneWay = <E, R>(
   stream: Stream.Stream<LLMEvent, E, R>,
-  viscera: Pick<ReasoningBudget.Viscera, "arity" | "run">,
+  viscera: Pick<ReasoningBudget.Viscera, "arity" | "run" | "writing">,
 ): Stream.Stream<LLMEvent, E, R> => {
   const scanners: Record<ReasoningBudget.Channel, VisceralScan.Scanner> = {
     thinking: VisceralScan.scanner(new Map([...viscera.arity, [Visceral.RESULT, 1]])),
@@ -54,6 +54,7 @@ export const oneWay = <E, R>(
       if (LLMEvent.is.textDelta(event)) {
         textID = event.id
         const found = scanned("speaking", event.text)
+        viscera.writing?.(scanners.speaking.open())
         const shown: LLMEvent[] = found.visible === "" ? [] : [LLMEvent.textDelta({ id: event.id, text: found.visible })]
         return Stream.unwrap(ran("speaking", found.calls).pipe(Effect.as(Stream.fromIterable(shown))))
       }

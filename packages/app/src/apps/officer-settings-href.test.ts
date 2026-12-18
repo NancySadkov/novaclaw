@@ -48,3 +48,10 @@ describe("every officer settings tab can be seen", () => {
     expect(missing).toEqual([])
   })
 })
+
+test("every officer settings tab has the stylesheet rule that shows its panel, and no rule names a tab that is gone", async () => {
+  const css = await Bun.file(path.join(SRC, "index.css")).text()
+  const shown = [...css.matchAll(/\.agent-settings-panels\[data-active-tab="([\w-]+)"\] \[data-settings-tab="([\w-]+)"\]/g)]
+  for (const [, active, panel] of shown) expect(panel).toBe(active)
+  expect(shown.map(([, active]) => active).sort()).toEqual([...OFFICER_SETTINGS_TABS].sort())
+})

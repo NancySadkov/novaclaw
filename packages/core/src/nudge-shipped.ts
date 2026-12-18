@@ -48,11 +48,6 @@ export const SHIPPED_TEXTS: Readonly<Record<string, readonly string[]>> = {
     "Project already has <COUNT> .md files. Either create under ./tmp or prune the existing ones.",
     "Project already has #<COUNT> .md files. Either create under ./tmp or prune the existing ones.",
   ],
-  "builtin-new-day": [
-    "Today is $(date '+%Y-%m-%d %A').",
-    "A new local calendar day has begun. If the exact date matters, read the clock with a tool instead of relying on prompt context.",
-    "Today is #<DATE>, #<WEEKDAY>.",
-  ],
   "builtin-project-cleanup": [
     "1. Clean up all files in ./tmp, older than 3 days.\n2. Move files from ./attic to ./tmp\n3. Review project files, then move the obsolete/temporary/unrelated-to-project files to ./attic.",
   ],

@@ -5,7 +5,7 @@ import { ProviderV2 } from "@novaclaw/core/provider"
 import { SessionMessage } from "@novaclaw/core/session/message"
 import { visceralCallID } from "@novaclaw/core/session/notice"
 import { ConversationExport } from "@novaclaw/core/train/conversation-export"
-import * as TrainPersona from "@novaclaw/core/train/persona"
+import { Genome, GenomeTemplate } from "@novaclaw/core/genome"
 
 const created = DateTime.makeUnsafe(0)
 const ELARA = { id: ModelV2.ID.make("elara"), providerID: ProviderV2.ID.make("spark") }
@@ -43,32 +43,34 @@ const replied = (id: string, model: typeof ELARA) =>
 describe("a chat exported as a training conversation", () => {
   test("it is what the colleague saw: reasoning apart, the call ending its turn, the outcome as the next turn", () => {
     const conversation = ConversationExport.conversationOf([asked, replied("msg_counted", ELARA)], "Counting")
-    expect(conversation).toEqual({
-      note: "Counting",
-      messages: [
-        { role: "user", content: "how many?" },
-        { role: "assistant", content: `I will count them.\n\n~shell(${command})~`, reasoning_content: "Count them." },
-        { role: "user", content: "~shell~ Output:\n```\n1\n```" },
-      ],
-    })
+    expect(conversation).toEqual([
+      "note:Counting",
+      "system_prompt",
+      "mate:how many?",
+      "reason:Count them.",
+      `you:I will count them.\n\n~shell(${command})~`,
+      "mate:~shell~ Output:\n```\n1\n```",
+    ])
   })
 
   test("a turn written by an earlier model keeps its reasoning as reasoning, not as words", () => {
-    const [, turn] = ConversationExport.conversationOf([asked, replied("msg_older", OLDER)], "Older").messages
-    expect(turn).toMatchObject({ role: "assistant", reasoning_content: "Count them." })
-    expect((turn as { content: string }).content).not.toContain("Count them.")
+    const segment = ConversationExport.conversationOf([asked, replied("msg_older", OLDER)], "Older")
+    expect(segment).toContain("reason:Count them.")
+    expect(segment.find((element) => element.startsWith("you:"))).not.toContain("Count them.")
   })
 
-  test("the file is a persona the trainer and the dataset editor accept", () => {
+  test("the file is a genome the trainer and the genome editor accept", () => {
     const document = ConversationExport.document({
       agentName: "Elara",
       userName: "Nancy",
       conversation: ConversationExport.conversationOf([asked, replied("msg_counted", ELARA)], "Counting"),
       exported: 1,
     })
-    const read = TrainPersona.read(document)
+    const read = Genome.sectionsRead(document as unknown as Record<string, unknown>, "Nancy")
     if (!read.ok) throw new Error(read.error)
-    expect(read.persona.conversations).toHaveLength(1)
-    expect(read.persona.conversations[0]!.messages.map((message) => message.role)).toEqual(["user", "assistant", "user"])
+    expect(read.value.sections[0]!.examples).toHaveLength(1)
+    expect(read.value.sections[0]!.examples[0]!.example.messages.map((message) => message.role)).toEqual(["user", "assistant", "user"])
+    expect(document.variables).toEqual(GenomeTemplate.nameVariables("Elara", "Nancy"))
+    expect(document).not.toHaveProperty("agent_name")
   })
 })

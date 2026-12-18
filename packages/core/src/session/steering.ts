@@ -24,7 +24,6 @@ export type Interjection =
   | "failure-streak"
   | "interjection"
   | "jail"
-  | "nudge"
   | "provider-recovery"
   | "queued-work"
   | "reaction"

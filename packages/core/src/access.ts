@@ -67,9 +67,13 @@ export const pluginDoors = (configDir: string): readonly string[] =>
 
 export const harnessScratch = (): readonly string[] => [Global.Path.tmp, path.join(Global.Path.data, "tool-output")]
 
+export const Folders = AccessRequest.Folders
+export type Folders = AccessRequest.Folders
+
 export interface Interface {
   readonly check: (request: Request) => Effect.Effect<void, DeniedError | SessionV2.NotFoundError>
   readonly fullAccess: (sessionID: SessionV2.ID, agent?: AgentV2.ID) => Effect.Effect<boolean, SessionV2.NotFoundError>
+  readonly folders: (sessionID: SessionV2.ID, agent?: AgentV2.ID) => Effect.Effect<Folders, SessionV2.NotFoundError>
 }
 
 export class Service extends Context.Service<Service, Interface>()("@novaclaw/v2/Access") {}
@@ -108,13 +112,24 @@ export const layer = Layer.effect(
       return (yield* agents.resolve(owner))?.fullAccess === true
     })
 
+    const folders = Effect.fn("Access.folders")(function* (sessionID: SessionV2.ID, agent?: AgentV2.ID) {
+      const full = yield* fullAccess(sessionID, agent)
+      const { own, owner } = yield* officers(sessionID, agent)
+      const scratch = [...new Set([own, owner].flatMap((id) => (id === undefined ? [] : [String(id)])))].map((id) =>
+        Scratch.forAgent(id),
+      )
+      const allowed = [project, ...scratch]
+      return { directory: project, full, folders: allowed, roots: [...allowed, ...harnessScratch()], doors }
+    })
+
     const check = Effect.fn("Access.check")(function* (request: Request) {
+      const open = yield* folders(request.sessionID, request.agent)
       if (request.need === "write") {
-        const door = request.subjects.find((subject) => inside(doors, subject))
+        const door = request.subjects.find((subject) => inside(open.doors, subject))
         if (door !== undefined)
           return yield* new DeniedError({ need: request.need, subjects: [door], reason: "plugin-door", folders: [] })
       }
-      if (yield* fullAccess(request.sessionID, request.agent)) return
+      if (open.full) return
       if (request.need === "privileged")
         return yield* new DeniedError({
           need: request.need,
@@ -122,19 +137,13 @@ export const layer = Layer.effect(
           reason: "full-access-required",
           folders: [],
         })
-      const { own, owner } = yield* officers(request.sessionID, request.agent)
-      const scratch = [...new Set([own, owner].flatMap((id) => (id === undefined ? [] : [String(id)])))].flatMap((id) =>
-        [Scratch.forAgent(id)],
-      )
-      const folders = [project, ...scratch]
-      const roots = [...folders, ...harnessScratch()]
       const attachments = new Set(request.need === "read" ? (request.attachments ?? []) : [])
-      const outside = request.subjects.filter((subject) => !inside(roots, subject) && !attachments.has(subject))
+      const outside = request.subjects.filter((subject) => !inside(open.roots, subject) && !attachments.has(subject))
       if (outside.length > 0)
-        return yield* new DeniedError({ need: request.need, subjects: outside, reason: "outside-folders", folders })
+        return yield* new DeniedError({ need: request.need, subjects: outside, reason: "outside-folders", folders: [...open.folders] })
     })
 
-    return Service.of({ check, fullAccess })
+    return Service.of({ check, fullAccess, folders })
   }),
 )
 

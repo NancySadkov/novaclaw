@@ -34,6 +34,7 @@ export {
 } from "./protocols/utils/truncated-args"
 export { recoverToolCallsFromText, resolveToolName } from "./protocols/utils/tool-recovery"
 export type { RecoveredCall } from "./protocols/utils/tool-recovery"
+export { TokenScores } from "./protocols/utils/token-scores"
 export { Tool, ToolFailure, toDefinitions } from "./tool"
 export { ToolRuntime } from "./tool-runtime"
 export type { DispatchResult as ToolDispatchResult, ToolSettlement } from "./tool-runtime"

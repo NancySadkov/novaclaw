@@ -52,6 +52,7 @@ import * as OperatorName from "@novaclaw/core/operator/name"
 import { OfficerTrain } from "@/components/settings-v2/officer-train"
 import { OfficerDiary, OfficerEmojiDelivery, OfficerEmotionWords, OfficerTouchDelivery, OfficerVisceralMode, OfficerVisualDelivery } from "@/components/settings-v2/officer-delivery"
 import { OfficerEmotions } from "@/components/settings-v2/officer-emotions"
+import { OfficerFeelings, feelsEmotions } from "@/components/settings-v2/officer-feelings"
 import { type OfficerSettingsTab } from "@/apps/officer-settings-href"
 import {
   CORE_TOOLS,
@@ -75,7 +76,6 @@ import {
 } from "@/components/model-taxonomy"
 
 const MODE_CHOICES = ["interactive", "agent", "chat", "human"] as const
-const WAIT_REPLY_AS = ["note", "user"] as const
 type OfficerMode = (typeof MODE_CHOICES)[number]
 
 const mergeDraft = (stored: Record<string, unknown>, touched: Record<string, unknown>): Record<string, unknown> => {
@@ -172,7 +172,6 @@ export function OfficerSettingsScreen(props: {
   const [exitReminders, setExitReminders] = createSignal<boolean | undefined>()
   const [waitForInput, setWaitForInput] = createSignal<boolean | undefined>()
   const [waitReply, setWaitReply] = createSignal<string | undefined>()
-  const [waitReplyAs, setWaitReplyAs] = createSignal<"note" | "user" | undefined>()
   const [colleagueMessageIntervalMinutes, setColleagueMessageIntervalMinutes] = createSignal<string | undefined>()
   const [needsTaxonomy, setNeedsTaxonomy] = createSignal<string | undefined>()
   const [superior, setSuperior] = createSignal<string | undefined>()
@@ -204,6 +203,7 @@ export function OfficerSettingsScreen(props: {
   const [saving, setSaving] = createSignal(false)
   type SettingsTab = OfficerSettingsTab
   const [activeTab, setActiveTab] = createSignal<SettingsTab>(props.initialTab ?? "work")
+  const [feelingsPage, setFeelingsPage] = createSignal<"feelings" | "emotions">("feelings")
   const desktopSettings = createMediaQuery("(min-width: 768px)")
   let tabList: HTMLElement | undefined
   createEffect(() => {
@@ -215,7 +215,8 @@ export function OfficerSettingsScreen(props: {
   const hasStats = () => !owner() && postureValue() !== "human"
   createEffect(() => {
     if (activeTab() === "stats" && !hasStats()) setActiveTab("work")
-    if ((activeTab() === "viscerals" || activeTab() === "emotions" || activeTab() === "diary" || activeTab() === "train") && postureValue() === "human") setActiveTab("work")
+    if ((activeTab() === "viscerals" || activeTab() === "feelings" || activeTab() === "diary" || activeTab() === "genome") && postureValue() === "human") setActiveTab("work")
+    if (feelingsPage() === "emotions" && !feelsEmotions(agent()?.config as Record<string, unknown> | undefined)) setFeelingsPage("feelings")
   })
   const settingsTabs = () => [
     ...(hasStats() ? [{ id: "stats" as const, label: "Stats", icon: "status" as const }] : []),
@@ -226,9 +227,9 @@ export function OfficerSettingsScreen(props: {
     ...(postureValue() !== "human"
       ? [
           { id: "viscerals" as const, label: "Viscerals", icon: "face-smile" as const },
-          { id: "emotions" as const, label: "Emotions", icon: "excite" as const },
+          { id: "feelings" as const, label: "Feelings", icon: "excite" as const },
           { id: "diary" as const, label: "Diary", icon: "pencil-line" as const },
-          { id: "train" as const, label: "Train", icon: "cpu" as const },
+          { id: "genome" as const, label: "Genome", icon: "cpu" as const },
         ]
       : []),
     { id: "delivery" as const, label: "Delivery", icon: "speaker" as const },
@@ -460,7 +461,6 @@ export function OfficerSettingsScreen(props: {
     const stored = agent()?.config?.["waitReply"]
     return waitReply() ?? (stored === undefined ? SessionDrive.WAIT_REPLY_DEFAULT : String(stored))
   }
-  const waitReplyAsValue = () => waitReplyAs() ?? (agent()?.config?.["waitReplyAs"] === "user" ? "user" : "note")
   const colleagueMessageIntervalMinutesValue = () =>
     integerValue(colleagueMessageIntervalMinutes(), "colleagueMessageIntervalMinutes", 60)
   const parsedColleagueMessageIntervalMinutes = () => {
@@ -593,7 +593,6 @@ export function OfficerSettingsScreen(props: {
     exitReminders() !== undefined ||
     waitForInput() !== undefined ||
     waitReply() !== undefined ||
-    waitReplyAs() !== undefined ||
     colleagueMessageIntervalMinutes() !== undefined ||
     superior() !== undefined ||
     avatarFile() !== undefined ||
@@ -603,6 +602,36 @@ export function OfficerSettingsScreen(props: {
 
   const sdk = () => ctx()?.sdk?.client?.v2
   const [sessionRows, sessionActions] = createSettledResource(sdk, (client) => listSessions(client))
+  const [operatorAgent, operatorActions] = createSettledResource(sdk, async (client) => {
+    const response = await client.operator.get()
+    if (response.error !== undefined || response.data === undefined) throw new Error("operator unavailable")
+    return response.data.agent
+  })
+  const isOperator = () => operatorAgent() === props.agentID
+  const handOperator = async (to: string) => {
+    const client = sdk()
+    if (client === undefined) return
+    if (
+      to !== "owner" &&
+      !(await confirm({
+        title: language.t("agentConfig.operator.confirm.title", { name: name() }),
+        description: language.t("agentConfig.operator.help", { name: name() }),
+        confirmLabel: language.t("agentConfig.operator.make"),
+      }))
+    )
+      return
+    const response = await client.operator.set({ agent: to })
+    if (response.error !== undefined || response.data === undefined) {
+      const refusal = response.error as { message?: string } | undefined
+      showToast({
+        variant: "error",
+        title: language.t("agentConfig.operator.failed"),
+        description: refusal?.message ?? "",
+      })
+      return
+    }
+    operatorActions.mutate(response.data.agent)
+  }
   const [createdSessionID, setCreatedSessionID] = createSignal<string | undefined>()
   const officerSessionID = () => createdSessionID() ?? chatFor(sessionRows() ?? [], props.agentID)?.id
   const exportOfficerPrompt = async () => {
@@ -898,7 +927,6 @@ export function OfficerSettingsScreen(props: {
         exitReminders?: boolean
         waitForInput?: boolean
         waitReply?: string
-        waitReplyAs?: "note" | "user"
         colleagueMessageIntervalMinutes?: number
         surgicalEdits?: boolean
       } = {
@@ -921,7 +949,6 @@ export function OfficerSettingsScreen(props: {
         ...(exitReminders() === undefined ? {} : { exitReminders: exitReminders()! }),
         ...(waitForInput() === undefined ? {} : { waitForInput: waitForInput()! }),
         ...(waitReply() === undefined ? {} : { waitReply: waitReply()!.trim() }),
-        ...(waitReplyAs() === undefined ? {} : { waitReplyAs: waitReplyAs()! }),
         ...(colleagueMessageIntervalMinutes() === undefined
           ? {}
           : { colleagueMessageIntervalMinutes: parsedColleagueMessageIntervalMinutes() }),
@@ -1070,7 +1097,6 @@ export function OfficerSettingsScreen(props: {
       setExitReminders(undefined)
       setWaitForInput(undefined)
       setWaitReply(undefined)
-      setWaitReplyAs(undefined)
       setColleagueMessageIntervalMinutes(undefined)
       setSuperior(undefined)
       setNeedsTaxonomy(undefined)
@@ -1543,21 +1569,56 @@ export function OfficerSettingsScreen(props: {
                   )}
                 </Show>
               </section>
-              <section class="agent-settings-card" data-section="emotions" data-settings-tab="emotions">
-                <Show when={activeTab() === "emotions" ? props.agentID : undefined} keyed>
+              <section class="agent-settings-card" data-section="feelings" data-settings-tab="feelings">
+                <Show when={activeTab() === "feelings" ? props.agentID : undefined} keyed>
                   {(id) => (
-                    <OfficerEmotions
-                      agentID={id}
-                      name={() => agent()?.name}
-                      config={() => agent()?.config as Record<string, unknown> | undefined}
-                      onChanged={props.onChanged}
-                    />
+                    <div class="flex flex-col gap-4">
+                      <div class="flex gap-1" role="tablist" aria-label={language.t("officer.feelings.title")}>
+                        <For each={["feelings", "emotions"] as const}>
+                          {(page) => (
+                            <button
+                              type="button"
+                              role="tab"
+                              data-action={`officer-feelings-page-${page}`}
+                              aria-selected={feelingsPage() === page}
+                              disabled={page === "emotions" && !feelsEmotions(agent()?.config as Record<string, unknown> | undefined)}
+                              title={page === "emotions" && !feelsEmotions(agent()?.config as Record<string, unknown> | undefined) ? language.t("officer.feelings.emotionsOff") : undefined}
+                              class={`rounded-md px-3 py-1.5 text-xs transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
+                                feelingsPage() === page
+                                  ? "bg-v2-background-bg-layer-03 font-medium text-v2-text-text-base shadow-sm"
+                                  : "text-v2-text-text-muted hover:bg-v2-background-bg-layer-02 hover:text-v2-text-text-base"
+                              }`}
+                              onClick={() => setFeelingsPage(page)}
+                            >
+                              {language.t(`officer.feelings.page.${page}`)}
+                            </button>
+                          )}
+                        </For>
+                      </div>
+                      <Show
+                        when={feelingsPage() === "emotions"}
+                        fallback={
+                          <OfficerFeelings
+                            agentID={id}
+                            config={() => agent()?.config as Record<string, unknown> | undefined}
+                            onChanged={props.onChanged}
+                          />
+                        }
+                      >
+                        <OfficerEmotions
+                          agentID={id}
+                          name={() => agent()?.name}
+                          config={() => agent()?.config as Record<string, unknown> | undefined}
+                          onChanged={props.onChanged}
+                        />
+                      </Show>
+                    </div>
                   )}
                 </Show>
               </section>
-              <section class="agent-settings-card" data-section="train" data-settings-tab="train">
-                <Show when={activeTab() === "train" ? props.agentID : undefined} keyed>
-                  {(id) => <OfficerTrain agentID={id} name={() => agent()?.name} model={() => { const bound = agent()?.model; return bound ? modelRef(bound) : undefined }} onChanged={props.onChanged} />}
+              <section class="agent-settings-card" data-section="genome" data-settings-tab="genome">
+                <Show when={activeTab() === "genome" ? props.agentID : undefined} keyed>
+                  {(id) => <OfficerTrain agentID={id} name={() => agent()?.name} config={() => agent()?.config as Record<string, unknown> | undefined} model={() => { const bound = agent()?.model; return bound ? modelRef(bound) : undefined }} onChanged={props.onChanged} />}
                 </Show>
               </section>
               <section class="agent-settings-card" data-section="diary" data-settings-tab="diary">
@@ -1731,6 +1792,35 @@ export function OfficerSettingsScreen(props: {
               </section>
             </Show>
 
+            <Show when={owner() || postureValue() === "agent"}>
+              <section class="agent-settings-card" data-section="operator" data-settings-tab="work">
+                <h3 class="text-xs font-semibold uppercase tracking-wide text-v2-text-text-muted">
+                  {language.t("agentConfig.operator")}
+                </h3>
+                <div class="mt-2">
+                  <SettingsListV2>
+                    <SettingsRowV2
+                      title={language.t("agentConfig.operator.make")}
+                      description={
+                        isOperator()
+                          ? language.t("agentConfig.operator.is", { name: name() })
+                          : language.t("agentConfig.operator.brief", { name: name() })
+                      }
+                      info={language.t("agentConfig.operator.help", { name: name() })}
+                    >
+                      <SwitchToggle
+                        data-field="operator"
+                        aria-label={language.t("agentConfig.operator.make")}
+                        checked={isOperator()}
+                        disabled={operatorAgent() === undefined || (owner() && isOperator())}
+                        onChange={(checked) => void handOperator(checked ? props.agentID : "owner")}
+                      />
+                    </SettingsRowV2>
+                  </SettingsListV2>
+                </div>
+              </section>
+            </Show>
+
             <section class="agent-settings-card" data-section="work" data-settings-tab="work">
               <h3 class="text-xs font-semibold uppercase tracking-wide text-v2-text-text-muted">
                 {language.t("agentConfig.work")}
@@ -1844,19 +1934,8 @@ export function OfficerSettingsScreen(props: {
                   </SettingsListV2>
                   <Show when={!waitForInputValue()}>
                     <div class="flex flex-col gap-1.5 text-xs text-v2-text-text-muted">
-                      <span class="flex items-center gap-2">
-                        <span>{language.t("agentConfig.waitReplyAs")}</span>
-                        <SelectV2
-                          appearance="inline"
-                          aria-label={language.t("agentConfig.waitReplyAs")}
-                          options={WAIT_REPLY_AS}
-                          current={waitReplyAsValue()}
-                          label={(value) => language.t(value === "user" ? "agentConfig.waitReplyAs.user" : "agentConfig.waitReplyAs.note")}
-                          onSelect={(value) => value && setWaitReplyAs(value)}
-                        />
-                      </span>
                       <span class="block text-[11px] text-v2-text-text-faint">
-                        {language.t(waitReplyAsValue() === "user" ? "agentConfig.waitReplyAs.userBrief" : "agentConfig.waitReplyAs.noteBrief")}
+                        {language.t("agentConfig.waitReplyAs.noteBrief")}
                       </span>
                       <textarea
                         data-field="wait-reply"

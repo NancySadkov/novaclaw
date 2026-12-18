@@ -173,7 +173,7 @@ export const AgentHandler = handlerLayer(
         response(
           Effect.gen(function* () {
             const { db } = yield* Database.Service
-            const known = yield* knownAgent(ctx.params.agentID)
+            yield* knownAgent(ctx.params.agentID)
             if (ctx.payload.format !== Diary.FORMAT)
               return yield* Effect.fail(
                 new InvalidRequestError({
@@ -185,7 +185,6 @@ export const AgentHandler = handlerLayer(
             return yield* Diary.store(db).replace(
               String(ctx.params.agentID),
               ctx.payload,
-              Diary.capsOf(known as never),
               Date.now(),
             )
           }),

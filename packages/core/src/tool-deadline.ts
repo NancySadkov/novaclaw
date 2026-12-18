@@ -47,13 +47,8 @@ export function exceedsLimit(tool: string, input: unknown, configuredLimitMs?: n
   return resolved.requestedMs !== undefined && resolved.requestedMs > resolved.limitMs ? resolved : undefined
 }
 
-export function refusal(tool: string, deadline: Resolved): string {
-  const requested = Math.ceil((deadline.requestedMs ?? deadline.timeoutMs) / 1_000)
-  const allowed = Math.ceil(deadline.limitMs / 1_000)
-  return (
-    `Tool ${tool} requested a ${requested}s timeout, above this officer's ${allowed}s maximum. ` +
-    `Nothing ran. Call it again with a timeout of ${deadline.limitMs} ms or less; do not retry the same value.`
-  )
+export function inputTimeout(tool: string, timeoutMs: number): number {
+  return tool === "webfetch" ? timeoutMs / 1_000 : timeoutMs
 }
 
 export function expired(tool: string, timeoutMs: number): string {

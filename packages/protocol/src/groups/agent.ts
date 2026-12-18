@@ -127,8 +127,8 @@ export const AgentGroup = HttpApiGroup.make("server.agent")
           identifier: "v2.agent.diary.export",
           summary: "A colleague's whole diary",
           description:
-            "Every page of this colleague's diary, oldest day first: one page per day, each line written with ~remember~ " +
-            "or by compaction and kept with its time of day, as one json document that agent.diary.import takes back. The " +
+            "Every page of this colleague's diary, oldest day first: one page per day, each line extracted " +
+            "from the chat before a compaction and kept with its time of day, as one json document that agent.diary.import takes back. The " +
             "diary belongs to the colleague, not to a chat: it outlasts Clear chat and compaction, and goes only when the " +
             "colleague is retired or it is erased.",
         }),
@@ -149,7 +149,7 @@ export const AgentGroup = HttpApiGroup.make("server.agent")
           summary: "Replace a colleague's diary",
           description:
             "Replaces this colleague's whole diary with the pages of an exported file. A page that is not a real date, is " +
-            "empty, is longer than the colleague's page length, or repeats a day is skipped and counted.",
+            "empty, or repeats a day is skipped and counted.",
         }),
       ),
   )

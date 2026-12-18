@@ -115,11 +115,7 @@ export function toolchainEnv(file: string, base: NodeJS.ProcessEnv = process.env
     throw new Error("NovaClaw's bundled ripgrep is missing. Restore the third-party/ripgrep folder.")
   const search = path.dirname(ripgrep)
   const git = WindowsGit.commandDirectory()
-  const paths = inKit
-    ? [bin, git, search, magick, existing]
-    : name(file) === "bash"
-      ? [...WindowsGit.pathPrepend(), bin, search, magick, existing]
-      : [git, bin, search, magick, existing]
+  const paths = inKit ? [bin, git, search, magick, existing] : [git, bin, search, magick, existing]
   const value = Array.from(new Set(paths.filter((item): item is string => Boolean(item)))).join(path.delimiter)
   if (!value) return
   return {
@@ -160,13 +156,33 @@ export function posix(file: string) {
   return meta(file)?.posix === true
 }
 
+export function pipefail(file: string) {
+  if (name(file) === "bash") return true
+  if (process.platform !== "win32") return false
+  const kit = bundledToolRoot("w64devkit", Flag.NOVACLAW_W64DEVKIT_PATH)
+  return kit !== undefined && FSUtil.windowsPath(file).toLowerCase().startsWith(`${FSUtil.windowsPath(kit).toLowerCase()}\\`)
+}
+
+const MSYS_DRIVE = /(?:^|[\s"'=(;|&<>])\/([a-zA-Z])\//
+
+export function driveMisread(
+  command: string,
+  shell: string,
+  platform: NodeJS.Platform = process.platform,
+): string | undefined {
+  if (platform !== "win32" || !posix(shell)) return
+  const match = MSYS_DRIVE.exec(command)
+  if (!match) return
+  const drive = match[1]!
+  return `This shell is not MSYS: /${drive}/... is the folder ${drive.toUpperCase()}:\\${drive}\\... on the current drive, not drive ${drive.toUpperCase()}:. Write drive paths as ${drive.toUpperCase()}:/...`
+}
+
 export function ps(file: string) {
   return meta(file)?.ps === true
 }
 
 export function args(file: string, command: string, cwd: string) {
   const n = name(file)
-  if (process.platform === "win32" && n === "bash") return ["--noprofile", "--norc", "-c", command]
   if (n === "nu" || n === "fish") return ["-c", command]
   if (n === "zsh") {
     return [
@@ -206,7 +222,7 @@ let defaultAgent: string | undefined
 
 export function agentDefault(): string {
   defaultAgent ??= (() => {
-    if (process.platform === "win32") return WindowsGit.bash()!
+    if (process.platform === "win32") return w64devkitShell()!
     return which("bash") ?? "/bin/sh"
   })()
   return defaultAgent
@@ -242,7 +258,7 @@ agentPlatform.reset = () => {
 }
 
 export function preferred() {
-  defaultPreferred ??= process.platform === "win32" ? WindowsGit.bash()! : select(process.env.SHELL)
+  defaultPreferred ??= process.platform === "win32" ? w64devkitShell()! : select(process.env.SHELL)
   return defaultPreferred
 }
 preferred.reset = () => {

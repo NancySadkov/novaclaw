@@ -37,6 +37,14 @@ const LEDGER: readonly Entry[] = [
     why: "picks the first of several candidate sidecar paths; a miss falls through to the next candidate.",
   },
   {
+    file: "core/src/genome/files.ts",
+    kind: "fallback",
+    why:
+      "tells a genome folder by its _genome.json, skips rewriting a gene whose text is unchanged, and picks the next " +
+      "unused folder name for a new genome. A wrong miss on a folder opens it as a plain file, which then fails to read " +
+      "with the path named; a wrong miss on a gene only rewrites it with the same text.",
+  },
+  {
     file: "core/src/instance-registry.ts",
     kind: "fallback",
     why: "`existsSafely` decides whether a home is OFFERABLE in a picker; an unreadable home is correctly not offered.",
@@ -62,9 +70,8 @@ const LEDGER: readonly Entry[] = [
     file: "core/src/train/service.ts",
     kind: "fallback",
     why:
-      "picks the next unused `<slug>-N.persona.json` name for a new dataset, and offers the dataset to an export when " +
-      "its file is there; a wrong `false` on the name is the one overwrite risk, reached only on an unreadable folder " +
-      "the write itself then fails on.",
+      "offers a run's epoch file to an export when it is still there; a miss leaves the epoch out of the export, " +
+      "which says so, and concludes nothing else.",
   },
   {
     file: "core/src/session/runner/strict.ts",

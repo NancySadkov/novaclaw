@@ -838,8 +838,6 @@
   font-size: var(--font-size-small);
 }
 
-/* compaction + switch markers */
-[data-slot="native-compaction-divider"],
 [data-slot="native-switch-marker"] {
   display: flex;
   align-items: center;
@@ -850,9 +848,7 @@
   font-size: var(--font-size-small);
 }
 [data-slot="native-switch-marker"]::before,
-[data-slot="native-switch-marker"]::after,
-[data-slot="native-compaction-divider"]::before,
-[data-slot="native-compaction-divider"]::after {
+[data-slot="native-switch-marker"]::after {
   content: "";
   flex: 1;
   height: 1px;

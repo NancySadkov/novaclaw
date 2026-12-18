@@ -34,6 +34,7 @@ import { MessengerStore } from "./store"
 import { MessengerSensing } from "./sensing"
 import { OperatorBlock } from "../visceral/operator-block"
 import { MessengerOwnership } from "./ownership"
+import { readerText } from "../session/automated-echo"
 
 
 const BACKOFF_BASE_MS = 1_000
@@ -194,6 +195,7 @@ export interface Interface {
   }) => Effect.Effect<ModerationOutcome>
   readonly messageContact: (input: ContactAddress & { readonly text: string }) => Effect.Effect<ContactOutcome>
   readonly blockContact: (input: ContactAddress) => Effect.Effect<ContactOutcome>
+  readonly contactHistory: (input: ContactAddress & { readonly limit: number }) => Effect.Effect<ContactHistoryOutcome>
 }
 
 export interface ContactAddress {
@@ -203,6 +205,10 @@ export interface ContactAddress {
 }
 
 export type ContactOutcome = { readonly kind: "done" } | { readonly kind: "refused"; readonly reason: string }
+
+export type ContactHistoryOutcome =
+  | { readonly kind: "found"; readonly lines: readonly MessengerStore.HistoryLine[] }
+  | { readonly kind: "refused"; readonly reason: string }
 
 export const platformOf = (driverID: string): string => driverID.split("-")[0] ?? driverID
 
@@ -963,6 +969,37 @@ const build = (options: Options) =>
         return { read: true as const, binding: undefined }
       })
 
+    const recordInbound = (
+      account: Messenger.AccountInfo,
+      event: Extract<InboundEvent, { kind: "message" }>,
+      text: string | undefined,
+    ): Effect.Effect<boolean> =>
+      Effect.gen(function* () {
+        const known = yield* MessengerStore.attempted(
+          store.hasHistory({
+            accountID: account.id,
+            chatID: event.chat.chatID,
+            senderID: event.sender.id,
+            direct: event.chat.kind === "dm",
+            messageID: event.messageID,
+          }),
+        )
+        if (text !== undefined && text.length > 0)
+          yield* store
+            .recordMessage({
+              accountID: account.id,
+              chatID: event.chat.chatID,
+              messageID: event.messageID,
+              senderID: event.sender.id,
+              author: event.sender.name,
+              direction: "in",
+              text,
+              at: event.at,
+            })
+            .pipe(Effect.ignore)
+        return known.read && !known.value
+      })
+
     const routeInbound = (account: Messenger.AccountInfo, connection: Connection, event: InboundEvent) =>
       Effect.gen(function* () {
         if (event.kind !== "message") return
@@ -1036,6 +1073,8 @@ const build = (options: Options) =>
           promptText = stripped
         }
 
+        const firstContact = event.chat.self === true ? false : yield* recordInbound(account, event, promptText ?? event.text)
+
         const route = yield* bindingForRoute(account, event, trust)
         const chatKey = MessengerPipeline.chatKey(account.id, event.chat.chatID)
         if (!route.read) {
@@ -1076,7 +1115,7 @@ const build = (options: Options) =>
         const body = [promptText ?? event.text, ...materialized.notes]
           .filter((line): line is string => line !== undefined && line.length > 0)
           .join("\n")
-        const origin = MessengerPipeline.origin(event, account.driverID, account.id, binding.trust)
+        const origin = MessengerPipeline.origin(event, account.driverID, account.id, binding.trust, firstContact)
         if (event.chat.self === true) {
           yield* dispatch(account, connection, event, binding, promptText ?? "", body, origin, materialized.files)
           return yield* settle(delivered)
@@ -1137,13 +1176,13 @@ const build = (options: Options) =>
             yield* paceSend(
               entry.connection,
               lastInboundChat.get(binding.id)?.chatID ?? binding.chatID,
-              payload.data.text,
+              readerText(payload.data.text),
             ).pipe(Effect.ignore)
           }
           const target = yield* dispatchTargetOf(payload.data.sessionID as Session.ID)
           if (target !== undefined) {
             const sessionID = payload.data.sessionID as Session.ID
-            const text = payload.data.text
+            const text = readerText(payload.data.text)
             fork(
               Effect.gen(function* () {
                 yield* Effect.sleep(Duration.millis(MessengerPipeline.NARRATION_SETTLE_MS))
@@ -1395,6 +1434,22 @@ const build = (options: Options) =>
           const sent = yield* service.send({ accountID: found.account.id, chatID, text: input.text })
           return sent.kind === "sent" ? ({ kind: "done" } satisfies ContactOutcome) : ({ kind: "refused", reason: sent.reason } satisfies ContactOutcome)
         }),
+      contactHistory: (input) =>
+        Effect.gen(function* () {
+          const found = yield* addressed(input)
+          if ("refused" in found) return { kind: "refused", reason: found.refused } satisfies ContactHistoryOutcome
+          const chatID = found.chat?.chatID ?? found.contact!.senderID
+          const read = yield* MessengerStore.attempted(
+            store.history({
+              accountID: found.account.id,
+              chatID,
+              ...(found.contact === undefined ? {} : { senderID: found.contact.senderID }),
+              limit: input.limit,
+            }),
+          )
+          if (!read.read) return { kind: "refused", reason: "the messenger history can't be read right now" } satisfies ContactHistoryOutcome
+          return { kind: "found", lines: read.value } satisfies ContactHistoryOutcome
+        }),
       blockContact: (input) =>
         Effect.gen(function* () {
           const found = yield* addressed(input)
@@ -1537,6 +1592,19 @@ const build = (options: Options) =>
               } satisfies SendOutcome
           }
           return yield* paceSend(entry.connection, input.chatID, input.text, input.replyTo).pipe(
+            Effect.tap(() =>
+              Effect.gen(function* () {
+                yield* store
+                  .recordMessage({
+                    accountID: input.accountID,
+                    chatID: input.chatID,
+                    direction: "out",
+                    text: input.text,
+                    at: yield* Clock.currentTimeMillis,
+                  })
+                  .pipe(Effect.ignore)
+              }),
+            ),
             Effect.map(() => ({ kind: "sent" }) satisfies SendOutcome),
             Effect.catch((error) =>
               Effect.gen(function* () {

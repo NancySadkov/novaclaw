@@ -1,3 +1,4 @@
+import { projectFolders } from "./lib/access"
 import fs from "fs/promises"
 import path from "path"
 import { describe, expect } from "bun:test"
@@ -111,6 +112,7 @@ let refuse = false
 const permission = Layer.succeed(
   Access.Service,
   Access.Service.of({
+    folders: () => projectFolders(),
     check: (request) =>
       Effect.sync(() => {
         checks.push(request)

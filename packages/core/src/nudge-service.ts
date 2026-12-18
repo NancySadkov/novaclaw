@@ -373,21 +373,6 @@ export const layer = Layer.effect(
               if (generatedBody === undefined) continue
             }
           }
-          if (scoped.nudge.hook.type === "new-day") {
-            const seeded = yield* db
-              .insert(NudgeDeliveryTable)
-              .values({
-                session_id: input.sessionID,
-                nudge_id: scoped.deliveryID,
-                occurrence,
-                fired_at: 0,
-              })
-              .onConflictDoNothing()
-              .returning({ occurrence: NudgeDeliveryTable.occurrence })
-              .get()
-              .pipe(Effect.orDie)
-            if (seeded) continue
-          }
           const rendered = scoped.nudge.script?.trim()
             ? yield* runScript(scoped.nudge.script, input.directory)
             : undefined

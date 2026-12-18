@@ -1,8 +1,9 @@
 import { afterAll, describe, expect, test } from "bun:test"
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync, utimesSync } from "node:fs"
 import { tmpdir } from "node:os"
 import path from "node:path"
 import { Visceral } from "@novaclaw/core/visceral"
+import { Touch } from "@novaclaw/core/visceral/touch"
 import { VisceralScan } from "@novaclaw/core/visceral/scan"
 import { VisceralTools } from "@novaclaw/core/visceral/tools"
 import { VisceralCommands } from "@novaclaw/core/visceral/commands"
@@ -11,7 +12,7 @@ const root = mkdtempSync(path.join(tmpdir(), "visceral-commands-"))
 afterAll(() => rmSync(root, { recursive: true, force: true }))
 
 const bash = { name: "bash", description: "Execute command", inputSchema: { type: "object", properties: { command: { type: "string" } } } }
-const builtIn = Visceral.enabled({ ...Visceral.NONE, touch: true, calc: true })
+const builtIn = Visceral.enabled({ ...Visceral.NONE, touch: Touch.PALETTE, calc: true })
 const toolViscerals = VisceralTools.definitions([bash], builtIn)
 const commands = VisceralTools.commandDefinitions(["git", "python3", "apt-get", "touch"], [...builtIn, ...toolViscerals])
 const all = [...builtIn, ...toolViscerals, ...commands]
@@ -46,7 +47,24 @@ describe("a command on the PATH is a visceral of its own", () => {
     const prompt = VisceralTools.promptSection([...toolViscerals, ...commands], "/scratch/bin")!
     expect(prompt).toContain("A script you save in /scratch/bin becomes a visceral of its own")
     expect(prompt).not.toContain("~apt-get")
-    expect(callsIn(prompt).map((call) => call.source)).toEqual(["~shell `ls -la`~", "~git status~", "~shell `git status`~"])
+    expect(callsIn(prompt).filter((call) => call.problem === undefined).map((call) => call.source)).toEqual([
+      "~shell `ls -la`~",
+      "~git status~",
+      "~shell `git status`~",
+    ])
+  })
+
+  test("🔴 a script added in the same clock tick as the last listing is still found", async () => {
+    const bin = path.join(root, "same-tick")
+    mkdirSync(bin)
+    const frozen = new Date(Date.now() - 1_000)
+    utimesSync(bin, frozen, frozen)
+    expect(await VisceralCommands.namesIn(bin)).toEqual([])
+    const file = path.join(bin, process.platform === "win32" ? "late.exe" : "late")
+    writeFileSync(file, "#!/bin/sh\n")
+    chmodSync(file, 0o755)
+    utimesSync(bin, frozen, frozen)
+    expect(await VisceralCommands.namesIn(bin)).toEqual(["late"])
   })
 
   test("the index finds runnable files on the search path and notices a new script", async () => {

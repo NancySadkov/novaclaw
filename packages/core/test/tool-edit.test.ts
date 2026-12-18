@@ -1,3 +1,4 @@
+import { projectFolders } from "./lib/access"
 import fs from "fs/promises"
 import path from "path"
 import { fileURLToPath } from "url"
@@ -30,6 +31,7 @@ let afterRead = (_target: string, _content: Uint8Array): Effect.Effect<void> => 
 const permission = Layer.succeed(
   Access.Service,
   Access.Service.of({
+    folders: () => projectFolders(),
     check: (request) =>
       Effect.sync(() => {
         checks.push(request)

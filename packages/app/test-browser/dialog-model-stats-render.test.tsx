@@ -29,13 +29,11 @@ const json = (body: unknown) =>
 const USAGE: UsageSummary = {
   totalSessions: 1,
   totalMessages: 3,
-  totalCost: 0,
   totalTokens: { input: 12_345, output: 678, reasoning: 90, cache: { read: 111_000, write: 0 } },
   toolUsage: {},
   modelUsage: {
     "local/alpha": {
       messages: 3,
-      cost: 0,
       tokens: { input: 12_345, output: 678, reasoning: 90, cache: { read: 111_000, write: 0 } },
       typical: {},
       prefixCache: { observations: 0, expectedCachedTokens: 0, matchedPrefixBytes: 0, promptBytes: 0 },
@@ -43,7 +41,6 @@ const USAGE: UsageSummary = {
   },
   dateRange: { earliest: 0, latest: 0 },
   days: 0,
-  costPerDay: 0,
   tokensPerSession: 0,
   medianTokensPerSession: 0,
 }

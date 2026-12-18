@@ -35,6 +35,45 @@ describe("guidance", () => {
   })
 })
 
+describe("where a page sits in its file", () => {
+  test("a middle page says how far into the file it ends and how much remains", () => {
+    const note = ReadGuidance.guidance({
+      truncated: true,
+      offset: 831,
+      lines: 400,
+      bytes: 19_000,
+      next: 1231,
+      size: 2 * 1024 * 1024,
+      through: 512 * 1024,
+    })
+    expect(note).toContain("lines 831-1230")
+    expect(note).toContain("25% of the way into the 2.0 MB file")
+    expect(note).toContain("1.5 MB remain")
+    expect(note).toContain("offset 1231")
+    expect(note).not.toContain("END")
+  })
+
+  test("the last page of a paged read says it is the end of the file", () => {
+    const note = ReadGuidance.guidance({
+      truncated: false,
+      offset: 2431,
+      lines: 120,
+      bytes: 4_000,
+      size: 300_000,
+      through: 300_000,
+    })
+    expect(note).toContain("Lines 2431-2550 are the END of the file")
+    expect(note).toContain("293 KB file")
+    expect(note).toContain("no next page")
+  })
+
+  test("amounts read as a person would say them", () => {
+    expect(ReadGuidance.amount(900)).toBe("900 bytes")
+    expect(ReadGuidance.amount(54_028)).toBe("53 KB")
+    expect(ReadGuidance.amount(3 * 1024 * 1024)).toBe("3.0 MB")
+  })
+})
+
 describe("forText", () => {
   test("derives line/byte stats and warns when truncated", () => {
     const note = ReadGuidance.forText({ text: "a\nb\nc", truncated: true, offset: 1, next: 4 })

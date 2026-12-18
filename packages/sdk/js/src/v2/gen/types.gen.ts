@@ -166,6 +166,10 @@ export type Todo = {
    * Task priority; any string. Canonical: high, medium, low.
    */
   priority: string
+  /**
+   * Local time the item was first written, YYYY-MM-DDThh:mm:ss
+   */
+  started?: string
 }
 
 export type SessionPresenceViewer = {
@@ -263,6 +267,11 @@ export type SessionStatus =
           completedAt?: number
           outcome: "running" | "completed" | "failed" | "interrupted" | "retry"
         }>
+      }
+      writing?: {
+        name: string
+        target?: string
+        chars: number
       }
     }
   | {
@@ -629,6 +638,8 @@ export type GlobalEvent = {
             ttlMinutes: number
             observedAt: number
           }
+          contextWindow?: number
+          contextEstimate?: number
         }
       }
     | {
@@ -639,7 +650,6 @@ export type GlobalEvent = {
           sessionID: string
           assistantMessageID: string
           finish: string
-          cost: number
           tokens: {
             input: number
             output: number
@@ -2190,7 +2200,6 @@ export type SessionV2Info = {
   shortChat?: boolean
   providerRecovery?: SessionProviderRecovery
   result?: unknown
-  cost: number
   tokens: {
     input: number
     output: number
@@ -2261,6 +2270,13 @@ export type PromptOrigin =
       replyTo?: string
       trust: "operator" | "client" | "audience"
       at?: number
+      firstContact?: boolean
+    }
+  | {
+      via: "operator"
+      sessionID: string
+      agent: string
+      name: string
     }
   | {
       via: "swarm"
@@ -2582,7 +2598,6 @@ export type SessionMessageAssistant = {
     files?: Array<string>
   }
   finish?: string
-  cost?: number
   tokens?: {
     input: number
     output: number
@@ -3260,6 +3275,8 @@ export type SyncEventSessionNextStepStarted = {
         ttlMinutes: number
         observedAt: number
       }
+      contextWindow?: number
+      contextEstimate?: number
     }
   }
 }
@@ -3277,7 +3294,6 @@ export type SyncEventSessionNextStepEnded = {
       sessionID: string
       assistantMessageID: string
       finish: string
-      cost: number
       tokens: {
         input: number
         output: number
@@ -3997,7 +4013,9 @@ export type ConfigV2Agent = {
     failed?: Array<string>
   }
   diaryPageChars?: number
-  compactionDiaryLines?: number
+  diaryKeywordsMin?: number
+  diaryKeywordsMax?: number
+  recentDiaryTokens?: number
   horizonDays?: number
   scratchCleanup?: boolean
   toolLabels?: boolean
@@ -4019,9 +4037,17 @@ export type ConfigV2Agent = {
   operationMode?: "interactive" | "unattended"
   exitReminders?: boolean
   waitForInput?: boolean
+  toolClock?: boolean
+  wakeFeeling?: boolean
+  wakeMinutes?: number
+  wakeClock?: boolean
+  newDayFeeling?: boolean
+  perplexity?: boolean
+  perplexityThreshold?: number | "NaN" | "Infinity" | "-Infinity" | "Infinity" | "-Infinity" | "NaN"
+  perplexitySelfAssess?: boolean
+  geneStatistics?: boolean
   introspection?: boolean
   waitReply?: string
-  waitReplyAs?: "note" | "user"
   goal?: string
   teamCoordination?: boolean
   contextBudget?: boolean
@@ -4372,21 +4398,6 @@ export type ModelCapabilities = {
   output: Array<string>
 }
 
-export type ConfigV2ModelCostCache = {
-  read?: number
-  write?: number
-}
-
-export type ConfigV2ModelCost = {
-  tier?: {
-    type: "context"
-    size: number
-  }
-  input: number
-  output: number
-  cache?: ConfigV2ModelCostCache
-}
-
 export type ModelPrefixCache = {
   enabled: boolean
   ttlMinutes?: number
@@ -4454,7 +4465,6 @@ export type ConfigV2ModelEntry = {
       [key: string]: unknown
     }
   }>
-  cost?: ConfigV2ModelCost | Array<ConfigV2ModelCost>
   taxonomy?: "smart" | "usual" | "fast" | "special"
   prefixCache?: ModelPrefixCache
   retry?: ConfigV2ModelRetry
@@ -4706,19 +4716,6 @@ export type ModelApi =
       }
     }
 
-export type ModelCost = {
-  tier?: {
-    type: "context"
-    size: number
-  }
-  input: number
-  output: number
-  cache: {
-    read: number
-    write: number
-  }
-}
-
 export type ModelV2Info = {
   id: string
   providerID: string
@@ -4754,7 +4751,6 @@ export type ModelV2Info = {
   time: {
     released: number
   }
-  cost: Array<ModelCost>
   status: "alpha" | "beta" | "deprecated" | "active"
   enabled: boolean
   limit: {
@@ -4811,9 +4807,17 @@ export type AgentV2Info = {
   operationMode?: "interactive" | "unattended"
   exitReminders?: boolean
   waitForInput?: boolean
+  toolClock?: boolean
+  wakeFeeling?: boolean
+  wakeMinutes?: number
+  wakeClock?: boolean
+  newDayFeeling?: boolean
+  perplexity?: boolean
+  perplexityThreshold?: number | "NaN" | "Infinity" | "-Infinity" | "Infinity" | "-Infinity" | "NaN"
+  perplexitySelfAssess?: boolean
+  geneStatistics?: boolean
   introspection?: boolean
   waitReply?: string
-  waitReplyAs?: "note" | "user"
   goal?: string
   teamCoordination?: boolean
   contextBudget?: boolean
@@ -4859,7 +4863,9 @@ export type AgentV2Info = {
     failed?: Array<string>
   }
   diaryPageChars?: number
-  compactionDiaryLines?: number
+  diaryKeywordsMin?: number
+  diaryKeywordsMax?: number
+  recentDiaryTokens?: number
   context?: {
     enabled?: boolean
     profiles?: {
@@ -5601,6 +5607,8 @@ export type SessionNextStepStarted = {
       ttlMinutes: number
       observedAt: number
     }
+    contextWindow?: number
+    contextEstimate?: number
   }
 }
 
@@ -5621,7 +5629,6 @@ export type SessionNextStepEnded = {
     sessionID: string
     assistantMessageID: string
     finish: string
-    cost: number
     tokens: {
       input: number
       output: number
@@ -7876,6 +7883,8 @@ export type EventSessionNextStepStarted = {
       ttlMinutes: number
       observedAt: number
     }
+    contextWindow?: number
+    contextEstimate?: number
   }
 }
 
@@ -7887,7 +7896,6 @@ export type EventSessionNextStepEnded = {
     sessionID: string
     assistantMessageID: string
     finish: string
-    cost: number
     tokens: {
       input: number
       output: number
@@ -9482,12 +9490,11 @@ export type UsageSummaryError = UsageSummaryErrors[keyof UsageSummaryErrors]
 
 export type UsageSummaryResponses = {
   /**
-   * Token, cost and tool usage across this instance's sessions, optionally windowed to the last N days
+   * Token and tool usage across this instance's sessions, optionally windowed to the last N days
    */
   200: {
     totalSessions: number
     totalMessages: number
-    totalCost: number
     totalTokens: {
       input: number
       output: number
@@ -9512,7 +9519,6 @@ export type UsageSummaryResponses = {
             write: number
           }
         }
-        cost: number
         typical: {
           outputTokensPerSecond?: number
           promptTokensPerSecond?: number
@@ -9531,7 +9537,6 @@ export type UsageSummaryResponses = {
       latest: number
     }
     days: number
-    costPerDay: number
     tokensPerSession: number
     medianTokensPerSession: number
   }
@@ -13179,6 +13184,7 @@ export type V2OperatorGetResponses = {
    */
   200: {
     name: string
+    agent: string
     birthdate?: string
     about?: string
     shared: boolean
@@ -13195,6 +13201,7 @@ export type V2OperatorSetData = {
     about?: string | null
     shared?: boolean
     accountName?: string | null
+    agent?: string
   }
   path?: never
   query?: never
@@ -13220,6 +13227,7 @@ export type V2OperatorSetResponses = {
    */
   200: {
     name: string
+    agent: string
     birthdate?: string
     about?: string
     shared: boolean
@@ -13259,6 +13267,7 @@ export type V2OperatorSecretSetResponses = {
    */
   200: {
     name: string
+    agent: string
     birthdate?: string
     about?: string
     shared: boolean
@@ -13295,6 +13304,7 @@ export type V2OperatorSecretClearResponses = {
    */
   200: {
     name: string
+    agent: string
     birthdate?: string
     about?: string
     shared: boolean
@@ -13339,6 +13349,7 @@ export type V2TouchListResponses = {
       felt: string
       manner: string
       action?: string
+      userOnly?: boolean
       builtin: boolean
       changed: boolean
     }>
@@ -13356,6 +13367,7 @@ export type V2TouchPutData = {
     felt?: string
     manner?: string
     action?: string
+    userOnly?: boolean
   }
   path: {
     id: string
@@ -13390,6 +13402,7 @@ export type V2TouchPutResponses = {
     felt: string
     manner: string
     action?: string
+    userOnly?: boolean
     builtin: boolean
     changed: boolean
   }
@@ -13492,35 +13505,14 @@ export type V2TrainGetResponses = {
       enabled: boolean
       adapter?: string
       servedModel?: string
-      trainedThrough?: string
       lastSleepDay?: string
-      experiencedUntil?: number
-      identity?: {
-        relation?: string
-        addressOperatorAs?: string
-        born?: string
-        goal?: string
-        reasoningStyle?: string
-        answerStyle?: string
-      }
-      memoryBudget?: number
-      noThinkShare?: number
-      epochs?: number
-      eraseIdentity?: boolean
-      testAfter?: boolean
-      unlearn?: boolean
-      unlearnPhrases?: Array<string>
-      datasetFile?: string
+      genomeFile?: string
       hold?: boolean
       candidate?: string
       selfAccess?: boolean
       baked?: string
-      persona?: {
-        file: string
-        at: number
-      }
       agentName: string
-      datasetCheck?:
+      genomeCheck?:
         | {
             conversations: number
             thinking: number
@@ -13549,7 +13541,7 @@ export type V2TrainGetResponses = {
       id: string
       agent: string
       model: string
-      kind: "priming" | "nightly" | "continue" | "restore" | "bake" | "write" | "test" | "import"
+      kind: "priming" | "nightly" | "continue" | "restore" | "bake" | "test" | "import"
       state: "queued" | "running" | "succeeded" | "failed" | "cancelled"
       step?: string
       progress?: number
@@ -13558,7 +13550,7 @@ export type V2TrainGetResponses = {
       epochs?: number
       continues?: string
       message?: string
-      dataset?: string
+      epoch?: string
       examples?: number
       adapter?: string
       adapterRemoved?: boolean
@@ -13567,8 +13559,6 @@ export type V2TrainGetResponses = {
       score?: number
       scoreOf?: number
       previousAdapter?: string
-      coversFrom?: string
-      coversTo?: string
       cancelRequested: boolean
       attempt: number
       started: number
@@ -13578,7 +13568,7 @@ export type V2TrainGetResponses = {
       id: string
       agent: string
       model: string
-      kind: "priming" | "nightly" | "continue" | "restore" | "bake" | "write" | "test" | "import"
+      kind: "priming" | "nightly" | "continue" | "restore" | "bake" | "test" | "import"
       state: "queued" | "running" | "succeeded" | "failed" | "cancelled"
       step?: string
       progress?: number
@@ -13587,7 +13577,7 @@ export type V2TrainGetResponses = {
       epochs?: number
       continues?: string
       message?: string
-      dataset?: string
+      epoch?: string
       examples?: number
       adapter?: string
       adapterRemoved?: boolean
@@ -13596,8 +13586,6 @@ export type V2TrainGetResponses = {
       score?: number
       scoreOf?: number
       previousAdapter?: string
-      coversFrom?: string
-      coversTo?: string
       cancelRequested: boolean
       attempt: number
       started: number
@@ -13607,7 +13595,7 @@ export type V2TrainGetResponses = {
       id: string
       agent: string
       model: string
-      kind: "priming" | "nightly" | "continue" | "restore" | "bake" | "write" | "test" | "import"
+      kind: "priming" | "nightly" | "continue" | "restore" | "bake" | "test" | "import"
       state: "queued" | "running" | "succeeded" | "failed" | "cancelled"
       step?: string
       progress?: number
@@ -13616,7 +13604,7 @@ export type V2TrainGetResponses = {
       epochs?: number
       continues?: string
       message?: string
-      dataset?: string
+      epoch?: string
       examples?: number
       adapter?: string
       adapterRemoved?: boolean
@@ -13625,8 +13613,6 @@ export type V2TrainGetResponses = {
       score?: number
       scoreOf?: number
       previousAdapter?: string
-      coversFrom?: string
-      coversTo?: string
       cancelRequested: boolean
       attempt: number
       started: number
@@ -14058,7 +14044,7 @@ export type V2TrainLoraImportResponses = {
       id: string
       agent: string
       model: string
-      kind: "priming" | "nightly" | "continue" | "restore" | "bake" | "write" | "test" | "import"
+      kind: "priming" | "nightly" | "continue" | "restore" | "bake" | "test" | "import"
       state: "queued" | "running" | "succeeded" | "failed" | "cancelled"
       step?: string
       progress?: number
@@ -14067,7 +14053,7 @@ export type V2TrainLoraImportResponses = {
       epochs?: number
       continues?: string
       message?: string
-      dataset?: string
+      epoch?: string
       examples?: number
       adapter?: string
       adapterRemoved?: boolean
@@ -14076,8 +14062,6 @@ export type V2TrainLoraImportResponses = {
       score?: number
       scoreOf?: number
       previousAdapter?: string
-      coversFrom?: string
-      coversTo?: string
       cancelRequested: boolean
       attempt: number
       started: number
@@ -14284,7 +14268,7 @@ export type V2TrainRunsGetResponses = {
       id: string
       agent: string
       model: string
-      kind: "priming" | "nightly" | "continue" | "restore" | "bake" | "write" | "test" | "import"
+      kind: "priming" | "nightly" | "continue" | "restore" | "bake" | "test" | "import"
       state: "queued" | "running" | "succeeded" | "failed" | "cancelled"
       step?: string
       progress?: number
@@ -14293,7 +14277,7 @@ export type V2TrainRunsGetResponses = {
       epochs?: number
       continues?: string
       message?: string
-      dataset?: string
+      epoch?: string
       examples?: number
       adapter?: string
       adapterRemoved?: boolean
@@ -14302,8 +14286,6 @@ export type V2TrainRunsGetResponses = {
       score?: number
       scoreOf?: number
       previousAdapter?: string
-      coversFrom?: string
-      coversTo?: string
       cancelRequested: boolean
       attempt: number
       started: number
@@ -14319,21 +14301,6 @@ export type V2TrainPlanSetData = {
     model?: string
     sleepAt?: string | null
     enabled?: boolean
-    identity?: {
-      relation?: string
-      addressOperatorAs?: string
-      born?: string
-      goal?: string
-      reasoningStyle?: string
-      answerStyle?: string
-    }
-    memoryBudget?: number | null
-    noThinkShare?: number | null
-    epochs?: number | null
-    eraseIdentity?: boolean
-    testAfter?: boolean
-    unlearn?: boolean
-    unlearnPhrases?: Array<string>
   }
   path: {
     agentID: string
@@ -14368,33 +14335,12 @@ export type V2TrainPlanSetResponses = {
       enabled: boolean
       adapter?: string
       servedModel?: string
-      trainedThrough?: string
       lastSleepDay?: string
-      experiencedUntil?: number
-      identity?: {
-        relation?: string
-        addressOperatorAs?: string
-        born?: string
-        goal?: string
-        reasoningStyle?: string
-        answerStyle?: string
-      }
-      memoryBudget?: number
-      noThinkShare?: number
-      epochs?: number
-      eraseIdentity?: boolean
-      testAfter?: boolean
-      unlearn?: boolean
-      unlearnPhrases?: Array<string>
-      datasetFile?: string
+      genomeFile?: string
       hold?: boolean
       candidate?: string
       selfAccess?: boolean
       baked?: string
-      persona?: {
-        file: string
-        at: number
-      }
     }
     error?: string
   }
@@ -14438,11 +14384,7 @@ export type V2TrainPlanRemoveResponse = V2TrainPlanRemoveResponses[keyof V2Train
 export type V2TrainRunStartData = {
   body: {
     agent: string
-    kind: "priming" | "nightly" | "continue" | "restore" | "bake" | "write" | "test" | "import"
-    materials?: Array<{
-      topic: string
-      text: string
-    }>
+    kind: "priming" | "nightly" | "continue" | "restore" | "bake" | "test" | "import"
     adapter?: string
     epochs?: number
   }
@@ -14473,7 +14415,7 @@ export type V2TrainRunStartResponses = {
       id: string
       agent: string
       model: string
-      kind: "priming" | "nightly" | "continue" | "restore" | "bake" | "write" | "test" | "import"
+      kind: "priming" | "nightly" | "continue" | "restore" | "bake" | "test" | "import"
       state: "queued" | "running" | "succeeded" | "failed" | "cancelled"
       step?: string
       progress?: number
@@ -14482,7 +14424,7 @@ export type V2TrainRunStartResponses = {
       epochs?: number
       continues?: string
       message?: string
-      dataset?: string
+      epoch?: string
       examples?: number
       adapter?: string
       adapterRemoved?: boolean
@@ -14491,8 +14433,6 @@ export type V2TrainRunStartResponses = {
       score?: number
       scoreOf?: number
       previousAdapter?: string
-      coversFrom?: string
-      coversTo?: string
       cancelRequested: boolean
       attempt: number
       started: number
@@ -14583,7 +14523,6 @@ export type V2TrainLoraGetResponses = {
         name: string
         run: string
         trained: number
-        coversTo?: string
       }>
     }
   }
@@ -14661,7 +14600,7 @@ export type V2TrainLoraLeverResponses = {
       id: string
       agent: string
       model: string
-      kind: "priming" | "nightly" | "continue" | "restore" | "bake" | "write" | "test" | "import"
+      kind: "priming" | "nightly" | "continue" | "restore" | "bake" | "test" | "import"
       state: "queued" | "running" | "succeeded" | "failed" | "cancelled"
       step?: string
       progress?: number
@@ -14670,7 +14609,7 @@ export type V2TrainLoraLeverResponses = {
       epochs?: number
       continues?: string
       message?: string
-      dataset?: string
+      epoch?: string
       examples?: number
       adapter?: string
       adapterRemoved?: boolean
@@ -14679,8 +14618,6 @@ export type V2TrainLoraLeverResponses = {
       score?: number
       scoreOf?: number
       previousAdapter?: string
-      coversFrom?: string
-      coversTo?: string
       cancelRequested: boolean
       attempt: number
       started: number
@@ -14691,198 +14628,7 @@ export type V2TrainLoraLeverResponses = {
 
 export type V2TrainLoraLeverResponse = V2TrainLoraLeverResponses[keyof V2TrainLoraLeverResponses]
 
-export type V2TrainPersonaExportData = {
-  body?: never
-  path: {
-    agentID: string
-  }
-  query?: never
-  url: "/api/train/persona/{agentID}"
-}
-
-export type V2TrainPersonaExportErrors = {
-  /**
-   * InvalidRequestError
-   */
-  400: InvalidRequestError
-  /**
-   * UnauthorizedError
-   */
-  401: UnauthorizedError
-}
-
-export type V2TrainPersonaExportError = V2TrainPersonaExportErrors[keyof V2TrainPersonaExportErrors]
-
-export type V2TrainPersonaExportResponses = {
-  /**
-   * Success
-   */
-  200: {
-    persona?: {
-      format: string
-      name: string
-      exported: number
-      description?: string
-      system_prompt?: string
-      identity?: {
-        relation?: string
-        addressOperatorAs?: string
-        born?: string
-        goal?: string
-        reasoningStyle?: string
-        answerStyle?: string
-      }
-      memoryBudget?: number
-      tools?: Array<{
-        type: "function"
-        function: {
-          name: string
-          description?: string
-          parameters: {
-            [key: string]: unknown
-          }
-        }
-      }>
-      conversations: Array<{
-        system?: string
-        messages: Array<{
-          role: "user" | "assistant" | "tool"
-          content: string
-          reasoning_content?: string
-          tool_calls?: Array<{
-            type: "function"
-            function: {
-              name: string
-              arguments: {
-                [key: string]: unknown
-              }
-            }
-          }>
-          learn?: false
-        }>
-        tools?: Array<{
-          type: "function"
-          function: {
-            name: string
-            description?: string
-            parameters: {
-              [key: string]: unknown
-            }
-          }
-        }>
-      }>
-      memories: Array<{
-        kind: "night" | "folded"
-        fromDay: string
-        toDay: string
-        examples: Array<{
-          system?: string
-          messages: Array<{
-            role: "user" | "assistant" | "tool"
-            content: string
-            reasoning_content?: string
-            tool_calls?: Array<{
-              type: "function"
-              function: {
-                name: string
-                arguments: {
-                  [key: string]: unknown
-                }
-              }
-            }>
-            learn?: false
-          }>
-          tools?: Array<{
-            type: "function"
-            function: {
-              name: string
-              description?: string
-              parameters: {
-                [key: string]: unknown
-              }
-            }
-          }>
-        }>
-        edits?: Array<{
-          key: string
-          text?: string
-          drop?: boolean
-        }>
-      }>
-      dataset?: Array<{
-        system?: string
-        messages: Array<{
-          role: "user" | "assistant" | "tool"
-          content: string
-          reasoning_content?: string
-          tool_calls?: Array<{
-            type: "function"
-            function: {
-              name: string
-              arguments: {
-                [key: string]: unknown
-              }
-            }
-          }>
-          learn?: false
-        }>
-        tools?: Array<{
-          type: "function"
-          function: {
-            name: string
-            description?: string
-            parameters: {
-              [key: string]: unknown
-            }
-          }
-        }>
-      }>
-    }
-  }
-}
-
-export type V2TrainPersonaExportResponse = V2TrainPersonaExportResponses[keyof V2TrainPersonaExportResponses]
-
-export type V2TrainPersonaImportData = {
-  body: {
-    persona: unknown
-    file?: string
-  }
-  path: {
-    agentID: string
-  }
-  query?: never
-  url: "/api/train/persona/{agentID}"
-}
-
-export type V2TrainPersonaImportErrors = {
-  /**
-   * InvalidRequestError
-   */
-  400: InvalidRequestError
-  /**
-   * UnauthorizedError
-   */
-  401: UnauthorizedError
-}
-
-export type V2TrainPersonaImportError = V2TrainPersonaImportErrors[keyof V2TrainPersonaImportErrors]
-
-export type V2TrainPersonaImportResponses = {
-  /**
-   * Success
-   */
-  200: {
-    ok: boolean
-    conversations?: number
-    memories?: number
-    error?: string
-  }
-}
-
-export type V2TrainPersonaImportResponse = V2TrainPersonaImportResponses[keyof V2TrainPersonaImportResponses]
-
-export type V2TrainDatasetChooseData = {
+export type V2TrainGenomeChooseData = {
   body: {
     file: string
   }
@@ -14890,10 +14636,10 @@ export type V2TrainDatasetChooseData = {
     agentID: string
   }
   query?: never
-  url: "/api/train/dataset/{agentID}"
+  url: "/api/train/genome/{agentID}"
 }
 
-export type V2TrainDatasetChooseErrors = {
+export type V2TrainGenomeChooseErrors = {
   /**
    * InvalidRequestError
    */
@@ -14904,9 +14650,9 @@ export type V2TrainDatasetChooseErrors = {
   401: UnauthorizedError
 }
 
-export type V2TrainDatasetChooseError = V2TrainDatasetChooseErrors[keyof V2TrainDatasetChooseErrors]
+export type V2TrainGenomeChooseError = V2TrainGenomeChooseErrors[keyof V2TrainGenomeChooseErrors]
 
-export type V2TrainDatasetChooseResponses = {
+export type V2TrainGenomeChooseResponses = {
   /**
    * Success
    */
@@ -14919,18 +14665,18 @@ export type V2TrainDatasetChooseResponses = {
   }
 }
 
-export type V2TrainDatasetChooseResponse = V2TrainDatasetChooseResponses[keyof V2TrainDatasetChooseResponses]
+export type V2TrainGenomeChooseResponse = V2TrainGenomeChooseResponses[keyof V2TrainGenomeChooseResponses]
 
-export type V2TrainDatasetDocumentData = {
+export type V2TrainGenomeDocumentData = {
   body?: never
   path: {
     agentID: string
   }
   query?: never
-  url: "/api/train/dataset/{agentID}/document"
+  url: "/api/train/genome/{agentID}/document"
 }
 
-export type V2TrainDatasetDocumentErrors = {
+export type V2TrainGenomeDocumentErrors = {
   /**
    * InvalidRequestError
    */
@@ -14941,9 +14687,9 @@ export type V2TrainDatasetDocumentErrors = {
   401: UnauthorizedError
 }
 
-export type V2TrainDatasetDocumentError = V2TrainDatasetDocumentErrors[keyof V2TrainDatasetDocumentErrors]
+export type V2TrainGenomeDocumentError = V2TrainGenomeDocumentErrors[keyof V2TrainGenomeDocumentErrors]
 
-export type V2TrainDatasetDocumentResponses = {
+export type V2TrainGenomeDocumentResponses = {
   /**
    * Success
    */
@@ -14952,15 +14698,13 @@ export type V2TrainDatasetDocumentResponses = {
     file?: string
     convertedFrom?: string
     document?: unknown
-    agentName?: string
-    userName?: string
     error?: string
   }
 }
 
-export type V2TrainDatasetDocumentResponse = V2TrainDatasetDocumentResponses[keyof V2TrainDatasetDocumentResponses]
+export type V2TrainGenomeDocumentResponse = V2TrainGenomeDocumentResponses[keyof V2TrainGenomeDocumentResponses]
 
-export type V2TrainDatasetSaveData = {
+export type V2TrainGenomeSaveData = {
   body: {
     document: unknown
   }
@@ -14968,10 +14712,10 @@ export type V2TrainDatasetSaveData = {
     agentID: string
   }
   query?: never
-  url: "/api/train/dataset/{agentID}/document"
+  url: "/api/train/genome/{agentID}/document"
 }
 
-export type V2TrainDatasetSaveErrors = {
+export type V2TrainGenomeSaveErrors = {
   /**
    * InvalidRequestError
    */
@@ -14982,9 +14726,9 @@ export type V2TrainDatasetSaveErrors = {
   401: UnauthorizedError
 }
 
-export type V2TrainDatasetSaveError = V2TrainDatasetSaveErrors[keyof V2TrainDatasetSaveErrors]
+export type V2TrainGenomeSaveError = V2TrainGenomeSaveErrors[keyof V2TrainGenomeSaveErrors]
 
-export type V2TrainDatasetSaveResponses = {
+export type V2TrainGenomeSaveResponses = {
   /**
    * Success
    */
@@ -14997,18 +14741,20 @@ export type V2TrainDatasetSaveResponses = {
   }
 }
 
-export type V2TrainDatasetSaveResponse = V2TrainDatasetSaveResponses[keyof V2TrainDatasetSaveResponses]
+export type V2TrainGenomeSaveResponse = V2TrainGenomeSaveResponses[keyof V2TrainGenomeSaveResponses]
 
-export type V2TrainDatasetExampleData = {
-  body?: never
+export type V2TrainGenomeOpenData = {
+  body: {
+    file: string
+  }
   path: {
     agentID: string
   }
   query?: never
-  url: "/api/train/dataset/{agentID}/example"
+  url: "/api/train/genome/{agentID}/open"
 }
 
-export type V2TrainDatasetExampleErrors = {
+export type V2TrainGenomeOpenErrors = {
   /**
    * InvalidRequestError
    */
@@ -15019,9 +14765,155 @@ export type V2TrainDatasetExampleErrors = {
   401: UnauthorizedError
 }
 
-export type V2TrainDatasetExampleError = V2TrainDatasetExampleErrors[keyof V2TrainDatasetExampleErrors]
+export type V2TrainGenomeOpenError = V2TrainGenomeOpenErrors[keyof V2TrainGenomeOpenErrors]
 
-export type V2TrainDatasetExampleResponses = {
+export type V2TrainGenomeOpenResponses = {
+  /**
+   * Success
+   */
+  200: {
+    ok: boolean
+    file?: string
+    convertedFrom?: string
+    document?: unknown
+    error?: string
+  }
+}
+
+export type V2TrainGenomeOpenResponse = V2TrainGenomeOpenResponses[keyof V2TrainGenomeOpenResponses]
+
+export type V2TrainGenomeDescriptionData = {
+  body?: never
+  path: {
+    agentID: string
+  }
+  query?: never
+  url: "/api/train/genome/{agentID}/description"
+}
+
+export type V2TrainGenomeDescriptionErrors = {
+  /**
+   * InvalidRequestError
+   */
+  400: InvalidRequestError
+  /**
+   * UnauthorizedError
+   */
+  401: UnauthorizedError
+}
+
+export type V2TrainGenomeDescriptionError = V2TrainGenomeDescriptionErrors[keyof V2TrainGenomeDescriptionErrors]
+
+export type V2TrainGenomeDescriptionResponses = {
+  /**
+   * Success
+   */
+  200: {
+    ok: boolean
+    file?: string
+    description?: string
+    error?: string
+  }
+}
+
+export type V2TrainGenomeDescriptionResponse =
+  V2TrainGenomeDescriptionResponses[keyof V2TrainGenomeDescriptionResponses]
+
+export type V2TrainGenomePartsData = {
+  body: {
+    header?: unknown
+    genes?: Array<unknown>
+    removed?: Array<string>
+  }
+  path: {
+    agentID: string
+  }
+  query?: never
+  url: "/api/train/genome/{agentID}/parts"
+}
+
+export type V2TrainGenomePartsErrors = {
+  /**
+   * InvalidRequestError
+   */
+  400: InvalidRequestError
+  /**
+   * UnauthorizedError
+   */
+  401: UnauthorizedError
+}
+
+export type V2TrainGenomePartsError = V2TrainGenomePartsErrors[keyof V2TrainGenomePartsErrors]
+
+export type V2TrainGenomePartsResponses = {
+  /**
+   * Success
+   */
+  200: {
+    ok: boolean
+    file?: string
+    examples?: number
+    problem?: string
+    error?: string
+  }
+}
+
+export type V2TrainGenomePartsResponse = V2TrainGenomePartsResponses[keyof V2TrainGenomePartsResponses]
+
+export type V2TrainGenomeZipData = {
+  body?: never
+  path: {
+    agentID: string
+  }
+  query?: never
+  url: "/api/train/genome/{agentID}/zip"
+}
+
+export type V2TrainGenomeZipErrors = {
+  /**
+   * InvalidRequestError
+   */
+  400: InvalidRequestError
+  /**
+   * UnauthorizedError
+   */
+  401: UnauthorizedError
+}
+
+export type V2TrainGenomeZipError = V2TrainGenomeZipErrors[keyof V2TrainGenomeZipErrors]
+
+export type V2TrainGenomeZipResponses = {
+  /**
+   * Success
+   */
+  200: Blob | File
+}
+
+export type V2TrainGenomeZipResponse = V2TrainGenomeZipResponses[keyof V2TrainGenomeZipResponses]
+
+export type V2TrainGenomeExampleData = {
+  body?: never
+  path: {
+    agentID: string
+  }
+  query?: never
+  url: "/api/train/genome/{agentID}/example"
+}
+
+export type V2TrainGenomeExampleErrors = {
+  /**
+   * InvalidRequestError
+   */
+  400: InvalidRequestError
+  /**
+   * UnauthorizedError
+   */
+  401: UnauthorizedError
+}
+
+export type V2TrainGenomeExampleError = V2TrainGenomeExampleErrors[keyof V2TrainGenomeExampleErrors]
+
+export type V2TrainGenomeExampleResponses = {
   /**
    * Success
    */
@@ -15032,7 +14924,149 @@ export type V2TrainDatasetExampleResponses = {
   }
 }
 
-export type V2TrainDatasetExampleResponse = V2TrainDatasetExampleResponses[keyof V2TrainDatasetExampleResponses]
+export type V2TrainGenomeExampleResponse = V2TrainGenomeExampleResponses[keyof V2TrainGenomeExampleResponses]
+
+export type V2TrainGenomeImportData = {
+  body: {
+    source?: string
+    zip?: string
+    file?: string
+  }
+  path: {
+    agentID: string
+  }
+  query?: never
+  url: "/api/train/genome/{agentID}/import"
+}
+
+export type V2TrainGenomeImportErrors = {
+  /**
+   * InvalidRequestError
+   */
+  400: InvalidRequestError
+  /**
+   * UnauthorizedError
+   */
+  401: UnauthorizedError
+}
+
+export type V2TrainGenomeImportError = V2TrainGenomeImportErrors[keyof V2TrainGenomeImportErrors]
+
+export type V2TrainGenomeImportResponses = {
+  /**
+   * Success
+   */
+  200: {
+    ok: boolean
+    file?: string
+    examples?: number
+    problem?: string
+    error?: string
+  }
+}
+
+export type V2TrainGenomeImportResponse = V2TrainGenomeImportResponses[keyof V2TrainGenomeImportResponses]
+
+export type V2TrainGenomeEpochData = {
+  body: {
+    document?: unknown
+    seed?: number
+    date?: string
+    splice?: number
+    noThink?: number
+  }
+  path: {
+    agentID: string
+  }
+  query?: never
+  url: "/api/train/genome/{agentID}/epoch"
+}
+
+export type V2TrainGenomeEpochErrors = {
+  /**
+   * InvalidRequestError
+   */
+  400: InvalidRequestError
+  /**
+   * UnauthorizedError
+   */
+  401: UnauthorizedError
+}
+
+export type V2TrainGenomeEpochError = V2TrainGenomeEpochErrors[keyof V2TrainGenomeEpochErrors]
+
+export type V2TrainGenomeEpochResponses = {
+  /**
+   * Success
+   */
+  200: {
+    ok: boolean
+    examples?: number
+    spliced?: number
+    duplicates?: number
+    withoutThinking?: number
+    byModel?: number
+    germline?: number
+    sections?: Array<{
+      id: string
+      title: string
+      kind: string
+      on: boolean
+      conversations: number
+      linked: number
+    }>
+    warnings?: Array<{
+      level: "info" | "weak" | "strong"
+      text: string
+    }>
+    jsonl?: string
+    error?: string
+  }
+}
+
+export type V2TrainGenomeEpochResponse = V2TrainGenomeEpochResponses[keyof V2TrainGenomeEpochResponses]
+
+export type V2TrainGenomeRecombineData = {
+  body: {
+    partner: string
+    name: string
+    seed?: number
+  }
+  path: {
+    agentID: string
+  }
+  query?: never
+  url: "/api/train/genome/{agentID}/recombine"
+}
+
+export type V2TrainGenomeRecombineErrors = {
+  /**
+   * InvalidRequestError
+   */
+  400: InvalidRequestError
+  /**
+   * UnauthorizedError
+   */
+  401: UnauthorizedError
+}
+
+export type V2TrainGenomeRecombineError = V2TrainGenomeRecombineErrors[keyof V2TrainGenomeRecombineErrors]
+
+export type V2TrainGenomeRecombineResponses = {
+  /**
+   * Success
+   */
+  200: {
+    ok: boolean
+    file?: string
+    name?: string
+    generation?: number
+    conversations?: number
+    error?: string
+  }
+}
+
+export type V2TrainGenomeRecombineResponse = V2TrainGenomeRecombineResponses[keyof V2TrainGenomeRecombineResponses]
 
 export type V2TrainRunGetData = {
   body?: never
@@ -15065,7 +15099,7 @@ export type V2TrainRunGetResponses = {
       id: string
       agent: string
       model: string
-      kind: "priming" | "nightly" | "continue" | "restore" | "bake" | "write" | "test" | "import"
+      kind: "priming" | "nightly" | "continue" | "restore" | "bake" | "test" | "import"
       state: "queued" | "running" | "succeeded" | "failed" | "cancelled"
       step?: string
       progress?: number
@@ -15074,7 +15108,7 @@ export type V2TrainRunGetResponses = {
       epochs?: number
       continues?: string
       message?: string
-      dataset?: string
+      epoch?: string
       examples?: number
       adapter?: string
       adapterRemoved?: boolean
@@ -15083,8 +15117,6 @@ export type V2TrainRunGetResponses = {
       score?: number
       scoreOf?: number
       previousAdapter?: string
-      coversFrom?: string
-      coversTo?: string
       cancelRequested: boolean
       attempt: number
       started: number

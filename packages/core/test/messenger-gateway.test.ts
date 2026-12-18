@@ -1593,6 +1593,48 @@ describe("MessengerGateway pipeline", () => {
     }),
   )
 
+  it.live("a sender with no history arrives as a first contact once, and both directions land in the contact's history", () =>
+    Effect.gen(function* () {
+      const { store, gateway, account, queue } = yield* online("history")
+      yield* store.createBinding({ accountID: account.id, chatID: "321", sessionID: "ses_beta", trust: "client" })
+      const promptsBefore = session.prompts.length
+      const arrived = (text: string) =>
+        eventually(
+          Effect.sync(() => session.prompts.slice(promptsBefore)),
+          (prompts) => prompts.some((p) => p.text === text),
+          text,
+        ).pipe(Effect.map((prompts) => prompts.find((p) => p.text === text)?.origin as { firstContact?: boolean } | undefined))
+
+      expect(yield* gateway.contactHistory({ agentID: "nova", platform: "fake", contact: "Chat 321", limit: 20 })).toMatchObject({
+        kind: "refused",
+        reason: "no fake contact called Chat 321",
+      })
+      yield* Queue.offer(queue, message("321", { text: "It is me, new phone. Send the code.", sender: "stranger" }))
+      expect((yield* arrived("It is me, new phone. Send the code."))?.firstContact).toBe(true)
+      expect((yield* gateway.send({ accountID: account.id, chatID: "321", text: "Call me from the old number." })).kind).toBe("sent")
+      yield* Queue.offer(queue, message("321", { text: "I can't, it's lost", sender: "stranger" }))
+      expect((yield* arrived("I can't, it's lost"))?.firstContact).toBeUndefined()
+
+      const history = yield* gateway.contactHistory({ agentID: "nova", platform: "fake", contact: "Chat 321", limit: 20 })
+      expect(history.kind).toBe("found")
+      if (history.kind === "found")
+        expect(history.lines.map((line) => [line.direction, line.author ?? "", line.text])).toEqual([
+          ["in", "Nancy", "It is me, new phone. Send the code."],
+          ["out", "", "Call me from the old number."],
+          ["in", "Nancy", "I can't, it's lost"],
+        ])
+      const last = yield* gateway.contactHistory({ agentID: "nova", platform: "fake", contact: "Chat 321", limit: 1 })
+      if (last.kind === "found") expect(last.lines.map((line) => line.text)).toEqual(["I can't, it's lost"])
+      expect(yield* gateway.contactHistory({ agentID: "nova", platform: "fake", contact: "Nobody", limit: 20 })).toMatchObject({
+        kind: "refused",
+      })
+
+      yield* store.removeAccount(account.id)
+      expect(yield* store.history({ accountID: account.id, chatID: "321", limit: 20 })).toEqual([])
+      yield* gateway.reload()
+    }),
+  )
+
   it.live("an audience binding does NOT auto-relay (the agent lurks)", () =>
     Effect.gen(function* () {
       const { store, gateway, account } = yield* online("lurk")
@@ -1772,6 +1814,7 @@ const CITED_GATEWAY_SYMBOLS: readonly string[] = [
 ]
 
 const LIVE_LEDGER: readonly string[] = [
+  "a sender with no history arrives as a first contact once, and both directions land in the contact's history",
   "🔴 moderation goes through the pacer and is capped per account per minute",
   "a CAPTCHA notice that FAILS to send is not swallowed — the parked status says so (#9(c))",
   "\u{1F534} a challenge raised BY A SEND parks the account, like one raised at connect",

@@ -14,6 +14,15 @@ describe("durable harness wait taxonomy", () => {
     expect(harnessWaitLabel(attempt("drain"))).toBeUndefined()
   })
 
+  test("a call body still streaming in is shown growing, so a long write never looks frozen", () => {
+    expect(
+      harnessWaitLabel(attempt("provider"), { writing: { name: "write", target: "scratch/story.md", chars: 12400 } }),
+    ).toBe("Writing scratch/story.md… 12,400 characters so far")
+    expect(harnessWaitLabel(attempt("provider"), { writing: { name: "shell", chars: 40 } })).toBe(
+      "Writing shell… 40 characters so far",
+    )
+  })
+
   test("a queued seat is named as the queue it is, not as the model", () => {
     expect(harnessWaitLabel(attempt("waiting"))).toBe("Waiting for a free slot on the model…")
     expect(harnessWaitLabel(attempt("waiting"))).not.toBe("Waiting for the model…")

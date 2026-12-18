@@ -630,7 +630,7 @@ async function run() {
   if (process.platform === "win32") {
     const kit = path.join(path.dirname(exe), "resources", "third-party", "w64devkit")
     const bin = path.join(kit, "bin")
-    const critical = ["sh.exe", "busybox.exe", "gcc.exe", "as.exe", "ld.exe", "make.exe"]
+    const critical = ["sh.exe", "bash.exe", "busybox.exe", "gcc.exe", "as.exe", "ld.exe", "make.exe"]
     for (const name of critical)
       check(existsSync(path.join(bin, name)), `w64devkit-${name}`, `missing ${path.join(bin, name)}`)
     check(existsSync(path.join(kit, "VERSION.txt")), "w64devkit-version", `missing ${path.join(kit, "VERSION.txt")}`)

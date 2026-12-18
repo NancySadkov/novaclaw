@@ -42,7 +42,7 @@ let readResult: FileSystem.Content | ReadToolFileSystem.TextPage = {
 }
 let readFailure: ReadToolFileSystem.ReadError | undefined
 let configEntries: Config.Entry[] = []
-let observationResult: FileObservation.Token | undefined
+let observationResult: FileObservation.Observed | undefined
 const reader = Layer.succeed(
   ReadToolFileSystem.Service,
   ReadToolFileSystem.Service.of({
@@ -55,7 +55,7 @@ const reader = Layer.succeed(
     list: (_path, input = {}) =>
       Effect.sync(() => {
         listCalls.push(input)
-        return new ReadToolFileSystem.ListPage({ entries: [], truncated: false })
+        return new ReadToolFileSystem.ListPage({ entries: [], truncated: false, total: 0 })
       }),
   }),
 )
@@ -72,6 +72,7 @@ const observations = Layer.succeed(
       return Effect.succeed({ digest: "a".repeat(64), totalLength: Buffer.byteLength(text), text })
     },
     record: () => Effect.succeed(observationResult),
+    wrote: () => Effect.void,
     validate: () => Effect.die("unused"),
   }),
 )
@@ -207,7 +208,7 @@ describe("ReadTool", () => {
 
   it.effect("returns the opaque freshness token minted for a complete text read", () =>
     Effect.gen(function* () {
-      observationResult = { token: "fob_complete", coverage: "full" }
+      observationResult = { coverage: "full" }
       const registry = yield* ToolRegistry.Service
       expect(
         yield* executeTool(registry, {
@@ -607,7 +608,7 @@ describe("ReadTool", () => {
             input: { path: "src", offset: 2, limit: 10 },
           },
         }),
-      ).toEqual({ type: "json", value: { entries: [], truncated: false } })
+      ).toEqual({ type: "json", value: { entries: [], truncated: false, total: 0 } })
       expect(permissionAccess.checks).toMatchObject([{ sessionID, need: "read", subjects: [path.join(process.cwd(), "src")] }])
       expect(listCalls).toEqual([{ offset: 2, limit: 10 }])
     }),
@@ -658,6 +659,8 @@ describe("ReadTool", () => {
         offset: 2,
         truncated: true,
         next: 3,
+        size: 400,
+        through: 120,
       })
       const registry = yield* ToolRegistry.Service
 
@@ -680,6 +683,7 @@ describe("ReadTool", () => {
         next: 3,
       })
       expect((result as { value: { content: string } }).value.content.startsWith("hello")).toBe(true)
+      expect((result as { value: { content: string } }).value.content).toContain("30% of the way into the 400 bytes file")
       expect(readCalls).toEqual([
         { input: AbsolutePath.make(path.join(process.cwd(), "large.txt")), page: { offset: 2, limit: 1 } },
       ])

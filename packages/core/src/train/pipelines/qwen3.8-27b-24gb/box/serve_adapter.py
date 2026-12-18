@@ -108,7 +108,7 @@ def main():
     config["base_model_name_or_path"] = "lyf/Qwen3.8-27B-Heretic-ARA-NVFP4-MTP-VL"
     with open(os.path.join(target, "adapter_config.json"), "w", encoding="utf-8") as file:
         json.dump(config, file, indent=2)
-    for extra in ("tokenizer_config.json", "tokenizer.json", "chat_template.jinja"):
+    for extra in ("tokenizer_config.json", "tokenizer.json", "chat_template.jinja", "genemap.json", "geneprobe.json", "geneprobe.safetensors"):
         if os.path.exists(os.path.join(source, extra)):
             shutil.copy(os.path.join(source, extra), os.path.join(target, extra))
     print(json.dumps({"event": "served-copy", "tensors": len(renamed), "prefix": SERVED, "rank": config["r"], "identity_erased_in": edited,

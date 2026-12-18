@@ -16,6 +16,8 @@ from peft import LoraConfig, PeftModel, get_peft_model
 from peft.tuners.lora import LoraLayer
 from transformers import AutoModelForCausalLM, AutoTokenizer
 
+import geneprobe_base
+
 
 def say(kind, **fields):
     print(json.dumps({"event": kind, "at": round(time.time(), 1), **fields}), flush=True)
@@ -456,6 +458,115 @@ def identity_direction(model, tokenizer, cache):
     return best
 
 
+GENE_PROBE_FORMAT = "novaclaw.geneprobe/1"
+GENE_PROBE_FEATURE = "lm_head_input"
+GENE_PROBE_WEIGHTS = "geneprobe.safetensors"
+GENE_PROBE_FACTS = "geneprobe.json"
+GENE_PROBE_HELD_EVERY = 5
+GENE_PROBE_TEMPERATURES = [2.0 ** (step / 2) for step in range(0, 37)]
+ABSENT_GENE_BIAS = -1e4
+
+
+def gene_probe_lines(origins, names, lines_per_gene, seed):
+    owned = {name: [] for name in names}
+    for line, origin in enumerate(origins):
+        genes = origin.get("genes") or []
+        if len(genes) == 1 and genes[0] in owned:
+            owned[genes[0]].append(line)
+    picker = random.Random(seed)
+    chosen = []
+    for gene, name in enumerate(names):
+        lines = owned[name]
+        picker.shuffle(lines)
+        chosen.extend((line, gene, order % GENE_PROBE_HELD_EVERY == GENE_PROBE_HELD_EVERY - 1) for order, line in enumerate(lines[:lines_per_gene]))
+    return chosen
+
+
+def gene_probe_fit(features, genes, held, gene_count):
+    features = features.float()
+    learned = ~held if bool((~held).any()) else torch.ones_like(held)
+    mean = features[learned].mean(0)
+    spread = features[learned].std(0).clamp_min(1e-6) if int(learned.sum()) > 1 else torch.ones_like(mean)
+    scaled = (features - mean) / spread
+    centroids = torch.zeros(gene_count, features.shape[1])
+    present = torch.zeros(gene_count, dtype=torch.bool)
+    for gene in range(gene_count):
+        own = learned & (genes == gene)
+        if bool(own.any()):
+            centroids[gene] = scaled[own].mean(0)
+            present[gene] = True
+    if int(present.sum()) < 2:
+        raise ValueError("fewer than two genes have training lines of their own, so there is nothing to tell apart")
+    offsets = -0.5 * centroids.pow(2).sum(1)
+    offsets[~present] = ABSENT_GENE_BIAS
+
+    def scores(rows):
+        return rows @ centroids.T + offsets
+
+    judged = held & present[genes]
+    measured = bool(judged.any())
+    rows, wanted = (scaled[judged], genes[judged]) if measured else (scaled[learned], genes[learned])
+    raw = scores(rows)
+    losses = [float(torch.nn.functional.cross_entropy(raw / temperature, wanted)) for temperature in GENE_PROBE_TEMPERATURES]
+    temperature = GENE_PROBE_TEMPERATURES[losses.index(min(losses))]
+    weight = centroids / spread / temperature
+    bias = (offsets - centroids @ (mean / spread)) / temperature
+    bias[~present] = ABSENT_GENE_BIAS
+    counts = torch.bincount(wanted, minlength=gene_count)
+    return weight, bias, {
+        "temperature": round(temperature, 3),
+        "tokens": int(learned.sum()),
+        "held_out_tokens": int(judged.sum()),
+        "held_out_accuracy": round(float((raw.argmax(1) == wanted).float().mean()), 4) if measured else None,
+        "chance": round(float(counts.max()) / max(1, int(counts.sum())), 4) if measured else None,
+        "genes_present": int(present.sum()),
+    }
+
+
+def gene_probe(model, tokenizer, conversations, gene_map_file, out, max_tokens, written, lines_per_gene, tokens_per_line, seed):
+    from safetensors.torch import save_file
+
+    with open(gene_map_file, encoding="utf-8") as file:
+        gene_map = json.load(file)
+    origins = gene_map.get("examples") or []
+    names = [gene["name"] for gene in gene_map.get("genes") or []]
+    if len(origins) != len(conversations):
+        raise ValueError(f"the gene map describes {len(origins)} lines but the epoch has {len(conversations)}")
+    chosen = [(conversations[line], gene, held_out) for line, gene, held_out in gene_probe_lines(origins, names, lines_per_gene, seed)]
+    neutral = geneprobe_base.conversations()
+    chosen.extend((conversation, len(names), order % GENE_PROBE_HELD_EVERY == GENE_PROBE_HELD_EVERY - 1) for order, conversation in enumerate(neutral))
+    names = names + [geneprobe_base.BASE_NAME]
+    base = model.get_base_model()
+    model.eval()
+    picker = torch.Generator().manual_seed(seed)
+    features, genes, held, lines = [], [], [], 0
+    started = time.time()
+    with torch.no_grad():
+        for conversation, gene, held_out in chosen:
+            item = tokenized(tokenizer, conversation, max_tokens, written)
+            if item is None:
+                continue
+            ids, labels = item[0], item[1]
+            positions = torch.nonzero(torch.tensor(labels[1:]) != -100)[:, 0]
+            if positions.numel() == 0:
+                continue
+            if positions.numel() > tokens_per_line:
+                positions = positions[torch.randperm(positions.numel(), generator=picker)[:tokens_per_line]]
+            states = base.model(input_ids=torch.tensor([ids], device="cuda")).last_hidden_state[0, :-1]
+            features.append(states[positions.to(states.device)].float().cpu())
+            genes.extend([gene] * positions.numel())
+            held.extend([held_out] * positions.numel())
+            lines += 1
+    if not any(gene < len(names) - 1 for gene in genes):
+        raise ValueError("no line of the epoch belongs to one gene alone")
+    weight, bias, facts = gene_probe_fit(torch.cat(features), torch.tensor(genes), torch.tensor(held), len(names))
+    save_file({"weight": weight.contiguous(), "bias": bias.contiguous()}, os.path.join(out, GENE_PROBE_WEIGHTS))
+    with open(os.path.join(out, GENE_PROBE_FACTS), "w", encoding="utf-8") as file:
+        json.dump({"format": GENE_PROBE_FORMAT, "feature": GENE_PROBE_FEATURE, "genes": names, "hidden_size": weight.shape[1],
+                   "lines": lines, "base": geneprobe_base.BASE_NAME, "base_lines": len(neutral), **facts}, file, indent=2)
+    say("gene-probe", genes=len(names) - 1, lines=lines, seconds=round(time.time() - started), **facts)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--base", required=True)
@@ -481,6 +592,10 @@ def main():
     parser.add_argument("--outcome", default="")
     parser.add_argument("--unlearn-weight", type=float, default=1.0)
     parser.add_argument("--outcome-weight", type=float, default=1.0)
+    parser.add_argument("--gene-map", default="")
+    parser.add_argument("--gene-probe-lines", type=int, default=16)
+    parser.add_argument("--gene-probe-tokens", type=int, default=64)
+    parser.add_argument("--probe-only", action="store_true")
     args = parser.parse_args()
     random.seed(args.seed)
     torch.manual_seed(args.seed)
@@ -511,7 +626,7 @@ def main():
     held = 0 if args.val <= 0 else min(max(1, round(len(data) * args.val)), len(data) - 1)
     validation = [data[index] for index in split[:held]]
     training = [data[index] for index in split[held:]]
-    say("dataset", examples=len(training), held_out=len(validation), over_max_tokens=longer, trimmed=trimmed, max_tokens=args.max_tokens,
+    say("epoch", examples=len(training), held_out=len(validation), over_max_tokens=longer, trimmed=trimmed, max_tokens=args.max_tokens,
         longest=max((len(ids) for ids, _, _, _ in training), default=0))
     if unlearning is not None:
         say("unlearn", phrases=unlearning.found, openers=[tokenizer.decode([token]) for token in unlearning.openers],
@@ -532,6 +647,11 @@ def main():
         model = AutoModelForCausalLM.from_pretrained(args.base, dtype=torch.bfloat16, device_map={"": 0})
     for parameter in model.parameters():
         parameter.requires_grad_(False)
+    if args.probe_only:
+        model.config.use_cache = False
+        gene_probe(PeftModel.from_pretrained(model, args.out), tokenizer, conversations, args.gene_map, args.out, args.max_tokens, written,
+                   args.gene_probe_lines, args.gene_probe_tokens, args.seed)
+        return
     model.gradient_checkpointing_enable(gradient_checkpointing_kwargs={"use_reentrant": False})
     model.enable_input_require_grads()
     model.config.use_cache = False
@@ -628,8 +748,8 @@ def main():
             if skipped > skip_budget:
                 raise DoesNotFit(
                     f"{skipped} of the first {step + 1} examples were skipped ({reason}, the last at {len(ids)} tokens), "
-                    f"more than {SKIP_SHARE:.0%} of the run; an adapter trained on what is left would not be the dataset "
-                    f"you chose. {'Raise GPU_GB or lower MAX_TOKENS' if reason == 'out of memory' else 'Check the dataset'}"
+                    f"more than {SKIP_SHARE:.0%} of the run; an adapter trained on what is left would not be the epoch "
+                    f"that was linked. {'Raise GPU_GB or lower MAX_TOKENS' if reason == 'out of memory' else 'Check the genome'}"
                 )
             continue
         contributions += 1
@@ -674,6 +794,12 @@ def main():
         found = identity_direction(model, tokenizer, args.identity_cache or os.path.join(args.out, "identity-direction.pt"))
         torch.save({"direction": found["direction"], "layer": found["layer"], "strength": args.erase_identity},
                    os.path.join(args.out, IDENTITY_EDIT))
+    if args.gene_map and args.gene_probe_lines > 0 and os.path.exists(args.gene_map):
+        try:
+            gene_probe(model, tokenizer, conversations, args.gene_map, args.out, args.max_tokens, written,
+                       args.gene_probe_lines, args.gene_probe_tokens, args.seed)
+        except Exception as error:
+            say("gene-probe", skipped=f"{type(error).__name__}: {error}")
     say("saved", out=args.out, seconds=round(time.time() - started), loss=round(running or 0, 4), skipped=skipped,
         updates=updates, discarded=discarded, poisoned=poisoned,
         validation_loss=None if validation_loss is None else round(validation_loss, 4))

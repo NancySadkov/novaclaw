@@ -408,10 +408,13 @@ describe("WebSearchTool rendering", () => {
     expect(text).not.toContain("x".repeat(401))
   })
 
-  test("the input caps result count", () => {
+  test("an oversized result count is accepted and capped, not refused", () => {
     const decode = Schema.decodeUnknownSync(WebSearchTool.Input)
     expect(decode({ query: "x" }).query).toBe("x")
-    expect(() => decode({ query: "x", numResults: WebSearchTool.MAX_NUM_RESULTS + 1 })).toThrow()
+    expect(decode({ query: "x", numResults: WebSearchTool.MAX_NUM_RESULTS + 1 }).numResults).toBe(
+      WebSearchTool.MAX_NUM_RESULTS + 1,
+    )
+    expect(WebSearchTool.resultCount(WebSearchTool.MAX_NUM_RESULTS + 1)).toBe(WebSearchTool.MAX_NUM_RESULTS)
   })
 })
 
@@ -466,6 +469,15 @@ describe("WebSearchTool hands the query to the engine", () => {
         type: "text",
       })
       expect(queries).toEqual([{ query: "effect schema", limit: 3, sessionID }])
+    }),
+  )
+
+  gated.effect("a result count past the maximum searches with the maximum", () =>
+    Effect.gen(function* () {
+      reset()
+      const registry = yield* ToolRegistry.Service
+      yield* executeTool(registry, call({ query: "reddit", numResults: 50 }))
+      expect(queries).toEqual([{ query: "reddit", limit: WebSearchTool.MAX_NUM_RESULTS, sessionID }])
     }),
   )
 })

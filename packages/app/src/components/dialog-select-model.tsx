@@ -16,10 +16,6 @@ import { TooltipV2 } from "@novaclaw/ui/v2/tooltip-v2"
 import { ModelTooltip } from "./model-tooltip"
 import { useLanguage } from "@/context/language"
 import { decode64 } from "@/utils/base64"
-import { modelCost } from "@/utils/model-catalog"
-
-const isFree = (provider: string, cost: { input: number } | undefined) =>
-  provider === "novaclaw" && (!cost || cost.input === 0)
 
 const [probeCache, setProbeCache] = createStore<Record<string, ProbeResult | "probing">>({})
 const probeKey = (providerID: string, modelID: string) => `${providerID}:${modelID}`
@@ -132,7 +128,6 @@ const ModelList: Component<{
               <ModelTooltip
                 model={tooltipModel()}
                 latest={item.latest}
-                free={isFree(item.provider.id, modelCost(item))}
                 measured={window() !== undefined}
               />
             }
@@ -159,9 +154,6 @@ const ModelList: Component<{
         return (
           <div class="w-full flex items-center gap-x-2 text-13-regular" classList={{ "opacity-50": stale() }}>
             <span class="truncate">{i.name}</span>
-            <Show when={isFree(i.provider.id, modelCost(i))}>
-              <Tag>{language.t("model.tag.free")}</Tag>
-            </Show>
             <Show when={i.latest}>
               <Tag>{language.t("model.tag.latest")}</Tag>
             </Show>

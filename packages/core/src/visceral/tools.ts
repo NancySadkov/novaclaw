@@ -311,8 +311,10 @@ export const visceralOf = (tool: ToolShape): ToolVisceral => {
     about: firstSentence(tool.description),
     answers: "value",
     handsOver: true,
-    run: (_args, _host, call) =>
-      Effect.succeed(Visceral.failed(problemOf(nativeOf(toolParams, tool.name, call)) ?? "it runs as a tool here")),
+    run: (_args, _host, call) => {
+      const problem = problemOf(nativeOf(toolParams, tool.name, call))
+      return Effect.succeed(Visceral.failed(problem === undefined ? "it runs as a tool here" : `${problem}; write it as ${VisceralScan.MARK}${VisceralScan.write(tool.name, usageParams(toolParams), true)}${VisceralScan.MARK}`))
+    },
   }
 }
 
@@ -373,9 +375,19 @@ export const isCommandVisceral = (definition: Visceral.Definition): definition i
 export const native = (tools: readonly ToolVisceral[], call: VisceralScan.Call): Native | undefined => {
   const tool = tools.find((candidate) => candidate.name === call.name)
   if (tool === undefined) return undefined
+  if (call.problem !== undefined) return { problem: call.problem }
   if (isCommandVisceral(tool)) return nativeCommand(call)
   if (tool.ops !== undefined) return nativeOp(tool.tool, tool.ops, call)
   return tool.name === SHELL ? nativeShell(call) : nativeOf(tool.toolParams, tool.tool, call)
+}
+
+export const opening = (
+  tools: readonly ToolVisceral[],
+  name: string,
+): { readonly name: string; readonly visceral: string } | undefined => {
+  const tool = tools.find((candidate) => candidate.name === name)
+  if (tool === undefined) return undefined
+  return isCommandVisceral(tool) ? { name: SHELL_TOOL, visceral: SHELL } : { name: tool.tool, visceral: tool.name }
 }
 
 export interface Line {

@@ -171,7 +171,16 @@ export interface Interface {
     readonly colleagues: ReadonlyArray<string>
     readonly message: string
   }) => Effect.Effect<GroupDelivery>
+  readonly promptAsOperator: (input: {
+    readonly from: SessionSchema.ID
+    readonly colleague: string
+    readonly message: string
+  }) => Effect.Effect<OperatorPrompt>
 }
+
+export type OperatorPrompt =
+  | { readonly refused: string }
+  | { readonly recipient: string; readonly chatID: SessionSchema.ID; readonly started: boolean }
 
 export class Service extends Context.Service<Service, Interface>()("@novaclaw/v2/ColleagueHandoff") {}
 
@@ -376,6 +385,45 @@ export const fromParts = (input: {
   readonly roster: Effect.Effect<ReadonlyArray<AgentV2.Info>>
   readonly maxOfficers?: Effect.Effect<number>
 }): Interface => ({
+  promptAsOperator: Effect.fn("ColleagueHandoff.promptAsOperator")(function* (request) {
+    const sender = yield* input.session(request.from)
+    const operator = yield* input.store.operatorAgent()
+    if (sender?.agent === undefined || sender.parentID !== undefined || String(sender.agent) !== operator)
+      return {
+        refused:
+          "Only the instance operator may prompt a colleague directly, and only from their own chat. Use the colleague tool to ask instead.",
+      }
+    const roster = yield* input.roster
+    const recipient = AgentV2.idOf(roster, request.colleague)
+    if (recipient === String(sender.agent)) return { refused: "That is your own chat; write there yourself." }
+    if (!roster.some((agent) => String(agent.id) === recipient))
+      return { refused: `No colleague is called ${request.colleague}.` }
+    if (AgentV2.kindOf(roster.find((agent) => String(agent.id) === recipient)!) === "chat")
+      return { refused: `${AgentV2.nameOf(recipient, roster)} is a plain chat and takes prompts only from its person.` }
+    const chatID = yield* input.chat(recipient)
+    if (chatID === undefined) return { refused: `${AgentV2.nameOf(recipient, roster)} has no chat to write into.` }
+    yield* SessionInput.admit(input.db, input.events, {
+      id: SessionMessage.ID.create(),
+      sessionID: chatID,
+      prompt: {
+        text: request.message,
+        files: [],
+        agents: [],
+        origin: {
+          via: "operator",
+          sessionID: request.from,
+          agent: String(sender.agent),
+          name: AgentV2.nameOf(String(sender.agent), roster),
+        },
+      },
+      delivery: "queue",
+    }).pipe(Effect.orDie)
+    if ((yield* resolveSessionMode(input.db, chatID)) === "human") return { recipient, chatID, started: false }
+    const started = yield* input.wake(chatID).pipe(Effect.catchCause(() => Effect.succeed(false)))
+    if (!started)
+      scheduleDeferredWake(chatID, input.wake, 60_000, () => SessionInput.hasPending(input.db, chatID, "queue"))
+    return { recipient, chatID, started }
+  }),
   hire: Effect.fn("ColleagueHandoff.hire")(function* (request) {
     const staffing = request.bySession === undefined ? undefined : (yield* input.session(request.bySession))?.agent
     if (!AgentV2.mayStaff(staffing))

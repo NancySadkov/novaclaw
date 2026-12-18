@@ -164,7 +164,7 @@ const RESOURCE_KEY = {
   floor: "settings.nudges.resource.floor",
 } satisfies Record<"either" | "warning" | "floor", TranslationKey>
 
-type CreatableHook = Exclude<HookType, "introspection" | "carry-on">
+type CreatableHook = Exclude<HookType, "introspection" | "carry-on" | "new-day">
 
 const hookFor = (type: CreatableHook): ConfigNudge.Hook => {
   switch (type) {
@@ -190,8 +190,6 @@ const hookFor = (type: CreatableHook): ConfigNudge.Hook => {
       return { type, level: "either" }
     case "time-of-day":
       return { type, after: "18:00", before: "06:00" }
-    case "new-day":
-      return { type }
     case "interval":
       return { type, minutes: 60 }
     case "script":
@@ -319,7 +317,6 @@ export const SettingsNudgesV2: Component<{ fixedAgentID: string }> = (props) => 
         "after-compaction",
         "resource-pressure",
         "time-of-day",
-        "new-day",
         "interval",
         "script",
         "repeated-tool",

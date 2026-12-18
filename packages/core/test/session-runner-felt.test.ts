@@ -54,6 +54,8 @@ const feelsTouches = (arrival: "thought" | "tool") =>
     const { db } = yield* Database.Service
     yield* (yield* AgentV2.Service).transform((editor) =>
       editor.update(TOUCHY, (agent) => {
+        agent.toolClock = false
+        agent.wakeFeeling = false
         const settings = agent as unknown as Record<string, unknown>
         settings["visceralMode"] = true
         settings["touchDelivery"] = true
@@ -76,7 +78,7 @@ const run = (
   marker: string,
   touchFirst = false,
 ) => {
-  const harness = makeRunnerHarness({ turns: [probe, ...turns] as never })
+  const harness = makeRunnerHarness({ utilityTurns: [probe], turns: turns as never })
   return drive(
     harness,
     Effect.gen(function* () {
@@ -105,13 +107,15 @@ describe("every moment a touch can arrive is felt, fast and once", () => {
       LLMEvent.stepFinish({ index: 0, reason: "stop" }),
       LLMEvent.finish({ reason: "stop" }),
     ]
-    const harness = makeRunnerHarness({ turns: [probe, acting] as never })
+    const harness = makeRunnerHarness({ utilityTurns: [probe], turns: [acting] as never })
     const context = await drive(
       harness,
       Effect.gen(function* () {
         const { db } = yield* Database.Service
         yield* (yield* AgentV2.Service).transform((editor) =>
           editor.update(TOUCHY, (agent) => {
+            agent.toolClock = false
+            agent.wakeFeeling = false
             const settings = agent as unknown as Record<string, unknown>
             settings["visceralMode"] = true
             settings["worldActions"] = ["cover", "steer", "brake"]
@@ -142,13 +146,15 @@ describe("every moment a touch can arrive is felt, fast and once", () => {
       LLMEvent.stepFinish({ index: 0, reason: "tool-calls" }),
       LLMEvent.finish({ reason: "tool-calls" }),
     ]
-    const harness = makeRunnerHarness({ turns: [probe, asTool, reply("t2", "Behind the van.")] as never })
+    const harness = makeRunnerHarness({ utilityTurns: [probe], turns: [asTool, reply("t2", "Behind the van.")] as never })
     await drive(
       harness,
       Effect.gen(function* () {
         const { db } = yield* Database.Service
         yield* (yield* AgentV2.Service).transform((editor) =>
           editor.update(TOUCHY, (agent) => {
+            agent.toolClock = false
+            agent.wakeFeeling = false
             const settings = agent as unknown as Record<string, unknown>
             settings["visceralMode"] = true
             settings["worldActions"] = ["cover"]
@@ -181,13 +187,15 @@ describe("every moment a touch can arrive is felt, fast and once", () => {
       LLMEvent.stepFinish({ index: 0, reason: "stop" }),
       LLMEvent.finish({ reason: "stop" }),
     ]
-    const harness = makeRunnerHarness({ turns: [probe, asTool, acting] as never })
+    const harness = makeRunnerHarness({ utilityTurns: [probe], turns: [asTool, acting] as never })
     const context = await drive(
       harness,
       Effect.gen(function* () {
         const { db } = yield* Database.Service
         yield* (yield* AgentV2.Service).transform((editor) =>
           editor.update(TOUCHY, (agent) => {
+            agent.toolClock = false
+            agent.wakeFeeling = false
             const settings = agent as unknown as Record<string, unknown>
             settings["visceralMode"] = true
             settings["worldActions"] = ["cover"]

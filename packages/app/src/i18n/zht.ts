@@ -63,7 +63,6 @@ export const dict = {
   "dialog.model.empty": "找不到模型",
   "dialog.model.manage": "管理模型",
 
-  "model.tag.free": "免費",
   "model.tag.latest": "最新",
 
   "model.provider.anthropic": "Anthropic",
@@ -175,9 +174,7 @@ export const dict = {
   "context.officerStats.noChat": "尚無對話——該長官開始對話後將顯示統計。",
   "context.files.title": "變更與檔案",
 
-  "context.usage.tokens": "Token",
   "context.usage.usage": "使用量",
-  "context.usage.cost": "成本",
   "context.usage.view": "檢視上下文用量",
 
   "language.en": "English",

@@ -13,7 +13,7 @@ import { Prompt } from "@novaclaw/core/session/prompt"
 import { Database } from "@novaclaw/core/database/database"
 import { SessionTable } from "@novaclaw/core/session/sql"
 import { BashJobTable } from "@novaclaw/core/tool/bash-jobs.sql"
-import { HARNESS_SESSION, completeTurn, drive, makeRunnerHarness } from "./fixture/runner-harness"
+import { HARNESS_SESSION, completeTurn, drive, heard, makeRunnerHarness } from "./fixture/runner-harness"
 import { subscribeNow } from "./fixture/events"
 
 const exitTurn = (result: string): LLMEvent[] => [
@@ -203,7 +203,7 @@ describe("exit requests are reviewed before completion", () => {
     expect(harness.utilityRequests).toHaveLength(1)
     expect(result).toBeUndefined()
     expect(
-      transcript.some((message) => message.type === "user" && message.text?.includes(FinishAudit.CONTINUE_NUDGE)),
+      transcript.some((message) => heard(message) && message.text?.includes(FinishAudit.CONTINUE_NUDGE)),
     ).toBe(true)
     expect(
       transcript.some(
@@ -260,7 +260,7 @@ describe("exit requests are reviewed before completion", () => {
     expect(
       transcript.some(
         (message) =>
-          message.type === "user" &&
+          heard(message) &&
           message.text?.includes("background shell command is still running") &&
           message.text.includes('"job":"job_build"'),
       ),
@@ -296,6 +296,7 @@ describe("exit requests are reviewed before completion", () => {
 
     expect(harness.requests).toHaveLength(1)
     expect(harness.utilityRequests).toHaveLength(0)
+    expect(transcript.filter((message) => heard(message) && message.type !== "user")).toEqual([])
     expect(transcript.some((message) => message.type === "user" && message.text?.includes("Automated steer"))).toBe(
       false,
     )

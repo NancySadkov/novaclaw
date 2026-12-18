@@ -414,35 +414,15 @@ const makeLayer = (headersTimeoutMs: number): Layer.Layer<Service, never, HttpCl
   Layer.effect(Service,
   Effect.gen(function* () {
     const http = yield* HttpClient.HttpClient
-    const mark = (name: string, request?: HttpClientRequest.HttpClientRequest) =>
+    const mark = (name: string) =>
       Effect.sync(() => {
         process.stderr.write(`[stage] mark:${name} at=${Date.now()} pid=${process.pid}\n`)
       })
-    const noteOrigin = (request: HttpClientRequest.HttpClientRequest) => {
-      const body: any = request.body
-      const text =
-        body === undefined
-          ? ""
-          : body._tag === "Json"
-            ? JSON.stringify(body.value ?? "")
-            : body.body instanceof Uint8Array
-              ? new TextDecoder().decode(body.body)
-              : typeof body.body === "string"
-                ? body.body
-                : ""
-      const messages = (text.match(/"role":/g) ?? []).length
-      const toolsAt = text.indexOf('"tools":')
-      const toolsLength = toolsAt < 0 ? 0 : text.length - toolsAt
-      process.stderr.write(
-        `[stage] mark:request-body at=${Date.now()} pid=${process.pid} bodyTag=${body?._tag ?? "none"} bytes=${text.length} messages=${messages} tools=${toolsLength} tail=${text.slice(-220).replace(/\s+/g, " ")}\n`,
-      )
-    }
     const executeOnce = (request: HttpClientRequest.HttpClientRequest, options?: ExecuteOptions) =>
       Effect.gen(function* () {
         const headersBoundMs = firstResponseBound(headersTimeoutMs, options?.firstResponseMs)
         const redactedNames = yield* Headers.CurrentRedactedNames
         yield* mark("provider-send")
-        noteOrigin(request)
         const responded = yield* http
           .execute(request)
           .pipe(
@@ -451,18 +431,18 @@ const makeLayer = (headersTimeoutMs: number): Layer.Layer<Service, never, HttpCl
               orElse: () => Effect.fail(headersTimeoutError(request, redactedNames, headersBoundMs)),
             }),
             Effect.tapError(() =>
-              mark("provider-headers-failed", request),
+              mark("provider-headers-failed"),
             ),
             Effect.mapError(toHttpError(redactedNames, request)),
           )
-        yield* mark("provider-headers", request)
+        yield* mark("provider-headers")
         yield* statusError(request, redactedNames)(responded)
         let firstChunkSeen = false
         let chunks = 0
         let lastChunkAt = Date.now()
         const streamStartedAt = lastChunkAt
         const tapped = responded.stream.pipe(
-          Stream.tap((chunk) =>
+          Stream.tap(() =>
             Effect.sync(() => {
               const now = Date.now()
               chunks += 1
@@ -471,11 +451,6 @@ const makeLayer = (headersTimeoutMs: number): Layer.Layer<Service, never, HttpCl
                 lastChunkAt = now
                 process.stderr.write(
                   `[stage] mark:provider-first-chunk at=${now} pid=${process.pid} chunks=${chunks}\n`,
-                )
-                process.stderr.write(
-                  `[stage] mark:provider-first-chunk-head at=${now} pid=${process.pid} head=${JSON.stringify(
-                    new TextDecoder().decode(chunk).slice(0, 200),
-                  )}\n`,
                 )
                 return
               }

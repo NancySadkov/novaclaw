@@ -1,5 +1,6 @@
 export * as WriteTool from "./write"
 
+import { FailureCause } from "./failure-cause"
 import { ToolFailure } from "@novaclaw/llm"
 import { Effect, Layer, Schema } from "effect"
 import fs from "fs/promises"
@@ -21,9 +22,6 @@ export const Input = Schema.Struct({
       "File path; relative to active Location; external absolute path needs external_directory approval",
   }),
   content: Schema.String.annotate({ description: "File content" }),
-  observation: Schema.String.pipe(Schema.optional).annotate({
-    description: "Token from complete `read` of this file in current execution attempt",
-  }),
 })
 
 export const Output = Schema.Struct({
@@ -51,7 +49,7 @@ export const layer = Layer.effectDiscard(
         [name]: Tool.make({
           sideEffect: "idempotent-write",
           description:
-            "Create or replace whole file. Replacing existing file needs observation token from complete current `read` of it; creation does not. Prefer `edit` for smaller changes. Large calls may truncate: build large new file in chunks from first call; never retry truncated whole-file write. Writable: project and scratch folders; elsewhere needs full access",
+            "Create or replace whole file. Replacing an existing file needs a complete `read` of it earlier in this turn; creation does not. Prefer `edit` for smaller changes. Large calls may truncate: build large new file in chunks from first call; never retry truncated whole-file write. Writable: project and scratch folders; elsewhere needs full access",
           input: Input,
           output: Output,
           toModelOutput: ({ output }) => [{ type: "text", text: toModelOutput(output) }],
@@ -76,15 +74,16 @@ export const layer = Layer.effectDiscard(
               const existed = current !== undefined
               const observedDigest = existed
                 ? yield* observations.validate({
-                    token: input.observation,
                     sessionID: context.sessionID,
                     target,
                   })
                 : undefined
               const content = preserveBom(input.content, current)
-              return yield* current
+              const written = yield* current
                 ? files.writeIfObserved({ target, expectedDigest: observedDigest!, content })
                 : files.create({ target, content })
+              yield* observations.wrote({ sessionID: context.sessionID, messageID: context.assistantMessageID, target })
+              return written
             }).pipe(
               Effect.mapError((error) => {
                 const denial = Access.denialMessage(error)
@@ -92,7 +91,9 @@ export const layer = Layer.effectDiscard(
                 if (error instanceof FileObservation.InvalidError) {
                   return new ToolFailure({
                     message:
-                      "Whole-file replacement needs a complete, current read of this exact file. Read it fully and retry with the returned observation token, or use edit/apply_patch for a surgical change.",
+                      error.reason === "partial"
+                        ? "Only part of this file was read in this turn. Read the rest of it (page on with offset), then write again, or use edit/apply_patch for a surgical change."
+                        : "Whole-file replacement needs a complete read of this exact file earlier in this same turn. Read all of it, then write again, or use edit/apply_patch for a surgical change.",
                   })
                 }
                 if (error instanceof FileMutation.StaleContentError)
@@ -104,7 +105,7 @@ export const layer = Layer.effectDiscard(
                   return new ToolFailure({
                     message: "File appeared while this write was being prepared. Read it before replacing it.",
                   })
-                return new ToolFailure({ message: `Unable to write ${displayPath(input.path)}` })
+                return new ToolFailure({ message: FailureCause.sentence(`Unable to write ${displayPath(input.path)}`, error) })
               }),
             ),
         }),

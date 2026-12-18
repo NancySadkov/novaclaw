@@ -7,6 +7,7 @@ import { Visceral } from "@novaclaw/core/visceral"
 import { VisceralScan } from "@novaclaw/core/visceral/scan"
 import { Diary } from "@novaclaw/core/diary"
 import { Database } from "@novaclaw/core/database/database"
+import { AgentDiaryEarlierTable } from "@novaclaw/core/diary/diary.sql"
 import { testEffect } from "./lib/effect"
 import { canonical } from "./lib/outcome"
 
@@ -19,7 +20,7 @@ const DIARY = Visceral.enabled({ ...Visceral.NONE, calc: true, diary: true })
 const ARITY = Visceral.arityOf(DIARY)
 
 const memoryStore = (): Diary.Store => {
-  const pages = new Map<string, { text: string; created: number; updated: number; rewrite: boolean }>()
+  const pages = new Map<string, { text: string; created: number; updated: number }>()
   const key = (agent: string, day: string) => `${agent}|${day}`
   const list = (agent: string, range: Diary.Range = {}) =>
     [...pages]
@@ -29,30 +30,21 @@ const memoryStore = (): Diary.Store => {
       .sort((first, second) => first.day.localeCompare(second.day))
   return {
     page: (agent, day) => Effect.sync(() => list(agent).find((page) => page.day === day)),
-    remember: (agent, written, caps, at) =>
+    lay: (agent, written, at) =>
       Effect.sync((): Diary.Laid => {
         const day = Diary.dayAt(at)
         const held = pages.get(key(agent, day))
-        const line = Diary.entryOf(at, written)
-        if (held?.rewrite) {
-          pages.set(key(agent, day), { ...held, text: written, rewrite: false })
-          return { kind: "rewritten", day, text: written }
-        }
         if (held !== undefined && Diary.linesIn(held.text).some((kept) => Diary.sameFact(kept, written)))
           return { kind: "repeat", day, text: held.text }
+        const line = Diary.entryOf(at, written)
         const next = held === undefined ? line : `${held.text} ${line}`
-        if (next.length > caps.chars) {
-          if (held !== undefined) pages.set(key(agent, day), { ...held, rewrite: true })
-          return { kind: "over", day, text: held?.text ?? "", adding: line, length: next.length }
-        }
-        pages.set(key(agent, day), { text: next, created: held?.created ?? at, updated: at, rewrite: false })
+        pages.set(key(agent, day), { text: next, created: held?.created ?? at, updated: at })
         return { kind: "laid", day, text: next }
       }),
-    correct: (agent, time, written, _caps, at) =>
+    correct: (agent, day, time, written, at) =>
       Effect.sync((): Diary.Corrected => {
-        const day = Diary.dayAt(at)
         const held = pages.get(key(agent, day))
-        const outcome = Diary.corrected(held?.text ?? "", time, written)
+        const outcome = Diary.corrected(held?.text ?? "", time, written, at)
         if (outcome.kind !== "corrected") return { ...outcome, day }
         pages.set(key(agent, day), { ...held!, text: outcome.text, updated: at })
         return { kind: "corrected", day, stamp: outcome.stamp, text: outcome.text }
@@ -78,6 +70,8 @@ const hostOf = (diary: Diary.Book | undefined): Visceral.Host => ({
   ...(diary === undefined ? { now: () => NOW } : { diary }),
 })
 
+const seed = (store: Diary.Store, text: string, at: number = NOW, agent = "agt_d") => Effect.runSync(store.lay(agent, text, at))
+
 const answer = (host: Visceral.Host, written: string) => {
   const [call] = VisceralScan.calls(written, ARITY)
   if (call === undefined) throw new Error(`not a visceral: ${written}`)
@@ -85,11 +79,10 @@ const answer = (host: Visceral.Host, written: string) => {
 }
 
 describe("the diary viscerals are written like any other", () => {
-  test("remember takes what to write, with or without backticks", () => {
-    const [bare] = VisceralScan.calls("Noted. ~remember Sam is allergic to penicillin~ Then", ARITY)
-    expect(bare).toMatchObject({ name: Visceral.REMEMBER, args: ["Sam is allergic to penicillin"] })
-    const [quoted] = VisceralScan.calls("~remember `the gate code is 4417`~", ARITY)
-    expect(quoted?.args).toEqual(["the gate code is 4417"])
+  test("remember is retired: written or called as a tool, it is not a visceral", () => {
+    expect(VisceralScan.calls("Noted. ~remember Sam is allergic to penicillin~ Then", ARITY)).toEqual([])
+    expect(Visceral.asToolCall(DIARY, "remember", { text: "gate code 4417" }, "Nancy")).toBeUndefined()
+    expect(DIARY.map((definition) => definition.name)).not.toContain("remember")
   })
 
   test("a date on its own is the day visceral, and writes back the same way", () => {
@@ -110,15 +103,15 @@ describe("the diary viscerals are written like any other", () => {
     const [call] = VisceralScan.calls("~recall car|vehicle|fob|keys~If you have a spare key", ARITY)
     expect(call).toMatchObject({ name: Visceral.RECALL, args: ["car|vehicle|fob|keys"] })
     expect(VisceralScan.visibleText("~recall car|fob~If you have", ARITY)).toBe("If you have")
-    expect(VisceralScan.calls("~remember ate a~b~ then", ARITY)[0]?.args, "a lower-case letter still continues the argument").toEqual([
+    expect(VisceralScan.calls("~recall ate a~b~ then", ARITY)[0]?.args, "a lower-case letter still continues the argument").toEqual([
       "ate a~b",
     ])
   })
 
-  test("today, yesterday, date and time take nothing; recall takes a pattern", () => {
-    const calls = VisceralScan.calls("~today~ ~yesterday~ ~date~ ~time~ ~recall penicillin|antibiotic~", ARITY)
+  test("recent, yesterday, date and time take nothing; recall takes a pattern", () => {
+    const calls = VisceralScan.calls("~recent~ ~yesterday~ ~date~ ~time~ ~recall penicillin|antibiotic~", ARITY)
     expect(calls.map((call) => [call.name, ...call.args])).toEqual([
-      [Visceral.TODAY],
+      [Visceral.RECENT],
       [Visceral.YESTERDAY],
       [Visceral.DATE],
       [Visceral.TIME],
@@ -128,19 +121,19 @@ describe("the diary viscerals are written like any other", () => {
 })
 
 describe("the diary store", () => {
-  it.effect("each remember adds a line to that day's page, after the time of day, and a new day starts a new page", () =>
+  it.effect("each laid line goes on that day's page, after the time of day, and a new day starts a new page", () =>
     Effect.gen(function* () {
       const { db } = yield* Database.Service
       const store = Diary.store(db)
-      expect(yield* store.remember("agt_a", "planted tomatoes", CAPS, NOW)).toEqual({
+      expect(yield* store.lay("agt_a", "planted tomatoes", NOW)).toEqual({
         kind: "laid",
         day: "2026-11-22",
         text: "09:30:00 - planted tomatoes.",
       })
-      const second = yield* store.remember("agt_a", "Tom helped.  ", CAPS, NOW + HOUR)
+      const second = yield* store.lay("agt_a", "Tom helped.  ", NOW + HOUR)
       expect(second.text).toBe("09:30:00 - planted tomatoes. 10:30:00 - Tom helped.")
-      expect((yield* store.remember("agt_a", "Tom helped with it", CAPS, NOW + 2 * HOUR)).kind, "the same fact twice").toBe("repeat")
-      yield* store.remember("agt_a", "rain all day", CAPS, NOW + DAY_MS)
+      expect((yield* store.lay("agt_a", "Tom helped with it", NOW + 2 * HOUR)).kind, "the same fact twice").toBe("repeat")
+      yield* store.lay("agt_a", "rain all day", NOW + DAY_MS)
       expect((yield* store.list("agt_a")).map((page) => page.day)).toEqual(["2026-11-22", "2026-11-23"])
       expect(yield* store.page("agt_a", "2026-11-23")).toMatchObject({ text: "09:30:00 - rain all day." })
       expect(yield* store.page("agt_b", "2026-11-22")).toBeUndefined()
@@ -150,65 +143,34 @@ describe("the diary store", () => {
     }),
   )
 
-  it.effect("a full page is shown whole and the next remember replaces it, once it fits", () =>
+  it.effect("a day's page holds every extract of that day, past the extract length", () =>
     Effect.gen(function* () {
       const { db } = yield* Database.Service
       const store = Diary.store(db)
-      const caps = { chars: 64 }
-      yield* store.remember("agt_f", "first thing of the day here", caps, NOW)
-      const over = yield* store.remember("agt_f", "a second rather long thing to add", caps, NOW + 1000)
-      expect(over).toMatchObject({ kind: "over", day: "2026-11-22", text: "09:30:00 - first thing of the day here." })
-      expect(over.kind === "over" && over.length).toBeGreaterThan(64)
-      const tooLong = yield* store.remember("agt_f", "x".repeat(65), caps, NOW + 2000)
-      expect(tooLong.kind, "a rewrite that does not fit is refused too").toBe("over")
-      expect(yield* store.remember("agt_f", "09:30:00 - first thing, then a second", caps, NOW + 3000)).toEqual({
-        kind: "rewritten",
-        day: "2026-11-22",
-        text: "09:30:00 - first thing, then a second",
-      })
-      expect((yield* store.remember("agt_f", "then lunch", caps, NOW + 4000)).text).toBe(
-        "09:30:00 - first thing, then a second 09:30:04 - then lunch.",
-      )
-      expect(yield* store.remember("agt_g", "y".repeat(80), caps, NOW)).toMatchObject({ kind: "over", text: "" })
-      expect(yield* store.page("agt_g", "2026-11-22"), "an over-long first line writes nothing").toBeUndefined()
+      for (let index = 0; index < 40; index++) yield* store.lay("agt_f", `Fact: item ${index} sits on shelf ${index * 7} ${"x".repeat(80)}`, NOW + index * 1000)
+      const page = yield* store.page("agt_f", "2026-11-22")
+      expect(page!.text.length).toBeGreaterThan(Diary.DEFAULT_CHARS)
+      expect(Diary.linesIn(page!.text)).toHaveLength(40)
     }),
   )
 
-  it.effect("a rewrite or a correction keeps the page it replaced underneath, and a search still finds it", () =>
+  it.effect("a page rewritten in the past is still found underneath by a search", () =>
     Effect.gen(function* () {
       const { db } = yield* Database.Service
       const store = Diary.store(db)
-      const caps = { chars: 140 }
-      yield* store.remember("agt_e", "Dad's automated system said exit is unavailable", caps, NOW)
-      expect((yield* store.correct("agt_e", "09:30", "Mom's automated system said exit is unavailable", caps, NOW + 1000)).kind).toBe("corrected")
-      yield* store.remember("agt_e", "baked a lemon cake for Grandma Olga", caps, NOW + 2000)
-      expect((yield* store.remember("agt_e", "planned the oven at 175C for forty minutes", caps, NOW + 3000)).kind).toBe("over")
-      expect((yield* store.remember("agt_e", "09:30:00 - Mom's system; cake for Olga, oven 175C", caps, NOW + 4000)).kind).toBe("rewritten")
-      const earlier = yield* store.earlier("agt_e")
-      expect(earlier.map((found) => found.kind)).toEqual(["rewritten", "corrected"])
-      expect(earlier[1]!.text).toContain("Dad's automated system")
-      expect(earlier[0]!.text).toContain("lemon cake for Grandma Olga")
+      yield* store.lay("agt_e", "09:30:00 - Mom's system; cake for Olga, oven 175C", NOW)
+      yield* db
+        .insert(AgentDiaryEarlierTable)
+        .values({ agent: "agt_e", day: "2026-11-22", text: "09:30:00 - baked a lemon cake for Grandma Olga.", kind: "rewritten", replaced: NOW })
+        .run()
       const found = yield* store.search("agt_e", /lemon cake/i, 5, NOW)
       expect(found).toHaveLength(1)
       expect(found[0]!.text).toStartWith(Diary.EARLIER_SHOWN.rewritten)
-      expect((yield* store.search("agt_e", /Olga/i, 5, NOW)).map((page) => page.text), "the current page wins when it matches").toEqual([
-        "09:30:00 - Mom's system; cake for Olga, oven 175C",
+      expect((yield* store.search("agt_e", /Olga/i, 5, NOW)).map((page) => page.day), "the current page wins when it matches").toEqual([
+        "2026-11-22",
       ])
       yield* store.clear("agt_e")
       expect(yield* store.earlier("agt_e")).toEqual([])
-    }),
-  )
-
-  it.effect("a line that does not fit, written by compaction, is skipped and never turns the agent's next line into a rewrite", () =>
-    Effect.gen(function* () {
-      const { db } = yield* Database.Service
-      const store = Diary.store(db)
-      const caps = { chars: 64 }
-      yield* store.remember("agt_k", "first thing of the day here", caps, NOW)
-      expect((yield* store.remember("agt_k", "a long line compaction wanted to add", caps, NOW + 1000, "skip")).kind).toBe("over")
-      expect((yield* store.remember("agt_k", "lunch", caps, NOW + 2000)).text).toBe(
-        "09:30:00 - first thing of the day here. 09:30:02 - lunch.",
-      )
     }),
   )
 
@@ -222,7 +184,7 @@ describe("the diary store", () => {
         [-10, "bought tyres"],
         [-1, "dentist called back"],
       ] as const)
-        yield* store.remember("agt_s", text, CAPS, NOW + days * DAY_MS)
+        yield* store.lay("agt_s", text, NOW + days * DAY_MS)
       expect((yield* store.search("agt_s", /DENTIST/i, 10, NOW)).map((page) => page.text.slice(11))).toEqual([
         "dentist called back.",
         "dentist: one filling.",
@@ -247,7 +209,7 @@ describe("the diary store", () => {
     Effect.gen(function* () {
       const { db } = yield* Database.Service
       const store = Diary.store(db)
-      yield* store.remember("agt_c", "first", CAPS, NOW)
+      yield* store.lay("agt_c", "first", NOW)
       const file = Diary.exported(yield* store.list("agt_c"))
       expect(file).toEqual({ format: Diary.FORMAT, pages: [{ day: "2026-11-22", text: "09:30:00 - first." }] })
       const imported = yield* store.replace(
@@ -262,14 +224,14 @@ describe("the diary store", () => {
             { day: "2026-10-5", text: "the same day again" },
           ],
         },
-        CAPS,
         NOW,
       )
-      expect(imported).toEqual({ imported: 1, skipped: 4 })
-      expect((yield* store.list("agt_c")).map((page) => [page.day, page.text])).toEqual([
-        ["2026-10-05", "12:00:00 - painted the fence."],
+      expect(imported).toEqual({ imported: 2, skipped: 3 })
+      expect((yield* store.list("agt_c")).map((page) => page.day), "a long page is a busy day, not a broken one").toEqual([
+        "2026-10-05",
+        "2026-10-07",
       ])
-      expect(yield* store.clear("agt_c")).toBe(1)
+      expect(yield* store.clear("agt_c")).toBe(2)
       expect(yield* store.list("agt_c")).toEqual([])
     }),
   )
@@ -298,57 +260,38 @@ describe("the diary store", () => {
 })
 
 describe("what the diary viscerals answer", () => {
-  test("remember writes in today's page, answers Success, and says more only when it could not", () => {
-    const host = hostOf(bookAt())
-    expect(canonical(answer(host, "~remember Sam is allergic to penicillin~"))).toBe(" Success.")
-    expect(answer(host, "~recall penicillin~")).toBe(" Recalled `2026-11-22 09:30:00 - Sam is allergic to penicillin.`")
-    expect(canonical(answer(host, "~remember Sam is allergic to penicillin!~"))).toBe(" Success.")
-    expect(canonical(answer(host, "~remember !!!~"))).toBe(" Failed: there is nothing to remember in that.")
-    expect(VisceralScan.calls("~remember ...~", ARITY), "an empty line is not even a visceral").toEqual([])
+  test("lookups bring back what was laid; an over-long day comes back as its latest entries, with a note", () => {
+    const store = memoryStore()
+    for (let index = 0; index < 300; index++) seed(store, `Fact: shelf ${index} holds box ${index} ${"y".repeat(60)}`, NOW + index * 1000)
+    seed(store, "Lesson: the penicillin rash came back twice [Sam, penicillin, rash]", NOW + 400_000)
+    const host = hostOf(bookAt(() => NOW + DAY_MS, store))
+    const day = answer(host, "~2026-11-22~")
+    expect(day.length).toBeLessThan(Diary.MONTH_CHARS + 600)
+    expect(day).toContain("Lesson: the penicillin rash came back twice [Sam, penicillin, rash].")
+    expect(day).not.toContain("shelf 0 holds")
+    expect(day).toMatch(/2026-11-22 has \d+ earlier entries not brought back: only the latest 20000 characters of a day come at once/)
+    const recalled = answer(host, "~recall penicillin~")
+    expect(recalled).toBe(" Recalled `2026-11-22 09:36:40 - Lesson: the penicillin rash came back twice [Sam, penicillin, rash].`")
   })
 
-  test("a full page answers with the whole page and asks for a rewrite that replaces it", () => {
-    const host = hostOf(bookAt(() => NOW, memoryStore(), { chars: 64 }))
-    answer(host, "~remember the first thing of the day here~")
-    const full = answer(host, "~remember a second rather long thing to add~")
-    expect(full).toContain("today's page, 2026-11-22, has no room for that")
-    expect(full).toContain("here is all of it: `2026-11-22 09:30:00 - the first thing of the day here.`; rewrite all of it")
-    expect(full).toContain("that one replaces today's page")
-    expect(canonical(answer(host, "~remember 09:30:00 - first thing. 09:31:00 - then a second.~"))).toBe(" Success.")
-    expect(answer(host, "~today~")).toBe(" Recalled `2026-11-22 09:30:00 - first thing. 09:31:00 - then a second.`")
-  })
-
-  it.effect("a rewrite that drops the times does not replace a timed page; one that keeps them does", () =>
-    Effect.gen(function* () {
-      const { db } = yield* Database.Service
-      const diary = Diary.store(db)
-      const caps = { ...CAPS, chars: 64 }
-      yield* diary.remember("agt_amelia", "the first thing of the day here", caps, NOW)
-      expect((yield* diary.remember("agt_amelia", "a second rather long thing to add", caps, NOW + 60_000)).kind).toBe("over")
-      const timeless = yield* diary.remember("agt_amelia", "first thing, then a second", caps, NOW + 120_000)
-      expect(timeless).toMatchObject({ kind: "untimed", text: "09:30:00 - the first thing of the day here." })
-      const timed = yield* diary.remember("agt_amelia", "09:30:00 - first thing. 09:31:00 - then a second.", caps, NOW + 180_000)
-      expect(timed).toMatchObject({ kind: "rewritten", text: "09:30:00 - first thing. 09:31:00 - then a second." })
-    }),
-  )
-
-  test("a day, today and yesterday bring back that page, and say Nothing when nothing was written", () => {
+  test("a day and yesterday bring back that page, recent brings back the latest entries across days, and each says Nothing when nothing was written", () => {
     const store = memoryStore()
     let now = NOW - DAY_MS
     const host = hostOf(bookAt(() => now, store))
-    answer(host, "~remember planted tomatoes~")
+    seed(store, "planted tomatoes", now)
     now = NOW
-    answer(host, "~remember watered them~")
+    seed(store, "watered them", now)
     expect(answer(host, "~yesterday~")).toBe(" Recalled `2026-11-21 09:30:00 - planted tomatoes.`")
-    expect(answer(host, "~today~")).toBe(" Recalled `2026-11-22 09:30:00 - watered them.`")
+    expect(answer(host, "~recent~")).toBe(" Recalled `2026-11-21 09:30:00 - planted tomatoes.` `2026-11-22 09:30:00 - watered them.`")
     expect(answer(host, "~2026-11-21~")).toBe(" Recalled `2026-11-21 09:30:00 - planted tomatoes.`")
     expect(canonical(answer(host, "~2026-11-01~"))).toBe(" Nothing.")
     expect(canonical(answer(host, "~2026-02-30~"))).toBe(" Failed: 2026-02-30 is not a date like 2026-03-14.")
   })
 
   test("recall brings back the matching pages, and says Nothing when nothing matched", () => {
-    const host = hostOf(bookAt())
-    answer(host, "~remember Sam has a penicillin rash~")
+    const store = memoryStore()
+    seed(store, "Sam has a penicillin rash")
+    const host = hostOf(bookAt(() => NOW, store))
     expect(answer(host, "~recall PENICILLIN|antibiotic~")).toBe(" Recalled `2026-11-22 09:30:00 - Sam has a penicillin rash.`")
     expect(canonical(answer(host, "~recall dentist~"))).toBe(" Nothing.")
   })
@@ -357,7 +300,7 @@ describe("what the diary viscerals answer", () => {
     expect(answer(hostOf(bookAt()), "~date~")).toBe(" Today is 2026-11-22, Sunday.")
     expect(answer(hostOf(bookAt()), "~time~")).toMatch(/^ It is 09:30:00 \(UTC[+-]\d{1,2}(?::\d{2})?\)\.$/)
     expect(answer(hostOf(undefined), "~date~")).toBe(" Today is 2026-11-22, Sunday.")
-    expect(canonical(answer(hostOf(undefined), "~today~"))).toBe(" Failed: the diary is off.")
+    expect(canonical(answer(hostOf(undefined), "~recent~"))).toBe(" Failed: the diary is off.")
   })
 
   test("time names the timezone it is read in, half and quarter hours included", () => {
@@ -380,11 +323,6 @@ describe("what the diary viscerals answer", () => {
     }
   })
 
-  test("a native tool call with the text runs the same remember", () => {
-    expect(Visceral.asToolCall(DIARY, Visceral.REMEMBER, { text: "gate code 4417" }, "Nancy")).toMatchObject({
-      run: { name: Visceral.REMEMBER, args: ["gate code 4417"] },
-    })
-  })
 })
 
 const model = Model.make({ id: "fake", provider: "fake", route: OpenAIChat.route })
@@ -457,13 +395,13 @@ describe("the runner answers diary viscerals", () => {
   test("a reply the provider will not resume with its thought is resumed alone, once, and its reasoning never leaks into the reply", () => {
     const run = drive(
       [
-        [thought("Think."), spoken("Let me check. ~today~ "), stop],
+        [thought("Think."), spoken("Let me check. ~recent~ "), stop],
         [thought("hidden musing"), spoken("Nothing yet today."), stop],
       ],
       { refused: [1] },
     )
     expect(run.requests).toHaveLength(3)
-    expect(canonical(run.prefills[2])).toBe("Let me check. ~today~ Nothing. ")
+    expect(canonical(run.prefills[2])).toBe("Let me check. ~recent~ Nothing. ")
     expect(run.answer).toBe("Let me check. Nothing yet today.")
     expect(run.thinking).toBe("Think.")
   })
@@ -492,31 +430,31 @@ describe("the runner answers diary viscerals", () => {
     expect(run.answer).toEndWith("So it rained.")
   })
 
-  test("lines written in a reply never cut it: they are handed over together when the reply ends", () => {
-    const run = drive([[thought("Note them."), spoken("Saving. ~remember tomatoes planted~ and ~remember gate code 4417~ done."), stop]], {
+  test("corrections written in a reply never cut it: they are handed over together when the reply ends", () => {
+    const run = drive([[thought("Fix them."), spoken("Fixing. ~correct 09:30 `Sam, not Tom`~ and ~correct 10:30 `gate code 4417`~ done."), stop]], {
       handsOff: true,
     })
     expect(run.requests).toHaveLength(1)
-    expect(run.answer).toBe("Saving. and done.")
-    expect(run.calls).toMatchObject([{ input: { written: "~remember tomatoes planted~ ~remember gate code 4417~" } }])
+    expect(run.answer).toBe("Fixing. and done.")
+    expect(run.calls).toMatchObject([{ input: { written: "~correct 09:30 `Sam, not Tom`~ ~correct 10:30 `gate code 4417`~" } }])
   })
 
-  test("a page asked for after a line is answered in place; the line still waits for the reply's end", () => {
-    const run = drive([[spoken("Ok ~remember tomatoes planted~ now ~today~ then"), stop], [spoken("done"), stop]], { handsOff: true })
+  test("a page asked for after a correction is answered in place; the correction still waits for the reply's end", () => {
+    const run = drive([[spoken("Ok ~correct 09:30 `Sam, not Tom`~ now ~recent~ then"), stop], [spoken("done"), stop]], { handsOff: true })
     expect(run.requests).toHaveLength(2)
-    expect(run.calls).toMatchObject([{ input: { written: "~remember tomatoes planted~" } }])
+    expect(run.calls).toMatchObject([{ input: { written: "~correct 09:30 `Sam, not Tom`~" } }])
   })
 
   test("a visceral hidden inside a tool's input is named as having done nothing there", () => {
-    expect(Visceral.insideTool(DIARY, "bash", { command: 'echo "~today~"' })).toStartWith("~today~ did nothing here")
+    expect(Visceral.insideTool(DIARY, "bash", { command: 'echo "~recent~"' })).toStartWith("~recent~ did nothing here")
     expect(Visceral.insideTool(DIARY, "bash", { command: "ls -la" })).toBeUndefined()
-    expect(Visceral.insideTool(DIARY, Visceral.TOOL, { written: "~today~" })).toBeUndefined()
+    expect(Visceral.insideTool(DIARY, Visceral.TOOL, { written: "~recent~" })).toBeUndefined()
   })
 
   test("a search for a tool that a visceral already is answers with how to write the visceral", () => {
     const note = Visceral.soughtAsTool(DIARY, "tool_search", { query: "read my diary" }, "Nancy")
     expect(note).toContain("is a visceral, not a tool")
-    expect(note).toContain("~remember")
+    expect(note).not.toContain("~remember")
     expect(note).toContain("~recall `flight airport`~")
     expect(Visceral.soughtAsTool(DIARY, "tool_search", { query: "what time is it" }, "Nancy")).toContain("~time~")
     expect(Visceral.soughtAsTool(DIARY, "tool_search", { query: "list saved files" }, "Nancy")).toBeUndefined()
@@ -527,73 +465,103 @@ describe("the runner answers diary viscerals", () => {
       run: { name: Visceral.DAY, args: ["2026-11-03"] },
     })
     expect(
-      Visceral.asToolCall(DIARY, Visceral.TOOL, { written: "~remember x y~ ~result `z`~ ~today~" }, "Nancy"),
-    ).toMatchObject({ run: { name: Visceral.REMEMBER }, then: [{ name: Visceral.TODAY }] })
+      Visceral.asToolCall(DIARY, Visceral.TOOL, { written: "~correct 09:30 x~ ~result `z`~ ~recent~" }, "Nancy"),
+    ).toMatchObject({ run: { name: Visceral.CORRECT }, then: [{ name: Visceral.RECENT }] })
   })
 })
 
-describe("a wrong line is corrected where it stands", () => {
-  it.effect("correct replaces today's entry at that time and keeps the time and every other entry", () =>
+describe("a wrong line keeps its place and gains a dated correction", () => {
+  it.effect("correct adds the correction after the entry on any day, keeps the wrong entry, and stacks later corrections", () =>
     Effect.gen(function* () {
       const { db } = yield* Database.Service
       const store = Diary.store(db)
-      yield* store.remember("agt_c", "Dad's system said exit is unavailable", CAPS, NOW)
-      yield* store.remember("agt_c", "made the shopping list", CAPS, NOW + HOUR)
-      expect(yield* store.correct("agt_c", "9:30", "Mom's system said exit is unavailable", CAPS, NOW + 2 * HOUR)).toEqual({
+      yield* store.lay("agt_c", "Dad's system said exit is unavailable", NOW)
+      yield* store.lay("agt_c", "made the shopping list", NOW + HOUR)
+      const nextDay = NOW + DAY_MS + 2 * HOUR
+      expect(yield* store.correct("agt_c", "2026-11-22", "9:30", "it was Mom's system, not Dad's", nextDay)).toEqual({
         kind: "corrected",
         day: "2026-11-22",
         stamp: "09:30:00",
-        text: "09:30:00 - Mom's system said exit is unavailable. 10:30:00 - made the shopping list.",
+        text:
+          "09:30:00 - Dad's system said exit is unavailable. 2026-11-23 11:30:00 Correction: it was Mom's system, not Dad's. " +
+          "10:30:00 - made the shopping list.",
       })
-      expect((yield* store.correct("agt_c", "10:30:00", "made the shopping list by aisle.", CAPS, NOW + 3 * HOUR)).kind).toBe("corrected")
-      expect(yield* store.page("agt_c", "2026-11-22")).toMatchObject({
-        text: "09:30:00 - Mom's system said exit is unavailable. 10:30:00 - made the shopping list by aisle.",
-      })
-      expect(yield* store.correct("agt_c", "11:00", "nothing", CAPS, NOW + 3 * HOUR)).toEqual({
+      yield* store.correct("agt_c", "2026-11-22", "09:30:00", "the exit opened again at noon.", nextDay + HOUR)
+      expect((yield* store.page("agt_c", "2026-11-22"))?.text).toBe(
+        "09:30:00 - Dad's system said exit is unavailable. 2026-11-23 11:30:00 Correction: it was Mom's system, not Dad's. " +
+          "2026-11-23 12:30:00 Correction: the exit opened again at noon. 10:30:00 - made the shopping list.",
+      )
+      expect(yield* store.earlier("agt_c"), "nothing is replaced, so nothing is kept underneath").toEqual([])
+      const found = yield* store.search("agt_c", /Mom's system/i, 5, nextDay)
+      expect(found.map((page) => page.day)).toEqual(["2026-11-22"])
+      expect(found[0]!.text).toContain("Dad's system said exit is unavailable")
+
+      expect(yield* store.correct("agt_c", "2026-11-22", "11:00", "nothing", nextDay)).toEqual({
         kind: "unfound",
         day: "2026-11-22",
         stamps: ["09:30:00", "10:30:00"],
       })
-      expect(yield* store.correct("agt_c", "soon", "nothing", CAPS, NOW + 3 * HOUR)).toMatchObject({ kind: "unfound" })
-      expect(yield* store.correct("agt_c", "09:30", "x".repeat(2100), CAPS, NOW + 3 * HOUR)).toMatchObject({ kind: "over" })
-      expect(yield* store.correct("agt_c", "09:30", "an earlier page", CAPS, NOW + DAY_MS)).toEqual({
+      expect(yield* store.correct("agt_c", "2026-11-22", "soon", "nothing", nextDay)).toMatchObject({ kind: "unfound" })
+      expect(yield* store.correct("agt_c", "2026-11-22", "09:30", "x".repeat(400), nextDay)).toMatchObject({ kind: "over" })
+      expect(yield* store.correct("agt_c", "2026-11-20", "09:30", "a page never written", nextDay)).toEqual({
         kind: "unfound",
-        day: "2026-11-23",
+        day: "2026-11-20",
         stamps: [],
       })
     }),
   )
 
+  test("an entry already recalled comes back once it carries a correction, with the correction", () => {
+    const held = Visceral.heldIn("~recall tomatoes~ Recalled `2026-11-22 09:30:00 - Tom planted the tomatoes.`")
+    const before = { day: "2026-11-22", text: "09:30:00 - Tom planted the tomatoes." }
+    expect(Visceral.freshResult([before], held)).toEqual({ held: "recalled" })
+    const after = { day: "2026-11-22", text: "09:30:00 - Tom planted the tomatoes. 2026-11-23 09:30:00 Correction: Sam planted them, not Tom." }
+    expect(Visceral.freshResult([after], held)).toEqual({ recalled: [after] })
+  })
+
   test("two entries in the same minute need the seconds", () => {
     const page = "15:05:10 - one thing. 15:05:40 - another thing."
-    expect(Diary.corrected(page, "15:05", "x")).toEqual({ kind: "ambiguous", stamp: "15:05:10" })
-    expect(Diary.corrected(page, "15:05:40", "the other thing")).toMatchObject({
+    const at = new Date(2026, 10, 23, 8, 0).getTime()
+    expect(Diary.corrected(page, "15:05", "x", at)).toEqual({ kind: "ambiguous", stamp: "15:05:10" })
+    expect(Diary.corrected(page, "15:05:40", "the other thing", at)).toMatchObject({
       kind: "corrected",
-      text: "15:05:10 - one thing. 15:05:40 - the other thing.",
+      text: "15:05:10 - one thing. 15:05:40 - another thing. 2026-11-23 08:00:00 Correction: the other thing.",
     })
   })
 
-  test("the correct visceral answers in words the model can act on", () => {
-    const host = hostOf(bookAt())
-    answer(host, "~remember Tom planted the tomatoes~")
-    expect(canonical(answer(host, "~correct 09:30 Sam planted the tomatoes~"))).toBe(" Success.")
-    expect(canonical(answer(host, "~correct 10:00 Sam planted the tomatoes~"))).toBe(
-      " Failed: today's page, 2026-11-22, has no entry at that time; its entries are at 09:30:00.",
+  test("the correct visceral takes the entry's day and time, in either written form, and today when the day is left out", () => {
+    const later = NOW + DAY_MS
+    const store = memoryStore()
+    const host = hostOf(bookAt(() => NOW, store))
+    seed(store, "Tom planted the tomatoes")
+    const nextDay = hostOf(bookAt(() => later, store))
+    expect(canonical(answer(nextDay, "~correct 2026-11-22 09:30 `Sam planted them, not Tom`~"))).toBe(" Success.")
+    expect(canonical(answer(nextDay, "~correct `2026-11-22 09:30:00` `and he watered them`~"))).toBe(" Success.")
+    expect(canonical(answer(nextDay, "~correct 2026-11-22 10:00 Sam planted the tomatoes~"))).toBe(
+      " Failed: 2026-11-22 has no entry at that time; its entries are at 09:30:00.",
+    )
+    expect(canonical(answer(nextDay, "~correct 09:30 Sam planted the tomatoes~"))).toBe(
+      " Failed: 2026-11-23 has no diary entries to correct.",
+    )
+    expect(canonical(answer(nextDay, "~correct 2026-13-40 09:30 Sam~"))).toBe(" Failed: write the entry's day like 2026-03-14.")
+    expect(canonical(answer(host, "~2026-11-22~"))).toContain(
+      "09:30:00 - Tom planted the tomatoes. 2026-11-23 09:30:00 Correction: Sam planted them, not Tom. 2026-11-23 09:30:00 Correction: and he watered them.",
     )
     const section = Visceral.promptSection(DIARY, "Nancy")!
-    expect(section).toContain("~correct <time of the entry> <what is true>~ replaces today's entry at that time with what is true")
-    expect(section).toContain("wrong line left is remembered as surely as its fix")
+    expect(section).toContain("~correct <day of the entry> <time of the entry> <what is true>~ adds a dated Correction: line right after that entry")
+    expect(section).toContain("The wrong entry stays, so you remember it was wrong")
   })
 })
 
 describe("the prompt teaches the diary", () => {
   test("every diary visceral is listed with an example, and the diary line says how pages work", () => {
     const section = Visceral.promptSection(DIARY, "Nancy")!
-    expect(section).toContain("~remember <what to remember>~ writes it to today's diary page")
+    expect(section).not.toContain("~remember")
+    expect(section).toContain("It writes itself: before each compaction you are asked to EXTRACT")
     expect(section).toContain(
       "~<yyyy-mm-dd>~ returns that day's page; month like 2026-03 returns its pages, latest 20000 chars. E.g. ~2026-03-14~",
     )
-    expect(section).toContain("~today~ returns today's page\n")
+    expect(section).toContain("~recent~ returns latest diary entries, across days, newest last; whatever is already above is left out\n")
     expect(section).toContain("~yesterday~")
     expect(section).toContain("~recall <words>~")
     expect(section, "nothing in the prompt suggests grep").not.toMatch(/regular expression|regex|grep|\|/)
@@ -602,27 +570,19 @@ describe("the prompt teaches the diary", () => {
     expect(section).toContain("Diary is long-term memory: one page per day")
     expect(section).toContain("search diary first, even unasked")
     expect(section, "examples must never match what the live probes ask").not.toMatch(/penicillin|allerg|antibiotic|flowerpot|dentist/i)
-    expect(section).toContain("returns Recalled `2026-03-14 18:40:05 - Nancy's flight lands on Friday at 18:20; asked for a lift.`")
+    expect(section).toContain(
+      "~2026-03-14~ returns Recalled `2026-03-14 18:40:05 - Reminder: Nancy's flight lands Friday at 18:20; asked for a lift [Nancy, flight, airport, lift].`",
+    )
     expect(section).not.toMatch(/\bengrams?\b|\btags?\b|~#/)
     expect(section).not.toContain("new Date()")
   })
 
-  test("the examples name the operator and say they are made up, so they plant no fact about them", () => {
+  test("the examples name the operator, so they plant no fact about anyone else", () => {
     const section = Visceral.promptSection(DIARY, "Nancy")!
-    expect(section).toContain(
-      "E.g. Nancy says flight lands Friday 18:20, asks for lift: ~remember `Nancy's flight lands on Friday at 18:20; asked for a lift`~",
-    )
-    expect(section).toContain("e.g. that example on 2026-03-14 at 18:40:05 returns")
     expect(section).toContain("Before answering about Nancy's life")
     expect(section).not.toContain(Visceral.OPERATOR)
     expect(section).not.toMatch(/\bAna\b|\buser\b/i)
-    expect(Visceral.compactionAsk(3, Diary.DEFAULT_CAPS, 512, "Nancy")).toContain("as in this made-up line: ~remember `Nancy's")
     expect(Visceral.soughtAsTool(DIARY, "tool_search", { query: "read my diary" }, "Nancy")).not.toContain(Visceral.OPERATOR)
-  })
-
-  test("a line copied from the made-up example is never laid, whatever the operator is called", () => {
-    const written = "~remember `Mira's flight lands on Friday at 18:20; asked for a lift`~\n~remember the gate code is 4417~"
-    expect(Visceral.diaryLinesIn(written, 3).lines).toEqual(["the gate code is 4417"])
   })
 
   test("without the diary the clock viscerals stay and the diary line goes", () => {
@@ -638,7 +598,7 @@ describe("a whole month comes back up to its latest characters", () => {
     const store = memoryStore()
     for (let date = 1; date <= days; date++) {
       const at = new Date(2026, 2, date, 9, 0).getTime()
-      Effect.runSync(store.remember("agt_d", `day ${date} ${"x".repeat(size)}`, CAPS, at))
+      seed(store, `day ${date} ${"x".repeat(size)}`, at)
     }
     return hostOf(bookAt(() => NOW, store))
   }

@@ -453,7 +453,8 @@ definition: new ToolDefinition({
                 "required": [
                   "type"
                 ],
-                "additionalProperties": false
+                "additionalProperties": false,
+                "description": "Retired: a new day is a feeling in the colleague's Feelings settings. Accepted only so config rows stored before 2026-12-15 still load; never fires."
               },
               {
                 "type": "object",

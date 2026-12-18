@@ -20,7 +20,6 @@ const ModelUsage = Schema.Struct({
     reasoning: Schema.Finite,
     cache: Schema.Struct({ read: Schema.Finite, write: Schema.Finite }),
   }),
-  cost: Schema.Finite,
   typical: Schema.Struct({
     outputTokensPerSecond: Schema.optional(Schema.Finite),
     promptTokensPerSecond: Schema.optional(Schema.Finite),
@@ -37,13 +36,11 @@ const ModelUsage = Schema.Struct({
 export const UsageSummary = Schema.Struct({
   totalSessions: Schema.Finite,
   totalMessages: Schema.Finite,
-  totalCost: Schema.Finite,
   totalTokens: Tokens,
   toolUsage: Schema.Record(Schema.String, Schema.Finite),
   modelUsage: Schema.Record(Schema.String, ModelUsage),
   dateRange: Schema.Struct({ earliest: Schema.Finite, latest: Schema.Finite }),
   days: Schema.Finite,
-  costPerDay: Schema.Finite,
   tokensPerSession: Schema.Finite,
   medianTokensPerSession: Schema.Finite,
 })
@@ -61,14 +58,14 @@ export const UsageApi = HttpApi.make("usage").add(
         query: UsageQuery,
         success: described(
           UsageSummary,
-          "Token, cost and tool usage across this instance's sessions, optionally windowed to the last N days",
+          "Token and tool usage across this instance's sessions, optionally windowed to the last N days",
         ),
       }).annotateMerge(
         OpenApi.annotations({
           identifier: "usage.summary",
           summary: "Usage summary",
           description:
-            "Roll up sessions, messages, cost, tokens, per-model and per-tool usage. Reads every session's message list, so it is a report rather than a hot path.",
+            "Roll up sessions, messages, tokens, per-model and per-tool usage. Reads every session's message list, so it is a report rather than a hot path.",
         }),
       ),
     )

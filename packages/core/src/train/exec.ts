@@ -18,10 +18,18 @@ export const exec = (input: Exec): Promise<{ readonly exitCode: number | null; r
     const stop = () => {
       if (child.pid !== undefined) Shell.killTreeSync(child.pid)
     }
-    const timer = setTimeout(() => {
+    const expire = () => {
       timedOut = true
       stop()
-    }, input.timeoutMs)
+    }
+    let timer = setTimeout(expire, input.timeoutMs)
+    const onLine = (line: string) => {
+      if (input.stallMs !== undefined && input.showsProgress?.(line) === true) {
+        clearTimeout(timer)
+        timer = setTimeout(expire, input.stallMs)
+      }
+      input.onLine(line)
+    }
     const onAbort = () => stop()
     input.signal.addEventListener("abort", onAbort)
     const lines = (stream: NodeJS.ReadableStream) => {
@@ -30,10 +38,10 @@ export const exec = (input: Exec): Promise<{ readonly exitCode: number | null; r
         held += chunk.toString("utf8")
         const parts = held.split(/\r?\n/)
         held = parts.pop() ?? ""
-        for (const line of parts) input.onLine(line)
+        for (const line of parts) onLine(line)
       })
       stream.on("end", () => {
-        if (held !== "") input.onLine(held)
+        if (held !== "") onLine(held)
         held = ""
       })
     }

@@ -11,7 +11,7 @@ name: "tool/train",
 layer: LazyBuiltin.layer({
 definition: new ToolDefinition({
   "name": "train",
-  "description": "LoRA sleep training of your own model from personality, diary and day's conversations. Trainable model: model with pipeline (GPU box shell steps: install, check, stop, serve, prepare, sleep, train, wake, verify, rollback, bake). Plan: trainable model plus nightly sleep time; run: one training. Ops: status (models, health, plans, runs, templates); guide (pipeline how-to); pipeline_get, pipeline_set, pipeline_from_template, pipeline_remove; pipeline_check (box ready); pipeline_box (install files on box, stop, serve); pipeline_discover (read box's pipeline by ssh host); plan_set (model: trainable model); plan_remove; run (priming first, then nightly; write saves fresh personality set for review, no training); run_get; cancel; lora (colleague's live adapter, candidate, fallback, all adapters); lever; lora_save (colleague's adapter, default live, plus its training set to a .nova-lora.zip at absolute file); lora_load (onto colleague: a .nova-lora.zip file, or adapter another colleague trained on same base model; copied, made live, previous kept for undo). Levers: use (serve earlier adapter), promote (forked candidate live), bake (adapter permanent, if pipeline can), reset (pre-LoRA model, training paused), base (base model, training continues), lora (own LoRA again), undo (bad training live: serve previous adapter, or base after first training; training paused), fork (stable adapter live, nights train candidates), training (on/off), selfAccess (colleague may manage own training). You manage own training unless superior revoked it, and that of officers below you; lora_save and lora_load never on your own LoRA; only Nova sets up, removes, installs, stops or serves pipelines (they run commands on this computer). #<OPERATOR_NAME> manages trainable models in Settings > Models, colleague training in its Train tab",
+  "description": "LoRA sleep training of your own model from your genome: sections of conversations (identity, skills, opinions, memories) linked into an epoch. Trainable model: model with pipeline (GPU box shell steps: install, check, stop, serve, prepare, sleep, train, wake, verify, rollback, bake). Plan: trainable model plus nightly sleep time; run: one training. Ops: status (models, health, plans, runs, templates); guide (pipeline how-to); pipeline_get, pipeline_set, pipeline_from_template, pipeline_remove; pipeline_check (box ready); pipeline_box (install files on box, stop, serve); pipeline_discover (read box's pipeline by ssh host); plan_set (model: trainable model); plan_remove; run (priming first, then nightly); run_get; cancel; lora (colleague's live adapter, candidate, fallback, all adapters); lever; lora_save (colleague's adapter, default live, plus its training set to a .nova-lora.zip at absolute file); lora_load (onto colleague: a .nova-lora.zip file, or adapter another colleague trained on same base model; copied, made live, previous kept for undo). Levers: use (serve earlier adapter), promote (forked candidate live), bake (adapter permanent, if pipeline can), reset (pre-LoRA model, training paused), base (base model, training continues), lora (own LoRA again), undo (bad training live: serve previous adapter, or base after first training; training paused), fork (stable adapter live, nights train candidates), training (on/off), selfAccess (colleague may manage own training). You manage own training unless superior revoked it, and that of officers below you; lora_save and lora_load never on your own LoRA; only Nova sets up, removes, installs, stops or serves pipelines (they run commands on this computer). #<OPERATOR_NAME> manages trainable models in Settings > Models, colleague training and genome in its Genome tab",
   "inputSchema": {
     "anyOf": [
       {
@@ -246,59 +246,6 @@ definition: new ToolDefinition({
                 "type": "null"
               }
             ]
-          },
-          "identity": {
-            "anyOf": [
-              {
-                "type": "object",
-                "properties": {
-                  "relation": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "addressOperatorAs": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "born": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "goal": {
-                    "anyOf": [
-                      {
-                        "type": "string"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  }
-                },
-                "additionalProperties": false
-              },
-              {
-                "type": "null"
-              }
-            ]
           }
         },
         "required": [
@@ -354,34 +301,7 @@ definition: new ToolDefinition({
             "type": "string",
             "enum": [
               "priming",
-              "nightly",
-              "write"
-            ]
-          },
-          "materials": {
-            "anyOf": [
-              {
-                "type": "array",
-                "items": {
-                  "type": "object",
-                  "properties": {
-                    "topic": {
-                      "type": "string"
-                    },
-                    "file": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "topic",
-                    "file"
-                  ],
-                  "additionalProperties": false
-                }
-              },
-              {
-                "type": "null"
-              }
+              "nightly"
             ]
           }
         },

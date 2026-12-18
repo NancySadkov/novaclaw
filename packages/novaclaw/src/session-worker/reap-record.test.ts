@@ -67,3 +67,12 @@ test("an outside reading of a Windows worker comes from one PowerShell query, wi
   })
   expect(ProcessProbe.parseWindows("not json", 7)).toBeUndefined()
 })
+
+test("trace marks stay in the post-mortem tail and out of the server log; real lines pass through whole", () => {
+  const tail = ReapRecord.tail()
+  expect(tail.push("[stage] mark:request-body tail=secret prompt\nTypeError: boom\n[lock] tak")).toBe("TypeError: boom\n")
+  expect(tail.push("ing stmt=update x site=a\n[stall] {\"kind\":\"quiet\"}\n")).toBe("[stall] {\"kind\":\"quiet\"}\n")
+  expect(tail.push("partial line without end")).toBe("")
+  expect(tail.marks()["[lock]"]).toContain("taking stmt=update x")
+  expect(tail.lines()).toContain("TypeError: boom")
+})

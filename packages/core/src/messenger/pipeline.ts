@@ -13,6 +13,7 @@ export const origin = (
   driverID: string,
   accountID: string,
   trust: Messenger.Trust,
+  firstContact = false,
 ): Origin =>
   ({
     via: "messenger",
@@ -27,6 +28,7 @@ export const origin = (
     ...(event.replyTo === undefined ? {} : { replyTo: event.replyTo }),
     trust,
     at: event.at,
+    ...(firstContact ? { firstContact: true } : {}),
   }) satisfies Origin
 
 export const renderSessions = (

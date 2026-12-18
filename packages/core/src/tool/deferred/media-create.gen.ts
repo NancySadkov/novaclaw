@@ -66,13 +66,7 @@ definition: new ToolDefinition({
                 "tempo": {
                   "anyOf": [
                     {
-                      "type": "number",
-                      "allOf": [
-                        {
-                          "minimum": 30,
-                          "maximum": 300
-                        }
-                      ]
+                      "type": "number"
                     },
                     {
                       "type": "null"
@@ -130,13 +124,27 @@ definition: new ToolDefinition({
                 "count": {
                   "anyOf": [
                     {
-                      "type": "integer",
-                      "allOf": [
+                      "anyOf": [
                         {
-                          "exclusiveMinimum": 0
+                          "type": "number"
                         },
                         {
-                          "maximum": 8
+                          "type": "string",
+                          "enum": [
+                            "NaN"
+                          ]
+                        },
+                        {
+                          "type": "string",
+                          "enum": [
+                            "Infinity"
+                          ]
+                        },
+                        {
+                          "type": "string",
+                          "enum": [
+                            "-Infinity"
+                          ]
                         }
                       ]
                     },

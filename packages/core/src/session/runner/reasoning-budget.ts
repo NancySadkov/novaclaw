@@ -61,6 +61,8 @@ export interface Viscera {
   readonly handsOffThought?: (call: VisceralScan.Call) => boolean
   readonly felt?: readonly string[]
   readonly transcribe?: (markup: string) => string | undefined
+  readonly writing?: (open: VisceralScan.Open | undefined) => void
+  readonly opens?: (name: string) => { readonly name: string; readonly visceral: string } | undefined
   readonly mustAct?: boolean
   readonly native?: (
     call: VisceralScan.Call,
@@ -99,6 +101,8 @@ interface State {
   phaseUsage: Usage | undefined
   phaseTerminals: Array<StepFinish | Finish>
   unreportedPhases: number
+  unreportedOutput: StreamedOutput
+  phaseStreamed: StreamedOutput
   stop: boolean
   answerText: string
   paceCut: boolean
@@ -143,7 +147,20 @@ interface State {
   trailing: LLMEvent[]
   handoffs: number
   shownEnd: string
+  opening: Record<Channel, Opening | undefined>
+  started: Map<VisceralScan.Call, Opening>
+  early: LLMEvent[]
 }
+
+interface Opening {
+  readonly id: string
+  readonly name: string
+  readonly written: string
+}
+
+const UNFINISHED_CALL = "The call was not finished"
+
+type StreamedOutput = { reasoningChars: number; textChars: number }
 
 const sumComplete = (usage: readonly Usage[], select: (value: Usage) => number | undefined) => {
   if (usage.length === 0) return undefined
@@ -152,9 +169,18 @@ const sumComplete = (usage: readonly Usage[], select: (value: Usage) => number |
   return values.reduce<number>((total, value) => total + value!, 0)
 }
 
-export const aggregateUsage = (reported: readonly Usage[], unreportedPhases: number): Usage | undefined => {
+const withStreamed = (reported: number | undefined, streamedTokens: number) =>
+  streamedTokens === 0 ? reported : (reported ?? 0) + streamedTokens
+
+export const aggregateUsage = (
+  reported: readonly Usage[],
+  unreportedPhases: number,
+  unreportedOutput: StreamedOutput = { reasoningChars: 0, textChars: 0 },
+): Usage | undefined => {
   if (reported.length === 0 && unreportedPhases === 0) return undefined
   if (reported.length === 1 && unreportedPhases === 0) return reported[0]
+  const streamedReasoning = Token.estimateFromChars(unreportedOutput.reasoningChars)
+  const streamedOutput = streamedReasoning + Token.estimateFromChars(unreportedOutput.textChars)
   const lastMetadata = reported.at(-1)?.providerMetadata
   const phaseMetadata = reported.flatMap((usage) =>
     usage.providerMetadata === undefined ? [] : [usage.providerMetadata],
@@ -166,18 +192,19 @@ export const aggregateUsage = (reported: readonly Usage[], unreportedPhases: num
       reasoningBudget: {
         reportedPhases: reported.length,
         unreportedPhases,
+        ...(streamedOutput === 0 ? {} : { estimatedUnreportedOutputTokens: streamedOutput }),
         ...(phaseMetadata.length === 0 ? {} : { phaseUsageProviderMetadata: phaseMetadata }),
       },
     },
   }
   return new Usage({
     inputTokens: sumComplete(reported, (usage) => usage.inputTokens),
-    outputTokens: sumComplete(reported, (usage) => usage.outputTokens),
+    outputTokens: withStreamed(sumComplete(reported, (usage) => usage.outputTokens), streamedOutput),
     nonCachedInputTokens: sumComplete(reported, (usage) => usage.nonCachedInputTokens),
     cacheReadInputTokens: sumComplete(reported, (usage) => usage.cacheReadInputTokens),
     cacheWriteInputTokens: sumComplete(reported, (usage) => usage.cacheWriteInputTokens),
-    reasoningTokens: sumComplete(reported, (usage) => usage.reasoningTokens),
-    totalTokens: sumComplete(reported, (usage) => usage.totalTokens),
+    reasoningTokens: withStreamed(sumComplete(reported, (usage) => usage.reasoningTokens), streamedReasoning),
+    totalTokens: withStreamed(sumComplete(reported, (usage) => usage.totalTokens), streamedOutput),
     providerMetadata,
   })
 }
@@ -216,6 +243,8 @@ export const stream = <E, R>(input: Input<E, R>): Stream.Stream<LLMEvent, E, R> 
     phaseUsage: undefined,
     phaseTerminals: [],
     unreportedPhases: 0,
+    unreportedOutput: { reasoningChars: 0, textChars: 0 },
+    phaseStreamed: { reasoningChars: 0, textChars: 0 },
     stop: false,
     answerText: "",
     paceCut: false,
@@ -261,6 +290,9 @@ export const stream = <E, R>(input: Input<E, R>): Stream.Stream<LLMEvent, E, R> 
     trailing: [],
     handoffs: 0,
     shownEnd: "",
+    opening: { thinking: undefined, speaking: undefined },
+    started: new Map(),
+    early: [],
   }
   const viscera = input.viscera
   const scannedNames: VisceralScan.Arity | undefined =
@@ -288,12 +320,45 @@ export const stream = <E, R>(input: Input<E, R>): Stream.Stream<LLMEvent, E, R> 
         break
       }
       rest = rest.slice(fed.accepted.length)
+      closedCall(channel, fed.call)
       if (fed.call.name !== Visceral.RESULT) return { visible, call: fed.call, rest }
       if (channel === "thinking" && !(adjacent && fed.visible.trim() === "")) visible += fed.call.source
       adjacent = false
     }
+    if (scanners !== undefined) {
+      const open = scanners[channel].open()
+      if (channel === "speaking") viscera?.writing?.(open)
+      openedCall(channel, open)
+    }
     return { visible, call: undefined, rest: "" }
   }
+
+  const unique = () => `${Date.now().toString(36)}${(state.handoffs++).toString(36)}`
+
+  const retracted = (opening: Opening): LLMEvent =>
+    LLMEvent.toolError({ id: opening.id, name: opening.name, message: UNFINISHED_CALL })
+
+  const openedCall = (channel: Channel, open: VisceralScan.Open | undefined): void => {
+    const current = state.opening[channel]
+    if (current !== undefined && current.written === open?.name) return
+    if (current !== undefined) state.early.push(retracted(current))
+    state.opening[channel] = undefined
+    const mapped = open === undefined ? undefined : viscera?.opens?.(open.name)
+    if (open === undefined || mapped === undefined) return
+    const opening = { id: visceralCallID(mapped.visceral, unique()), name: mapped.name, written: open.name }
+    state.opening[channel] = opening
+    state.early.push(LLMEvent.toolInputStart({ id: opening.id, name: mapped.name }))
+  }
+
+  const closedCall = (channel: Channel, call: VisceralScan.Call | undefined): void => {
+    const opening = state.opening[channel]
+    state.opening[channel] = undefined
+    if (opening === undefined) return
+    if (call !== undefined && call.name === opening.written) state.started.set(call, opening)
+    else state.early.push(retracted(opening))
+  }
+
+  const earlyParts = (): LLMEvent[] => state.early.splice(0)
 
   const once = (call: VisceralScan.Call, channel: Channel): Effect.Effect<string> => {
     if (viscera?.confirms?.(call) === true) {
@@ -462,14 +527,14 @@ export const stream = <E, R>(input: Input<E, R>): Stream.Stream<LLMEvent, E, R> 
     const scanned = own && scanners !== undefined ? scan("thinking", generated) : undefined
     const text = scanned === undefined ? generated : scanned.visible + (scanned.call?.source ?? "")
     if (scanned?.call !== undefined) noted(scanned.call, "thinking", scanned.rest)
-    if (text === "") return []
+    if (text === "") return earlyParts()
     const out: LLMEvent[] = []
     if (!state.reasoningStarted) {
       out.push(LLMEvent.reasoningStart({ id: state.reasonID, providerMetadata: state.startMetadata }))
       state.reasoningStarted = true
     }
     state.think += text
-    out.push(LLMEvent.reasoningDelta({ id: state.reasonID, text }))
+    out.push(LLMEvent.reasoningDelta({ id: state.reasonID, text }), ...earlyParts())
     if (own) hear("thinking")
     else state.paceMark.thinking = state.think.length
     return out
@@ -600,6 +665,7 @@ export const stream = <E, R>(input: Input<E, R>): Stream.Stream<LLMEvent, E, R> 
       speak(out, visible)
       state.shownEnd = visible.at(-1)!
     }
+    out.push(...earlyParts())
     state.answerText += text
     hear("speaking")
     return out
@@ -650,8 +716,10 @@ export const stream = <E, R>(input: Input<E, R>): Stream.Stream<LLMEvent, E, R> 
     }
     out.push(...endThought())
     const ending = scanners.speaking.end()
+    closedCall("speaking", ending.call)
     if (ending.call !== undefined && ending.call.name !== Visceral.RESULT) atEnd(ending.call, "speaking")
     if (ending.visible !== "") speak(out, ending.visible)
+    out.push(...earlyParts())
     return out
   }
 
@@ -706,6 +774,8 @@ export const stream = <E, R>(input: Input<E, R>): Stream.Stream<LLMEvent, E, R> 
   const transform = (event: LLMEvent): LLMEvent[] => {
     if (cut()) return []
     if (LLMEvent.is.reasoningDelta(event) || LLMEvent.is.textDelta(event)) state.phaseOutput++
+    if (LLMEvent.is.reasoningDelta(event)) state.phaseStreamed.reasoningChars += event.text.length
+    if (LLMEvent.is.textDelta(event)) state.phaseStreamed.textChars += event.text.length
     if (LLMEvent.is.reasoningDelta(event)) {
       state.serverSplits = true
       if (state.answerAlone && state.inAnswer) return []
@@ -831,7 +901,12 @@ export const stream = <E, R>(input: Input<E, R>): Stream.Stream<LLMEvent, E, R> 
       state.finish = "tool-calls"
     }
     out.push(...state.trailing.splice(0))
-    const usage = aggregateUsage(state.reportedUsage, state.unreportedPhases)
+    closedCall("thinking", undefined)
+    closedCall("speaking", undefined)
+    out.push(...earlyParts(), ...[...state.started.values()].map(retracted))
+    state.started.clear()
+    closePhaseOutput()
+    const usage = aggregateUsage(state.reportedUsage, state.unreportedPhases, state.unreportedOutput)
     if (state.phaseTerminals.length === 0) {
       out.push(LLMEvent.stepFinish({ index: 0, reason: state.finish, usage }))
     } else {
@@ -860,6 +935,14 @@ export const stream = <E, R>(input: Input<E, R>): Stream.Stream<LLMEvent, E, R> 
     )
   }
 
+  const closePhaseOutput = (): void => {
+    if (state.phaseUsage === undefined) {
+      state.unreportedOutput.reasoningChars += state.phaseStreamed.reasoningChars
+      state.unreportedOutput.textChars += state.phaseStreamed.textChars
+    }
+    state.phaseStreamed = { reasoningChars: 0, textChars: 0 }
+  }
+
   const settlePhase = (): void => {
     if (state.phaseUsage !== undefined) state.reportedUsage.push(state.phaseUsage)
     if (state.checkpointHit) state.unreportedPhases++
@@ -877,6 +960,7 @@ export const stream = <E, R>(input: Input<E, R>): Stream.Stream<LLMEvent, E, R> 
 
   const runPhase = (phase: Phase, resume = false): Stream.Stream<LLMEvent, E, R> => {
     checkpoint = phase === "opening" ? input.budget * NUDGE_RATIO : phase === "continue" ? input.budget : Infinity
+    closePhaseOutput()
     state.checkpointHit = false
     state.phaseUsage = undefined
     state.phaseTerminals = []
@@ -988,6 +1072,7 @@ export const stream = <E, R>(input: Input<E, R>): Stream.Stream<LLMEvent, E, R> 
     const channel: Channel = state.inAnswer ? "speaking" : "thinking"
     if (scanners[channel].idle()) return undefined
     const ended = scanners[channel].end()
+    closedCall(channel, ended.call)
     const written = ended.call === undefined ? ended.visible : ended.call.source
     const out: LLMEvent[] = []
     const awaited =
@@ -1001,6 +1086,7 @@ export const stream = <E, R>(input: Input<E, R>): Stream.Stream<LLMEvent, E, R> 
       state.answerText += written
       if (ended.call === undefined && written !== "") speak(out, written)
     }
+    out.push(...earlyParts())
     if (ended.call === undefined || ended.call.name === Visceral.RESULT) return out
     const handsOver =
       (channel === "speaking" || viscera.handsOffThought?.(ended.call) === true) && viscera.handsOff?.(ended.call) === true
@@ -1021,16 +1107,22 @@ export const stream = <E, R>(input: Input<E, R>): Stream.Stream<LLMEvent, E, R> 
   }
 
   const handedCalls = (calls: readonly VisceralScan.Call[]): LLMEvent[] => {
-    const unique = () => `${Date.now().toString(36)}${(state.handoffs++).toString(36)}`
-    const natives = calls.map((call) => ({ call, native: viscera?.native?.(call) }))
+    const natives = calls.map((call) => {
+      const native = viscera?.native?.(call)
+      const opening = state.started.get(call)
+      state.started.delete(call)
+      const early = opening !== undefined && native !== undefined && opening.name === native.name ? opening : undefined
+      return { call, native, early, dropped: early === undefined ? opening : undefined }
+    })
     const rest = natives.filter((entry) => entry.native === undefined).map((entry) => entry.call)
     return [
-      ...natives.flatMap(({ call, native }) =>
+      ...natives.flatMap(({ dropped }) => (dropped === undefined ? [] : [retracted(dropped)])),
+      ...natives.flatMap(({ call, native, early }) =>
         native === undefined
           ? []
           : [
               LLMEvent.toolCall({
-                id: visceralCallID(native.visceral ?? call.name, unique()),
+                id: early?.id ?? visceralCallID(native.visceral ?? call.name, unique()),
                 name: native.name,
                 input: native.input,
                 providerMetadata: VisceralTools.writtenMetadata(call.source),

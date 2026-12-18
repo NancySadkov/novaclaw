@@ -1,4 +1,5 @@
 import fs from "fs/promises"
+import os from "os"
 import path from "path"
 import { describe, expect, test } from "bun:test"
 import { Effect, Layer, Schema } from "effect"
@@ -48,6 +49,17 @@ describe("LocationMutation", () => {
         const external = yield* (yield* LocationMutation.Service).resolve({ path: outsideBash })
         expect(external.canonical.replaceAll("\\", "/")).toBe(outside)
         expect(external.externalDirectory).toBeDefined()
+      }).pipe(provide(directory)),
+    ),
+  )
+
+  it.live("~/ resolves to the home folder, as an outside path the access check then judges", () =>
+    withTmp((directory) =>
+      Effect.gen(function* () {
+        const home = yield* Effect.promise(() => fs.realpath(os.homedir()))
+        const target = yield* (yield* LocationMutation.Service).resolve({ path: "~/.novaclaw-home-path-probe.txt" })
+        expect(target.canonical).toBe(path.join(home, ".novaclaw-home-path-probe.txt"))
+        expect(target.externalDirectory?.directory).toBe(home)
       }).pipe(provide(directory)),
     ),
   )

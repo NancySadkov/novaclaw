@@ -1101,7 +1101,10 @@ export class Engine {
       const value = this.argumentTable.get(name)
       if (value !== undefined) source = value instanceof BodyText ? value.text : value
     }
-    if (source === undefined) return 0
+    if (source === undefined) {
+      if (!definedCheck) this.options.undefinedName?.(name, this.location())
+      return 0
+    }
     if (definedCheck) return 1
     return this.evalExprStandalone(new Buffer(cstr(source) + NUL), 0).value
   }
@@ -1734,6 +1737,7 @@ export class Engine {
       return
     }
     const macro = this.macroTable.get(name)
+    if (!macro) this.options.undefinedName?.(name, this.location())
     if (!macro || (macro.flags & macroNoRecursion && macro.depth)) {
       this.putVerbatim(mchar + "<" + name)
       return

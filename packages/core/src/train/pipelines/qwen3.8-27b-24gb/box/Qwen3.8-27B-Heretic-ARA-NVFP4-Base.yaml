@@ -26,6 +26,7 @@ env:
   HF_HUB_OFFLINE: "1"
   VLLM_USE_FLASHINFER_SAMPLER: "1"
   PYTORCH_CUDA_ALLOC_CONF: expandable_segments:True
+  PYTHONPATH: /cache/huggingface/novaclaw/vllm-mod
 
 defaults:
   host: 0.0.0.0

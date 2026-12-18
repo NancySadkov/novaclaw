@@ -67,14 +67,19 @@ describe("TodoWriteTool", () => {
       ]
 
       expect((yield* toolDefinitions(registry)).map((tool) => tool.name)).toEqual([TodoWriteTool.name])
-      expect(yield* settleTool(registry, call(todoList))).toEqual({
-        result: { type: "text", value: JSON.stringify(todoList, null, 2) },
+      const outcome = yield* settleTool(registry, call(todoList))
+      const stamped = (outcome.output?.structured as { todos: SessionTodo.Info[] }).todos
+      expect(stamped).toEqual(
+        todoList.map((todo) => ({ ...todo, started: expect.stringMatching(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d$/) })),
+      )
+      expect(outcome).toEqual({
+        result: { type: "text", value: JSON.stringify(stamped, null, 2) },
         output: {
-          structured: { todos: todoList },
-          content: [{ type: "text", text: JSON.stringify(todoList, null, 2) }],
+          structured: { todos: stamped },
+          content: [{ type: "text", text: JSON.stringify(stamped, null, 2) }],
         },
       })
-      expect(yield* service.get(sessionID)).toEqual(todoList)
+      expect(yield* service.get(sessionID)).toEqual(stamped)
     }),
   )
 })

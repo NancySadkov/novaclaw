@@ -14,6 +14,7 @@ import { systemName } from "./operator/system"
 
 const DEFAULT_AGENT_KEY = "default_agent"
 const ACCOUNT_NAME_KEY = "operator_account_name"
+const OPERATOR_AGENT_KEY = "operator_agent"
 
 export interface Interface {
   readonly agents: () => Effect.Effect<Record<string, ConfigAgent.Info[]>>
@@ -27,6 +28,8 @@ export interface Interface {
   readonly isEmpty: () => Effect.Effect<boolean>
   readonly accountName: () => Effect.Effect<string | undefined>
   readonly setAccountName: (name: string | undefined) => Effect.Effect<void>
+  readonly operatorAgent: () => Effect.Effect<string>
+  readonly setOperatorAgent: (id: string) => Effect.Effect<void>
 }
 
 export class Service extends Context.Service<Service, Interface>()("@novaclaw/v2/AgentConfigStore") {}
@@ -103,6 +106,15 @@ export const layer = Layer.effect(
         const trimmed = name?.trim()
         if (trimmed) yield* settings.set(ACCOUNT_NAME_KEY, trimmed)
         else yield* settings.remove(ACCOUNT_NAME_KEY)
+      }),
+      operatorAgent: Effect.fn("AgentConfigStore.operatorAgent")(function* () {
+        const stored = yield* settings.get(OPERATOR_AGENT_KEY)
+        if (stored === undefined || stored === OWNER_ID) return OWNER_ID
+        return Object.hasOwn(yield* agents.all(), stored) ? stored : OWNER_ID
+      }),
+      setOperatorAgent: Effect.fn("AgentConfigStore.setOperatorAgent")(function* (id) {
+        if (id === OWNER_ID) yield* settings.remove(OPERATOR_AGENT_KEY)
+        else yield* settings.set(OPERATOR_AGENT_KEY, id)
       }),
     })
   }),

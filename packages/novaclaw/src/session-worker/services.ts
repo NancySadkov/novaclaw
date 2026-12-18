@@ -6,6 +6,7 @@ import { Access } from "@novaclaw/core/access"
 import { SessionV2 } from "@novaclaw/core/session"
 import { SessionScheduler } from "@novaclaw/core/session/scheduler"
 import { ColleagueHandoff } from "@novaclaw/core/session/colleague-handoff"
+import { SessionSchema } from "@novaclaw/core/session/schema"
 import { WorkProjects } from "@novaclaw/core/work-project/store"
 import { LocalModelManager } from "@novaclaw/core/local-model-manager"
 import { SessionDriveState } from "@novaclaw/core/session/runner/drive-state"
@@ -166,6 +167,16 @@ export function make(capabilities: SessionWorkerCapabilities.Capabilities): {
         Effect.as(true),
         Effect.catchTag("Access.DeniedError", () => Effect.succeed(false)),
       ),
+    folders: (sessionID, agent) =>
+      Effect.promise((signal) => capabilities.accessFolders(agent, signal)).pipe(
+        Effect.flatMap((result): Effect.Effect<Access.Folders, SessionV2.NotFoundError> =>
+          result.outcome === "allowed" && result.folders !== undefined
+            ? Effect.succeed(result.folders)
+            : result.outcome === "session-missing"
+              ? Effect.fail(new SessionV2.NotFoundError({ sessionID }))
+              : Effect.die(new Error(`the server answered a folder request with ${result.outcome}`)),
+        ),
+      ),
   }
 
   const scheduler: SessionScheduler.Interface = {
@@ -231,6 +242,22 @@ export function make(capabilities: SessionWorkerCapabilities.Capabilities): {
               refused: reply.reason ?? "That hand-off was refused by this instance's colleague-loop limit.",
             })
           return Effect.die(unavailable("colleague hand-off"))
+        }),
+      ),
+    promptAsOperator: (request) =>
+      Effect.promise((signal) =>
+        capabilities.colleague({ op: "prompt", colleague: request.colleague, message: request.message }, signal),
+      ).pipe(
+        Effect.flatMap((reply): Effect.Effect<ColleagueHandoff.OperatorPrompt> => {
+          if (reply.outcome === "prompted" && reply.recipient !== undefined && reply.chatID !== undefined)
+            return Effect.succeed({
+              recipient: reply.recipient,
+              chatID: SessionSchema.ID.make(reply.chatID),
+              started: reply.started ?? false,
+            })
+          if (reply.outcome === "refused")
+            return Effect.succeed({ refused: reply.reason ?? "This instance refused the direct prompt." })
+          return Effect.die(unavailable("operator prompt"))
         }),
       ),
     deliverGroup: (request) =>

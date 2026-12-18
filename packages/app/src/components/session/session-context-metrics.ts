@@ -3,6 +3,7 @@ import type {
   SessionMessageAssistant,
   SessionV2Info as Session,
 } from "@novaclaw/sdk/v2/client"
+import { Token } from "@novaclaw/core/util/token"
 
 type Provider = {
   id: string
@@ -42,8 +43,17 @@ const contextInput = (msg: SessionMessageAssistant) =>
   msg.context?.estimatedTokens ??
   (msg.tokens ? msg.tokens.input + msg.tokens.cache.read + msg.tokens.cache.write : 0)
 
+const streamedChars = (msg: SessionMessageAssistant) =>
+  msg.content.reduce((chars, part) => {
+    if (part.type === "text" || part.type === "reasoning") return chars + part.text.length
+    if (part.type !== "tool") return chars
+    const input = part.state.input
+    return chars + (typeof input === "string" ? input.length : (JSON.stringify(input) ?? "").length)
+  }, 0)
+
 const contextTotal = (msg: SessionMessageAssistant) => {
   const input = contextInput(msg)
+  if (msg.time.completed === undefined) return input + Token.estimateFromChars(streamedChars(msg))
   const tokens = msg.tokens
   return input + (tokens?.output ?? 0) + (tokens?.reasoning ?? 0)
 }

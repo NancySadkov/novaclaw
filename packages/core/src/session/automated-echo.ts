@@ -1,4 +1,6 @@
 
+import { VisceralScan } from "../visceral/scan"
+
 const ECHO_RE = new RegExp(
   String.raw`(?:^|\r?\n)` +
     String.raw`[^\S\r\n]*` +
@@ -14,3 +16,5 @@ export const stripAutomatedEcho = (text: string): string => {
   const stripped = text.replace(ECHO_RE, (match, offset) => (offset === 0 ? "" : "\n"))
   return stripped === text ? text : stripped.trimStart()
 }
+
+export const readerText = (text: string): string => VisceralScan.unescaped(stripAutomatedEcho(text))

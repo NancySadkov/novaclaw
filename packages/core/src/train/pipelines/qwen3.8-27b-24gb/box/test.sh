@@ -2,6 +2,7 @@
 
 model="${TEST_MODEL:?TEST_MODEL names the served model to test}"
 target="${TEST_TARGET:-$model}"
+[ -z "${RUN_ID:-}" ] || detached "test-$RUN_ID" "$RIG/test.sh"
 runner="$TRAIN/swebench/run.sh"
 
 if ! docker run --rm --platform linux/amd64 alpine:3.20 true >/dev/null 2>&1; then

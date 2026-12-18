@@ -12,6 +12,9 @@ export const Info = Schema.Struct({
   priority: Schema.String.annotate({
     description: "Task priority; any string. Canonical: high, medium, low.",
   }),
+  started: Schema.optional(
+    Schema.String.annotate({ description: "Local time the item was first written, YYYY-MM-DDThh:mm:ss" }),
+  ),
 }).annotate({ identifier: "Todo" })
 export interface Info extends Schema.Schema.Type<typeof Info> {}
 

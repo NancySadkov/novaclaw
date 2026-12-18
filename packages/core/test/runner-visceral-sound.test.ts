@@ -26,7 +26,7 @@ const reply = (id: string, text: string): LLMEvent[] => [
 ]
 
 const playing = (settings: { readonly visceralSound?: boolean }, written: string, marker: string) => {
-  const harness = makeRunnerHarness({ turns: [reply("probe", "nce is Paris."), reply("t1", written)] as never })
+  const harness = makeRunnerHarness({ utilityTurns: [reply("probe", "nce is Paris.")] as never, turns: [reply("t1", written)] as never })
   return drive(
     harness,
     Effect.gen(function* () {

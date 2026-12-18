@@ -42,7 +42,7 @@ const echo = () =>
     execute: () => Effect.succeed({ ok: true }),
   })
 
-const deadlineTool = (execute: () => Effect.Effect<{ ok: boolean }>) =>
+const deadlineTool = (execute: (input: { readonly timeout: number }) => Effect.Effect<{ ok: boolean }>) =>
   Tool.make({
     description: "Deadline probe",
     input: Schema.Struct({ timeout: Schema.Number }),
@@ -279,32 +279,30 @@ describe("ToolRegistry settlement of an unadvertised name", () => {
 })
 
 describe("ToolRegistry tool deadlines", () => {
-  it.effect("refuses a timeout above the officer ceiling before executing", () =>
+  it.effect("clamps a timeout above the officer ceiling and runs the tool", () =>
     Effect.gen(function* () {
       const service = yield* ToolRegistry.Service
-      let executed = false
+      const received: number[] = []
       yield* service.register({
-        deadline_refusal: deadlineTool(() =>
+        deadline_clamp: deadlineTool((input) =>
           Effect.sync(() => {
-            executed = true
+            received.push(input.timeout)
             return { ok: true }
           }),
         ),
       })
 
-      const settled = yield* settleTool(service, {
-        ...call("deadline_refusal"),
+      yield* settleTool(service, {
+        ...call("deadline_clamp"),
         call: {
           type: "tool-call",
-          id: "call-deadline-refusal",
-          name: "deadline_refusal",
+          id: "call-deadline-clamp",
+          name: "deadline_clamp",
           input: { timeout: 600_001 },
         },
       })
 
-      expect(message(settled)).toContain("600s maximum")
-      expect(message(settled)).toContain("Nothing ran")
-      expect(executed).toBe(false)
+      expect(received).toEqual([600_000])
     }),
   )
 

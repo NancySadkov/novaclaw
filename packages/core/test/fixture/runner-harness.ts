@@ -25,6 +25,7 @@ import * as SessionRunnerLLM from "@novaclaw/core/session/runner/llm"
 import { FinishAudit } from "@novaclaw/core/session/runner/finish-audit"
 import { SessionMaintenance } from "@novaclaw/core/session/runner/maintenance"
 import { SessionRunnerModel } from "@novaclaw/core/session/runner/model"
+import { ContinuationProbe } from "@novaclaw/core/session/runner/continuation-probe"
 import { ProviderRecovery } from "@novaclaw/core/session/runner/provider-recovery"
 import { SettingsConfigStore } from "@novaclaw/core/settings-config-store"
 import { SessionScheduler } from "@novaclaw/core/session/scheduler"
@@ -35,6 +36,7 @@ import { ToolPolicy } from "@novaclaw/core/tool-policy"
 import { ToolPolicyGate } from "@novaclaw/core/tool-policy-gate"
 import { ApplicationTools } from "@novaclaw/core/tool/application-tools"
 import { AgentV2 } from "@novaclaw/core/agent"
+import { SessionNotice } from "@novaclaw/core/session/notice"
 import type { ModelV2 } from "@novaclaw/core/model"
 import { Config } from "@novaclaw/core/config"
 import { ConfigCompaction } from "@novaclaw/core/config/compaction"
@@ -74,6 +76,7 @@ export interface RunnerScript {
   snapshotFiles?: readonly string[]
   policies?: readonly ToolPolicy.Provider[]
   workingFolderReminder?: boolean
+  toolClock?: boolean
 }
 
 const OUT_OF_BAND: ReadonlyArray<{ readonly channel: "maintenance" | "utility"; readonly marker: string }> = []
@@ -82,7 +85,7 @@ const COMPACTION_SUMMARY_MARKER = "anchored summary"
 
 const FINISH_AUDIT_MARKER = FinishAudit.REVIEW_MARKER
 
-const NUDGE_JUDGE_MARKERS = ["Given the above, answer exactly", "Given the above, generate a prompt"]
+const NUDGE_JUDGE_MARKERS = ["Given the above, answer exactly", "Given the above, generate a prompt", "Pause. How perplexed are you"]
 
 export const SYSTEM_CONTEXT_REMOVED_MESSAGE = "System context source removed: test/harness-context"
 
@@ -154,6 +157,8 @@ export function makeRunnerHarness(script: RunnerScript = {}) {
   const toolState = { active: 0, maxActive: 0 }
   const authorizations: Tool.Context[] = []
   const turns: ScriptedTurn[] = [...(script.turns ?? [])]
+  if (turns.some((turn) => Array.isArray(turn) && ContinuationProbe.carriesOn(turn.flatMap((event) => (LLMEvent.is.textDelta(event) ? [event.text] : [])).join(""))))
+    throw new Error("a continuation-probe reply is scripted in turns: the probe asks without a system prompt, so its reply belongs in utilityTurns")
   const maintenanceTurns = [...(script.maintenanceTurns ?? [])]
   const utilityTurns = [...(script.utilityTurns ?? [])]
   const toolSummaryTurns = [...(script.toolSummaryTurns ?? [])]
@@ -552,6 +557,13 @@ export function makeRunnerHarness(script: RunnerScript = {}) {
         ...(script.workingFolderReminder === true ? {} : { nudges: quietNudges() }),
       }),
     ])
+    const roster = yield* AgentV2.Service
+    yield* roster.transform((draft) =>
+      draft.update(AgentV2.DEFAULT_COLLEAGUE_ID, (agent) => {
+        agent.toolClock = script.toolClock === true
+        agent.wakeFeeling = script.toolClock === true
+      }),
+    )
   })
 
   const currentPrefix = Effect.gen(function* () {
@@ -622,10 +634,26 @@ export const messageTexts = (request: LLMRequest, role: "user" | "system") =>
     message.role === role ? message.content.flatMap((content) => (content.type === "text" ? [content.text] : [])) : [],
   )
 
+const isFeltPart = (content: LLMRequest["messages"][number]["content"][number]) =>
+  (content.type === "tool-call" || content.type === "tool-result") && content.name === SessionNotice.FELT_TOOL
+
 export const isHarnessInjected = (message: LLMRequest["messages"][number]) =>
-  message.role === "user" &&
   message.content.length > 0 &&
-  message.content.every((content) => content.type === "text" && (isSteerText(content.text) || isSpokenAutomated(content.text)))
+  ((message.role === "user" &&
+    message.content.every((content) => content.type === "text" && (isSteerText(content.text) || isSpokenAutomated(content.text)))) ||
+    message.content.every(isFeltPart))
+
+export const injectedText = (message: LLMRequest["messages"][number]): string[] =>
+  message.content.flatMap((content) =>
+    content.type === "text"
+      ? [content.text]
+      : content.type === "tool-result" && content.result.type === "text"
+        ? [String(content.result.value)]
+        : [],
+  )
+
+export const heard = (message: { readonly type: string; readonly id?: string }) =>
+  message.type === "user" || (message.type === "synthetic" && SessionNotice.isFelt(String(message.id ?? "")))
 
 export const conversation = (request: LLMRequest) => request.messages.filter((message) => !isHarnessInjected(message))
 

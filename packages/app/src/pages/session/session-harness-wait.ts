@@ -25,9 +25,18 @@ const THREAD_TOOLS = new Set(["colleague", "session", "spawn", "spawn_agent", "w
 
 const WORKER_SILENCE_MS = 30_000
 
+export interface Writing {
+  readonly name: string
+  readonly target?: string
+  readonly chars: number
+}
+
+export const writingLabel = (writing: Writing): string =>
+  `Writing ${writing.target ?? writing.name}… ${writing.chars.toLocaleString("en-US")} characters so far`
+
 export const harnessWaitLabel = (
   attempt: HarnessWaitAttempt | undefined,
-  options?: { readonly transcriptReconciliation?: boolean; readonly now?: number },
+  options?: { readonly transcriptReconciliation?: boolean; readonly now?: number; readonly writing?: Writing },
 ): string | undefined => {
   if (options?.transcriptReconciliation) return "Syncing the transcript…"
   if (!attempt) return undefined
@@ -37,7 +46,7 @@ export const harnessWaitLabel = (
   if (attempt.state === "paused") return "Waiting for recovery approval…"
   if (attempt.state === "starting" && workerSilent) return "Waiting for a worker…"
   if (attempt.phase === "waiting") return "Waiting for a free slot on the model…"
-  if (attempt.phase === "provider") return "Waiting for the model…"
+  if (attempt.phase === "provider") return options?.writing ? writingLabel(options.writing) : "Waiting for the model…"
   if (attempt.phase === "maintenance") return "Waiting for maintenance…"
   if (attempt.phase !== "tool" || attempt.toolState === "settled") return undefined
 

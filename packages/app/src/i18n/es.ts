@@ -62,7 +62,6 @@ export const dict = {
   "dialog.model.empty": "Sin resultados de modelos",
   "dialog.model.manage": "Gestionar modelos",
 
-  "model.tag.free": "Gratis",
   "model.tag.latest": "Último",
   "model.provider.anthropic": "Anthropic",
   "model.provider.openai": "OpenAI",
@@ -176,9 +175,7 @@ export const dict = {
   "context.officerStats.noChat": "Aún no hay chat: las estadísticas aparecen cuando este oficial haya hablado.",
   "context.files.title": "Cambios y archivos",
 
-  "context.usage.tokens": "Tokens",
   "context.usage.usage": "Uso",
-  "context.usage.cost": "Costo",
   "context.usage.view": "Ver uso del contexto",
 
   "language.en": "English",

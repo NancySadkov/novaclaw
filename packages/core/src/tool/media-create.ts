@@ -1,5 +1,6 @@
 export * as MediaCreateTool from "./media-create"
 
+import { Lenient } from "./lenient"
 import { Effect, Layer, Schema } from "effect"
 import { Access } from "../access"
 import { makeLocationNode } from "../effect/app-node"
@@ -33,7 +34,7 @@ const Item = Schema.Struct({
   }),
   lyrics: Schema.optional(Schema.String).annotate({ description: "music, cover: [Verse]/[Chorus] marks; omit for instrumental" }),
   audio: Schema.optional(Schema.String).annotate({ description: "cover: theme recording path" }),
-  tempo: Schema.optional(Schema.Finite.check(Schema.isBetween({ minimum: 30, maximum: 300 }))).annotate({
+  tempo: Schema.optional(Schema.Finite).annotate({
     description: "cover: BPM, default as recording",
   }),
   image: Schema.optional(Schema.String).annotate({
@@ -44,7 +45,7 @@ const Item = Schema.Struct({
     description: "image, music: trained LoRA names (avatars, styles); trigger words auto-added",
   }),
   voice: Schema.optional(Schema.String).annotate({ description: "speech: voice name" }),
-  count: Schema.optional(PositiveInt.check(Schema.isLessThanOrEqualTo(8))).annotate({
+  count: Schema.optional(Schema.Number).annotate({
     description: "image, music, cover, sound: takes, default 1",
   }),
   width: Schema.optional(PositiveInt).annotate({ description: "image, edit, video: px" }),
@@ -77,10 +78,17 @@ export type Output = typeof Output.Type
 
 export const metadata = { sideEffect: "non-idempotent", description, input: Input, output: Output } as const
 
+const MAX_TAKES = 8
+
 const toRequest = (
-  item: Item,
+  asked: Item,
   paths: { readonly image?: string; readonly last?: string; readonly audio?: string },
 ): { readonly kind: NovaGarbClient.Kind; readonly request: Record<string, unknown> } => {
+  const item = {
+    ...asked,
+    count: asked.count === undefined ? undefined : Lenient.clampInt(asked.count, 1, MAX_TAKES, 1),
+    tempo: Lenient.clamp(asked.tempo, 30, 300),
+  }
   const common = { seed: item.seed }
   if (item.kind === "image")
     return {

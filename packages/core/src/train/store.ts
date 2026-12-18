@@ -1,18 +1,22 @@
-import { and, asc, desc, eq, inArray, isNull } from "drizzle-orm"
+import { and, asc, desc, eq, inArray } from "drizzle-orm"
 import { Effect } from "effect"
 import type { Database } from "../database/database"
-import type { Asked, Edit, Identity } from "./dataset"
 import { type Pipeline, definitionOf, fromPersisted } from "./pipeline"
-import { TrainMemoryTable, TrainPipelineTable, TrainPlanTable, TrainRunTable } from "./train.sql"
+import { TrainPipelineTable, TrainPlanTable, TrainRunTable } from "./train.sql"
+
+export interface Identity {
+  readonly name: string
+  readonly operatorName: string
+}
 
 export type Db = Database.Interface["db"]
 
 export const LOG_LIMIT = 64_000
 
-export type Kind = "priming" | "nightly" | "continue" | "restore" | "bake" | "write" | "test" | "import"
+export type Kind = "priming" | "nightly" | "continue" | "restore" | "bake" | "test" | "import"
 export type State = "queued" | "running" | "succeeded" | "failed" | "cancelled"
 
-export const MAX_ATTEMPTS = 2
+export const MAX_ATTEMPTS = 4
 
 export interface Plan {
   readonly agent: string
@@ -21,76 +25,13 @@ export interface Plan {
   readonly enabled: boolean
   readonly adapter?: string
   readonly servedModel?: string
-  readonly trainedThrough?: string
   readonly lastSleepDay?: string
-  readonly experiencedUntil?: number
-  readonly identity?: PlanIdentity
-  readonly memoryBudget?: number
   readonly hold?: boolean
   readonly candidate?: string
   readonly selfAccess?: boolean
   readonly baked?: string
-  readonly persona?: PersonaSource
-  readonly datasetFile?: string
-  readonly datasetHash?: string
-  readonly noThinkShare?: number
-  readonly eraseIdentity?: boolean
-  readonly testAfter?: boolean
-  readonly epochs?: number
-  readonly unlearn?: boolean
-  readonly unlearnPhrases?: readonly string[]
-}
-
-export const UNLEARN_PHRASES_MAX = 20
-export const UNLEARN_PHRASE_LENGTH = 120
-
-export const unlearnPhrasesOf = (raw: unknown): readonly string[] => {
-  const listed: readonly unknown[] = Array.isArray(raw) ? raw : []
-  return [...new Set(listed.filter((each): each is string => typeof each === "string").map((each) => each.trim()).filter((each) => each !== ""))]
-    .map((each) => each.slice(0, UNLEARN_PHRASE_LENGTH))
-    .slice(0, UNLEARN_PHRASES_MAX)
-}
-
-const storedPhrases = (raw: string | null): readonly string[] => {
-  if (raw === null) return []
-  try {
-    return unlearnPhrasesOf(JSON.parse(raw))
-  } catch {
-    return []
-  }
-}
-
-export interface PersonaSource {
-  readonly file: string
-  readonly at: number
-}
-
-export const MEMORY_BUDGET = 2000
-
-export interface Memory {
-  readonly id: string
-  readonly agent: string
-  readonly run?: string
-  readonly kind: "night" | "folded" | "personality"
-  readonly fromDay: string
-  readonly toDay: string
-  readonly path: string
-  readonly examples: number
-  readonly edits: readonly Edit[]
-  readonly created: number
-}
-
-export type PlanIdentity = Partial<Pick<Identity, "relation" | "addressOperatorAs" | "born" | "goal" | "reasoningStyle" | "answerStyle">>
-
-const identityOf = (raw: string | null): PlanIdentity | undefined => {
-  if (raw === null) return undefined
-  try {
-    const parsed = JSON.parse(raw) as Record<string, unknown>
-    const pick = (key: keyof PlanIdentity) => (typeof parsed[key] === "string" && parsed[key] !== "" ? { [key]: parsed[key] } : {})
-    return { ...pick("relation"), ...pick("addressOperatorAs"), ...pick("born"), ...pick("goal"), ...pick("reasoningStyle"), ...pick("answerStyle") }
-  } catch {
-    return undefined
-  }
+  readonly genomeFile?: string
+  readonly genomeHash?: string
 }
 
 export interface Run {
@@ -106,16 +47,12 @@ export interface Run {
   readonly epochs?: number
   readonly continues?: string
   readonly message?: string
-  readonly dataset?: string
+  readonly epoch?: string
   readonly examples?: number
   readonly adapter?: string
   readonly adapterRemoved?: true
   readonly previousAdapter?: string
-  readonly coversFrom?: string
-  readonly coversTo?: string
   readonly log: string
-  readonly materials: readonly Material[]
-  readonly probe?: readonly Asked[]
   readonly testTarget?: string
   readonly benchmark?: string
   readonly score?: number
@@ -124,39 +61,6 @@ export interface Run {
   readonly attempt: number
   readonly started: number
   readonly finished?: number
-}
-
-export interface Material {
-  readonly topic: string
-  readonly text: string
-}
-
-const materialsOf = (raw: string | null): readonly Material[] => {
-  if (raw === null) return []
-  try {
-    const parsed = JSON.parse(raw) as unknown
-    return Array.isArray(parsed)
-      ? parsed.filter((item): item is Material => typeof item?.topic === "string" && typeof item?.text === "string")
-      : []
-  } catch {
-    return []
-  }
-}
-
-const probeOf = (raw: string | null): readonly Asked[] | undefined => {
-  if (raw === null) return undefined
-  try {
-    const parsed = JSON.parse(raw) as unknown
-    if (!Array.isArray(parsed)) return undefined
-    return parsed.filter(
-      (item): item is Asked =>
-        typeof item?.question === "string" &&
-        typeof item?.right === "boolean" &&
-        (typeof item?.day === "string" || typeof item?.next === "string"),
-    )
-  } catch {
-    return undefined
-  }
 }
 
 const optional = <K extends string, V>(key: K, value: V | null | undefined): { [P in K]?: V } =>
@@ -232,24 +136,13 @@ const planOf = (row: typeof TrainPlanTable.$inferSelect): Plan => ({
   ...optional("sleepAt", row.sleep_at),
   ...optional("adapter", row.adapter),
   ...optional("servedModel", row.served_model),
-  ...optional("trainedThrough", row.trained_through),
   ...optional("lastSleepDay", row.last_sleep_day),
-  ...optional("experiencedUntil", row.experienced_until),
-  ...optional("identity", identityOf(row.identity)),
-  ...optional("memoryBudget", row.memory_budget),
   ...(row.hold ? { hold: true } : {}),
   ...optional("candidate", row.candidate),
   ...(row.self_access ? {} : { selfAccess: false }),
   ...optional("baked", row.baked),
-  ...(row.persona_file === null || row.persona_at === null ? {} : { persona: { file: row.persona_file, at: row.persona_at } }),
-  ...optional("datasetFile", row.dataset_file),
-  ...optional("datasetHash", row.dataset_hash),
-  ...optional("noThinkShare", row.no_think_share),
-  ...optional("epochs", row.epochs),
-  ...(row.erase_identity ? { eraseIdentity: true } : {}),
-  ...(row.test_after ? { testAfter: true } : {}),
-  ...(row.unlearn ? { unlearn: true } : {}),
-  ...(storedPhrases(row.unlearn_phrases).length === 0 ? {} : { unlearnPhrases: storedPhrases(row.unlearn_phrases) }),
+  ...optional("genomeFile", row.genome_file),
+  ...optional("genomeHash", row.genome_hash),
 })
 
 export const plans = (db: Db): Effect.Effect<readonly Plan[]> =>
@@ -281,25 +174,13 @@ export const savePlan = (db: Db, value: Plan, now: number): Effect.Effect<void> 
     enabled: value.enabled,
     adapter: value.adapter ?? null,
     served_model: value.servedModel ?? null,
-    trained_through: value.trainedThrough ?? null,
     last_sleep_day: value.lastSleepDay ?? null,
-    experienced_until: value.experiencedUntil ?? null,
-    identity: value.identity === undefined ? null : JSON.stringify(value.identity),
-    memory_budget: value.memoryBudget ?? null,
     hold: value.hold === true,
     candidate: value.candidate ?? null,
     self_access: value.selfAccess !== false,
     baked: value.baked ?? null,
-    persona_file: value.persona?.file ?? null,
-    persona_at: value.persona?.at ?? null,
-    dataset_file: value.datasetFile ?? null,
-    dataset_hash: value.datasetHash ?? null,
-    no_think_share: value.noThinkShare ?? null,
-    epochs: value.epochs ?? null,
-    erase_identity: value.eraseIdentity === true,
-    test_after: value.testAfter === true,
-    unlearn: value.unlearn === true,
-    unlearn_phrases: (value.unlearnPhrases?.length ?? 0) === 0 ? null : JSON.stringify(value.unlearnPhrases),
+    genome_file: value.genomeFile ?? null,
+    genome_hash: value.genomeHash ?? null,
     updated: now,
   }
   return db
@@ -309,6 +190,18 @@ export const savePlan = (db: Db, value: Plan, now: number): Effect.Effect<void> 
     .run()
     .pipe(Effect.asVoid, Effect.orDie)
 }
+
+export const planFor = (db: Db, agent: string, model: string | undefined, now: number): Effect.Effect<Plan | undefined> =>
+  Effect.gen(function* () {
+    const current = yield* plan(db, agent)
+    if (current !== undefined) return current
+    const trainable = (yield* pipelines(db)).map((each) => each.model)
+    const chosen = model !== undefined && trainable.includes(model) ? model : trainable[0]
+    if (chosen === undefined) return undefined
+    const fresh: Plan = { agent, model: chosen, enabled: true }
+    yield* savePlan(db, fresh, now)
+    return fresh
+  })
 
 export const removePlan = (db: Db, agent: string): Effect.Effect<void> =>
   db.delete(TrainPlanTable).where(eq(TrainPlanTable.agent, agent)).run().pipe(Effect.asVoid, Effect.orDie)
@@ -320,7 +213,6 @@ const runOf = (row: typeof TrainRunTable.$inferSelect): Run => ({
   kind: row.kind as Kind,
   state: row.state as State,
   log: row.log,
-  materials: materialsOf(row.materials),
   cancelRequested: row.cancel_requested,
   attempt: row.attempt,
   started: row.started,
@@ -331,15 +223,12 @@ const runOf = (row: typeof TrainRunTable.$inferSelect): Run => ({
   ...optional("epochs", row.epochs),
   ...optional("continues", row.continues),
   ...optional("message", row.message),
-  ...optional("dataset", row.dataset),
+  ...optional("epoch", row.epoch),
   ...optional("examples", row.examples),
   ...optional("adapter", row.adapter),
   ...(row.adapter_removed ? { adapterRemoved: true as const } : {}),
   ...optional("previousAdapter", row.previous_adapter),
-  ...optional("coversFrom", row.covers_from),
-  ...optional("coversTo", row.covers_to),
   ...optional("finished", row.finished),
-  ...optional("probe", probeOf(row.probe)),
   ...optional("testTarget", row.test_target),
   ...optional("benchmark", row.benchmark),
   ...optional("score", row.score),
@@ -435,7 +324,6 @@ export interface Adapter {
   readonly name: string
   readonly run: string
   readonly trained: number
-  readonly coversTo?: string
 }
 
 export const adapters = (db: Db, agent: string): Effect.Effect<readonly Adapter[]> =>
@@ -445,7 +333,7 @@ export const adapters = (db: Db, agent: string): Effect.Effect<readonly Adapter[
       return done.flatMap((run): Adapter[] => {
         if (!carriesAdapter(run.kind) || run.adapter === undefined || run.adapterRemoved || seen.has(run.adapter)) return []
         seen.add(run.adapter)
-        return [{ name: run.adapter, run: run.id, trained: run.finished ?? run.started, ...(run.coversTo === undefined ? {} : { coversTo: run.coversTo }) }]
+        return [{ name: run.adapter, run: run.id, trained: run.finished ?? run.started }]
       })
     }),
   )
@@ -471,7 +359,6 @@ export const enqueue = (
   value: Pick<Run, "id" | "agent" | "model" | "kind" | "started"> & {
     readonly previousAdapter?: string
     readonly adapter?: string
-    readonly materials?: readonly Material[]
     readonly attempt?: number
     readonly epochs?: number
     readonly continues?: string
@@ -492,7 +379,6 @@ export const enqueue = (
       epochs: value.epochs ?? null,
       continues: value.continues ?? null,
       test_target: value.testTarget ?? null,
-      materials: value.materials === undefined || value.materials.length === 0 ? null : JSON.stringify(value.materials),
       attempt: value.attempt ?? 1,
       log: "",
       started: value.started,
@@ -509,7 +395,7 @@ export const recordLoaded = (
   value: Pick<Run, "id" | "agent" | "model" | "started" | "message"> & {
     readonly adapter: string
     readonly previousAdapter?: string
-    readonly dataset?: string
+    readonly epoch?: string
     readonly loss?: number
     readonly validationLoss?: number
     readonly epochs?: number
@@ -529,7 +415,7 @@ export const recordLoaded = (
       progress: 1,
       adapter: value.adapter,
       previous_adapter: value.previousAdapter ?? null,
-      dataset: value.dataset ?? null,
+      epoch: value.epoch ?? null,
       loss: value.loss ?? null,
       validation_loss: value.validationLoss ?? null,
       epochs: value.epochs ?? null,
@@ -555,14 +441,11 @@ export interface Change {
   readonly validationLoss?: number
   readonly epochs?: number
   readonly message?: string
-  readonly dataset?: string
+  readonly epoch?: string
   readonly examples?: number
   readonly adapter?: string
-  readonly coversFrom?: string
-  readonly coversTo?: string
   readonly previousAdapter?: string
   readonly finished?: number
-  readonly probe?: readonly Asked[]
   readonly benchmark?: string
   readonly score?: number
   readonly scoreOf?: number
@@ -579,14 +462,11 @@ export const update = (db: Db, id: string, change: Change): Effect.Effect<void> 
       ...(change.validationLoss === undefined ? {} : { validation_loss: change.validationLoss }),
       ...(change.epochs === undefined ? {} : { epochs: change.epochs }),
       ...(change.message === undefined ? {} : { message: change.message }),
-      ...(change.dataset === undefined ? {} : { dataset: change.dataset }),
+      ...(change.epoch === undefined ? {} : { epoch: change.epoch }),
       ...(change.examples === undefined ? {} : { examples: change.examples }),
       ...(change.adapter === undefined ? {} : { adapter: change.adapter }),
-      ...(change.coversFrom === undefined ? {} : { covers_from: change.coversFrom }),
-      ...(change.coversTo === undefined ? {} : { covers_to: change.coversTo }),
       ...(change.previousAdapter === undefined ? {} : { previous_adapter: change.previousAdapter }),
       ...(change.finished === undefined ? {} : { finished: change.finished }),
-      ...(change.probe === undefined ? {} : { probe: JSON.stringify(change.probe) }),
       ...(change.benchmark === undefined ? {} : { benchmark: change.benchmark }),
       ...(change.score === undefined ? {} : { score: change.score }),
       ...(change.scoreOf === undefined ? {} : { score_of: change.scoreOf }),
@@ -605,7 +485,7 @@ export const appendLog = (db: Db, id: string, text: string): Effect.Effect<void>
     }),
   )
 
-export const abandon = (db: Db, now: number): Effect.Effect<readonly Run[]> =>
+export const resumeInterrupted = (db: Db, now: number): Effect.Effect<readonly Run[]> =>
   Effect.gen(function* () {
     const interrupted = yield* db
       .select()
@@ -616,103 +496,13 @@ export const abandon = (db: Db, now: number): Effect.Effect<readonly Run[]> =>
         Effect.map((rows) => rows.map(runOf)),
         Effect.orDie,
       )
-    for (const stopped of interrupted)
-      yield* update(db, stopped.id, { state: "failed", message: "the instance stopped while this run was going", finished: now })
+    for (const stopped of interrupted) {
+      if (stopped.attempt >= MAX_ATTEMPTS) {
+        yield* update(db, stopped.id, { state: "failed", message: `the instance stopped while this run was going, ${MAX_ATTEMPTS} times; it is not picked up again`, finished: now })
+        continue
+      }
+      yield* db.update(TrainRunTable).set({ state: "queued", attempt: stopped.attempt + 1 }).where(eq(TrainRunTable.id, stopped.id)).run().pipe(Effect.orDie)
+      yield* appendLog(db, stopped.id, `\n[resume] the instance stopped during the ${stopped.step ?? "first"} step; the run is picked up where it was\n`)
+    }
     return interrupted
   })
-
-const editsOf = (raw: string | null): readonly Edit[] => {
-  if (raw === null) return []
-  try {
-    const parsed = JSON.parse(raw) as unknown
-    return Array.isArray(parsed) ? parsed.filter((item): item is Edit => typeof item?.key === "string" && (typeof item?.text === "string" || item?.drop === true)) : []
-  } catch {
-    return []
-  }
-}
-
-const memoryOf = (row: typeof TrainMemoryTable.$inferSelect): Memory => ({
-  id: row.id,
-  agent: row.agent,
-  kind: row.kind === "folded" ? "folded" : row.kind === "personality" ? "personality" : "night",
-  fromDay: row.from_day,
-  toDay: row.to_day,
-  path: row.path,
-  examples: row.examples,
-  edits: editsOf(row.edits),
-  created: row.created,
-  ...optional("run", row.run),
-})
-
-const activeSets = (db: Db, agent: string): Effect.Effect<readonly Memory[]> =>
-  db
-    .select()
-    .from(TrainMemoryTable)
-    .where(and(eq(TrainMemoryTable.agent, agent), isNull(TrainMemoryTable.folded_into)))
-    .orderBy(asc(TrainMemoryTable.from_day), asc(TrainMemoryTable.created))
-    .all()
-    .pipe(
-      Effect.map((rows) => rows.map(memoryOf)),
-      Effect.orDie,
-    )
-
-export const memories = (db: Db, agent: string): Effect.Effect<readonly Memory[]> =>
-  activeSets(db, agent).pipe(Effect.map((held) => held.filter((memory) => memory.kind !== "personality")))
-
-export const personality = (db: Db, agent: string): Effect.Effect<Memory | undefined> =>
-  activeSets(db, agent).pipe(Effect.map((held) => held.filter((memory) => memory.kind === "personality").at(-1)))
-
-export const importedPersonality = (db: Db, agent: string): Effect.Effect<Memory | undefined> =>
-  activeSets(db, agent).pipe(
-    Effect.map((held) => held.filter((memory) => memory.kind === "personality" && memory.id.startsWith("personality_import_")).at(-1)),
-  )
-
-export const replaceAll = (db: Db, agent: string, replacing: string, next: readonly Memory[]): Effect.Effect<void> =>
-  db
-    .update(TrainMemoryTable)
-    .set({ folded_into: replacing })
-    .where(and(eq(TrainMemoryTable.agent, agent), isNull(TrainMemoryTable.folded_into)))
-    .run()
-    .pipe(
-      Effect.orDie,
-      Effect.andThen(Effect.forEach(next, (memory) => saveMemory(db, memory), { discard: true })),
-    )
-
-export const allEdits = (db: Db, agent: string): Effect.Effect<readonly Edit[]> =>
-  db
-    .select({ edits: TrainMemoryTable.edits })
-    .from(TrainMemoryTable)
-    .where(eq(TrainMemoryTable.agent, agent))
-    .orderBy(asc(TrainMemoryTable.created))
-    .all()
-    .pipe(
-      Effect.map((rows) => rows.flatMap((row) => editsOf(row.edits))),
-      Effect.orDie,
-    )
-
-export const saveMemory = (db: Db, memory: Memory): Effect.Effect<void> =>
-  db
-    .insert(TrainMemoryTable)
-    .values({
-      id: memory.id,
-      agent: memory.agent,
-      run: memory.run ?? null,
-      kind: memory.kind,
-      from_day: memory.fromDay,
-      to_day: memory.toDay,
-      path: memory.path,
-      examples: memory.examples,
-      edits: memory.edits.length === 0 ? null : JSON.stringify(memory.edits),
-      folded_into: null,
-      created: memory.created,
-    })
-    .run()
-    .pipe(Effect.asVoid, Effect.orDie)
-
-export const fold = (db: Db, folded: readonly string[], into: Memory): Effect.Effect<void> =>
-  saveMemory(db, into).pipe(
-    Effect.andThen(
-      db.update(TrainMemoryTable).set({ folded_into: into.id }).where(inArray(TrainMemoryTable.id, [...folded])).run().pipe(Effect.orDie),
-    ),
-    Effect.asVoid,
-  )

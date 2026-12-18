@@ -1042,17 +1042,17 @@ test("Viscerals carries the Visceral mode switch, which saves its own setting", 
   expect(writes.at(-1)).toEqual({ agents: { [AGENT.id]: { visceralMode: true } } })
 })
 
-test("Viscerals lets a visceral colleague feel touches in thoughts or as a feel tool, in thoughts by default", async () => {
+test("Feelings lets a visceral colleague feel touches in thoughts or as a feel tool, in thoughts by default", async () => {
   const writes: unknown[] = []
   mount({
     agents: [{ ...AGENT, config: { ...(AGENT as { config?: object }).config, visceralMode: true } }],
     write: (patch) => writes.push(patch),
   })
   await settle()
-  const visceralsTab = [...document.querySelectorAll<HTMLButtonElement>("nav button")].find(
-    (button) => button.textContent?.trim() === "Viscerals",
+  const feelingsTab = [...document.querySelectorAll<HTMLButtonElement>("nav button")].find(
+    (button) => button.textContent?.trim() === "Feelings",
   )
-  visceralsTab!.click()
+  feelingsTab!.click()
   await settle()
   await settle()
   const arrival = document.querySelector<HTMLElement>('[data-action="officer-touch-arrival"]')
@@ -1125,13 +1125,22 @@ test("Diary keeps a visceral colleague's diary on by default, shows how many pag
     expect(asked.some((call) => call.url.includes(`/api/agent/${AGENT.id}/diary`))).toBe(true)
     expect(document.querySelector('[data-slot="officer-diary-count"]')).not.toBeNull()
     expect(document.querySelector<HTMLButtonElement>('[data-action="officer-diary-erase"]')?.disabled, "erase is open once pages are held").toBe(false)
-    const compaction = document.querySelector<HTMLElement>('[data-action="officer-compaction-diary"]')
-    const compactionInput = (compaction!.matches("input") ? compaction : compaction!.querySelector("input")) as HTMLInputElement
-    expect(compactionInput.value).toBe("3")
-    compactionInput.value = "5"
-    compactionInput.dispatchEvent(new Event("change", { bubbles: true }))
+    expect(document.querySelector('[data-action="officer-compaction-diary"]'), "lines per compaction is retired").toBeNull()
+    const inputOf = (action: string) => {
+      const found = document.querySelector<HTMLElement>(`[data-action="${action}"]`)
+      return (found!.matches("input") ? found : found!.querySelector("input")) as HTMLInputElement
+    }
+    expect([inputOf("officer-diary-keywords-min").value, inputOf("officer-diary-keywords-max").value]).toEqual(["2", "5"])
+    inputOf("officer-diary-keywords-max").value = "8"
+    inputOf("officer-diary-keywords-max").dispatchEvent(new Event("change", { bubbles: true }))
     await settle()
-    expect(writes.at(-1)).toEqual({ agents: { [AGENT.id]: { compactionDiaryLines: 5 } } })
+    expect(writes.at(-1)).toEqual({ agents: { [AGENT.id]: { diaryKeywordsMin: 2, diaryKeywordsMax: 8 } } })
+    inputOf("officer-diary-keywords-min").value = "10"
+    inputOf("officer-diary-keywords-min").dispatchEvent(new Event("change", { bubbles: true }))
+    await settle()
+    expect(writes.at(-1), "a minimum above the maximum lifts the maximum with it").toEqual({
+      agents: { [AGENT.id]: { diaryKeywordsMin: 10, diaryKeywordsMax: 10 } },
+    })
     document.querySelector<HTMLElement>('[data-action="officer-diary-erase"]')!.click()
     await settle()
     expect(asked.some((call) => call.method === "DELETE"), "nothing is erased before the user confirms").toBe(false)
@@ -1187,4 +1196,69 @@ test("Delivery carries the visual, emoji and touch switches, each off its tab un
   } finally {
     globalThis.fetch = realFetch
   }
+})
+
+const openTab = async (label: string) => {
+  const tab = [...document.querySelectorAll<HTMLButtonElement>("nav button")].find((button) => button.textContent?.trim() === label)
+  expect(tab, `the ${label} tab should be offered`).toBeDefined()
+  tab!.click()
+  await settle()
+  await settle()
+}
+
+const switchInput = (action: string) => {
+  const field = document.querySelector<HTMLElement>(`[data-action="${action}"]`)
+  expect(field, `${action} should be offered`).not.toBeNull()
+  return (field!.matches("input") ? field : field!.querySelector("input")) as HTMLInputElement
+}
+
+const flip = async (action: string, checked: boolean) => {
+  const input = switchInput(action)
+  input.checked = checked
+  input.dispatchEvent(new Event("change", { bubbles: true }))
+  await settle()
+}
+
+test("Feelings offers Perplexity and Self assess switched off, and saves each with its threshold", async () => {
+  const writes: unknown[] = []
+  mount({ agents: [AGENT], write: (patch) => writes.push(patch) })
+  await settle()
+  await openTab("Feelings")
+  expect(switchInput("officer-perplexity").checked).toBe(false)
+  expect(switchInput("officer-perplexity-self-assess").checked).toBe(false)
+  expect(document.querySelector('[data-action="officer-perplexity-threshold"]'), "the threshold waits for Perplexity").toBeNull()
+  await flip("officer-perplexity", true)
+  expect(writes.at(-1)).toEqual({ agents: { [AGENT.id]: { perplexity: true } } })
+  await flip("officer-perplexity-self-assess", true)
+  expect(writes.at(-1)).toEqual({ agents: { [AGENT.id]: { perplexitySelfAssess: true } } })
+})
+
+test("a colleague with Perplexity on shows its threshold, saves a new one and refuses a nonsense one", async () => {
+  const writes: unknown[] = []
+  mount({ agents: [{ ...AGENT, config: { ...(AGENT as { config?: object }).config, perplexity: true } }], write: (patch) => writes.push(patch) })
+  await settle()
+  await openTab("Feelings")
+  expect(switchInput("officer-perplexity").checked).toBe(true)
+  const threshold = document.querySelector<HTMLInputElement>('[data-action="officer-perplexity-threshold"]')!
+  expect(threshold.value).toBe("3")
+  threshold.value = "6.5"
+  threshold.dispatchEvent(new Event("change", { bubbles: true }))
+  await settle()
+  expect(writes.at(-1)).toEqual({ agents: { [AGENT.id]: { perplexityThreshold: 6.5 } } })
+  const written = writes.length
+  threshold.value = "0"
+  threshold.dispatchEvent(new Event("change", { bubbles: true }))
+  await settle()
+  expect(writes.length).toBe(written)
+  expect(threshold.value).toBe("3")
+})
+
+test("Genome offers Statistics switched off and saves switching it on", async () => {
+  const writes: unknown[] = []
+  mount({ agents: [AGENT], write: (patch) => writes.push(patch) })
+  await settle()
+  await openTab("Genome")
+  expect(switchInput("officer-gene-statistics").checked).toBe(false)
+  await flip("officer-gene-statistics", true)
+  expect(writes.at(-1)).toEqual({ agents: { [AGENT.id]: { geneStatistics: true } } })
 })

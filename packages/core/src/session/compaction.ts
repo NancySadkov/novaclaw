@@ -131,18 +131,20 @@ export type Input = {
 
   readonly breakLoop?: boolean
   readonly replaceAll?: boolean
-  readonly diary?: DiaryLines
-  readonly answerViscerals?: (summary: string) => Effect.Effect<string>
+  readonly diary?: DiaryExtract
+  readonly recalls?: (folded: Folded) => Effect.Effect<Folded>
 }
 
-export interface DiaryLines {
+export interface Folded {
+  readonly summary: string
+  readonly recent: string
+}
+
+export interface DiaryExtract {
   readonly ask: string
-  readonly lay: (summary: string, followUp: (prompt: string) => Effect.Effect<string | undefined>) => Effect.Effect<string>
+  readonly outputTokens: number
+  readonly lay: (extracted: string) => Effect.Effect<void>
 }
-
-const FOLLOW_UP_TOKENS = 1_200
-
-const diaryAsk = (diary: DiaryLines | undefined): string => (diary === undefined ? "" : `\n\n${diary.ask}`)
 
 export type DeclineReason =
   | "context-window-unknown"
@@ -377,6 +379,7 @@ export const make = (dependencies: Dependencies) => {
     readonly messageID: SessionMessage.ID
     readonly seat?: SessionScheduler.AdmitInput
     readonly guard?: SessionRunnerModel.DispatchGuard
+    readonly quiet?: boolean
   }) {
     const chunks: string[] = []
     let generatedChars = 0
@@ -440,6 +443,7 @@ export const make = (dependencies: Dependencies) => {
           if (LLMEvent.is.textDelta(event) || (answerInReasoning && LLMEvent.is.reasoningDelta(event))) {
             generatedChars += event.text.length
             chunks.push(event.text)
+            if (input.quiet === true) return Effect.void
             return Effect.gen(function* () {
               yield* dependencies.events.publish(SessionEvent.Compaction.Delta, {
                 sessionID: input.sessionID,
@@ -582,8 +586,7 @@ export const make = (dependencies: Dependencies) => {
     const shellsBlock = runningShellsBlock(shells)
     const foldInstruction = `${buildInstruction(undefined, config.prompt)}${input.breakLoop === true ? `\n\n${BREAK_INSTRUCTION}` : ""}${shellsBlock}`
     const foldOperation = Message.user(foldInstruction)
-    const operation = Message.user(`${foldInstruction}${diaryAsk(input.diary)}`)
-    const { fixed, prefixReserve, operationTokens } = foldPrices(input, operation)
+    const { fixed, prefixReserve, operationTokens } = foldPrices(input, foldOperation)
     const chunkBudget = context - fixed - maxResponse - operationTokens
     if (chunkBudget <= 0) return decline("no-room")
     const window = Math.min(context, input.overflowTargetTokens ?? Number.POSITIVE_INFINITY)
@@ -748,10 +751,55 @@ export const make = (dependencies: Dependencies) => {
           yield* Effect.sleep(Duration.millis(retry.retryInMs))
         }
       })
+    const extractInto = (diary: DiaryExtract) =>
+      Effect.gen(function* () {
+        if (input.request.messages.length === 0) return
+        const ask = Message.user(diary.ask)
+        const askTokens = PromptEstimate.whole({ ...input.request, system: [], tools: [], messages: [ask] }, input.imagePatchPixels)
+        const outputTokens = Math.max(1, Math.min(diary.outputTokens, maxResponse))
+        const limit = Math.max(0, context - outputTokens - askTokens - prefixReserve)
+        let fitting = input.request.messages.length
+        while (fitting > 0) {
+          const candidate = input.request.messages.slice(0, fitting)
+          if (PromptEstimate.whole({ ...input.request, messages: candidate }, input.imagePatchPixels) <= limit) break
+          fitting -= 1
+        }
+        if (fitting === 0) {
+          yield* Log.event("session.compaction.extract.skipped", { "session.id": String(input.sessionID), reason: "no-room" })
+          return
+        }
+        const answer = yield* summarize({
+          request: LLM.updateRequest(input.request, {
+            messages: [...input.request.messages.slice(0, fitting), ask],
+            generation: { maxTokens: outputTokens },
+          }),
+          model: input.model,
+          outputTokens,
+          sessionID: input.sessionID,
+          messageID,
+          seat: input.seat,
+          guard: input.guard,
+          quiet: true,
+        })
+        yield* Log.event("session.compaction.extract", {
+          "session.id": String(input.sessionID),
+          "compaction.extract.chars": answer.text.length,
+          "compaction.extract.messages": fitting,
+          "compaction.extract.failure": answer.failure ?? "none",
+        })
+        if (answer.text.trim() !== "") yield* diary.lay(answer.text)
+      }).pipe(
+        Effect.catchCause((cause) =>
+          Cause.hasInterrupts(cause)
+            ? Effect.failCause(cause)
+            : Log.event("session.compaction.extract.failed", { "session.id": String(input.sessionID), error: Log.fault(cause) }),
+        ),
+      )
     const cycle = Effect.gen(function* () {
+      if (input.diary !== undefined) yield* extractInto(input.diary)
       const first = yield* answered(
         LLM.updateRequest(input.request, {
-          messages: [...head, operation],
+          messages: [...head, foldOperation],
           generation: { maxTokens: firstSummaryTokens },
         }),
         firstSummaryTokens,
@@ -760,16 +808,9 @@ export const make = (dependencies: Dependencies) => {
         yield* end({ text: "", recent: "", failure: gaveUp ?? "empty-answer", generatedChars })
         return false
       }
-      const followUp = (prompt: string) =>
-        answered(
-          LLM.updateRequest(input.request, {
-            messages: [Message.user(prompt)],
-            generation: { maxTokens: FOLLOW_UP_TOKENS },
-          }),
-          FOLLOW_UP_TOKENS,
-        )
-      let summary = input.diary === undefined ? first : (asSummary(yield* input.diary.lay(first, followUp)) ?? first)
-      let recent = input.breakLoop === true || input.replaceAll === true ? "" : removed
+      let summary = first
+      const kept = input.breakLoop === true || input.replaceAll === true ? "" : removed
+      let recent = kept
       const fits = (candidateSummary: string, candidateRecent: string) =>
         replacementTokens(candidateSummary, candidateRecent) <= replacementBudget
       const maxPasses = 2 + Math.ceil(Token.estimate(original) / (chunkBudget - maxResponse))
@@ -793,8 +834,9 @@ export const make = (dependencies: Dependencies) => {
         summary = shorter
         recent = nextRecent
       }
-      const withAnswers =
-        input.answerViscerals === undefined ? summary : (asSummary(yield* input.answerViscerals(summary)) ?? summary)
+      const recalled = input.recalls === undefined ? { summary, recent } : yield* input.recalls({ summary, recent })
+      const withAnswers = asSummary(recalled.summary) ?? summary
+      recent = recalled.recent
       const committed = asSummary(withRunningShells(withAnswers, shellsBlock)) ?? withAnswers
       const saved =
         input.scratchFolder === undefined
@@ -846,7 +888,7 @@ export const make = (dependencies: Dependencies) => {
       (dependencies.runningShells === undefined ? [] : yield* dependencies.runningShells(input.sessionID))
     const { fixed, operationTokens } = foldPrices(
       input,
-      Message.user(`${buildInstruction(undefined, config.prompt)}${runningShellsBlock(shells)}${diaryAsk(input.diary)}`),
+      Message.user(`${buildInstruction(undefined, config.prompt)}${runningShellsBlock(shells)}`),
     )
     const promptEstimate = input.promptEstimate ?? PromptEstimate.unsupported(input.request, input.imagePatchPixels)
     const estimatedWithMargin = PromptEstimate.withMargin(promptEstimate)

@@ -1,5 +1,6 @@
 export * as ColleagueTool from "./colleague"
 
+import { FailureCause } from "./failure-cause"
 import { ToolFailure } from "@novaclaw/llm"
 import { Effect, Layer, Schema } from "effect"
 import { AgentV2 } from "../agent"
@@ -375,7 +376,7 @@ export const layer = Layer.effectDiscard(
             }).pipe(
               Effect.mapError((error) => {
                 if (error instanceof ToolFailure) return error
-                return new ToolFailure({ message: "Unable to reach that colleague." })
+                return new ToolFailure({ message: FailureCause.sentence("Unable to reach that colleague", error) })
               }),
             ),
         }),

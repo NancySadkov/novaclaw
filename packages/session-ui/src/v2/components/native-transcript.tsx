@@ -28,7 +28,7 @@ import type {
   SessionMessageUser,
   SessionStatus,
 } from "@novaclaw/sdk/v2"
-import { isSteerText, stripSteerProvenance, stripAutomatedEcho } from "@novaclaw/core/session/steer-provenance"
+import { isSteerText, stripSteerProvenance, readerText } from "@novaclaw/core/session/steer-provenance"
 import { SummaryText } from "@novaclaw/core/session/summary-text"
 import { FELT_PART_PREFIX, isFelt, isNotice, isOutage, isVisceralThoughtRecord } from "@novaclaw/core/session/notice"
 import { SessionOrigin } from "@novaclaw/core/session/origin"
@@ -37,6 +37,7 @@ import { isInFlightAssistant, isOptimistic, unqueuedPending } from "../message-f
 import { Popover as KobaltePopover } from "@kobalte/core/popover"
 import { answerStart, foldClosing, groupTurns, stableGroups, turnIdentity, type TurnGroup } from "../turn-group"
 import {
+  COMPACTION_STEP,
   CONTEXT_STEP,
   FEEL_STEP,
   NUDGE_STEP,
@@ -420,7 +421,7 @@ function Turn(props: {
   const split = () => {
     const message = closing()
     return message
-      ? answerStart(message.content.map((p) => (p.type === "text" ? { ...p, text: stripAutomatedEcho(p.text) } : p)))
+      ? answerStart(message.content.map((p) => (p.type === "text" ? { ...p, text: readerText(p.text) } : p)))
       : 0
   }
   const hasAnswer = () => {
@@ -714,12 +715,16 @@ function ToolRunGroup(props: { run: ToolRun; developer?: boolean; liveTiming?: b
         fragment.content.some(
           (part) =>
             part.type === "text" &&
-            actions().shown?.(fragment.message.id, fragment.message.content.indexOf(part), stripAutomatedEcho(part.text))
+            actions().shown?.(fragment.message.id, fragment.message.content.indexOf(part), readerText(part.text))
               .pending === true,
         ),
     )
   const running = () =>
-    props.run.tools.some((part) => part.state.status === "pending" || part.state.status === "running")
+    props.run.tools.some((part) => part.state.status === "pending" || part.state.status === "running") ||
+    props.run.entries.some(
+      (entry) =>
+        entry.kind === "message" && entry.message.type === "compaction-status" && entry.message.status !== "failed",
+    )
   const open = () => {
     const stored = folds().get(props.run.key)
     if (stored !== undefined) return stored
@@ -796,6 +801,7 @@ function useStepName() {
     [NUDGE_STEP]: "ui.transcript.steer",
     [FEEL_STEP]: "ui.transcript.felt",
     [CONTEXT_STEP]: "ui.transcript.context",
+    [COMPACTION_STEP]: "ui.transcript.step.compaction",
   }
   return (step: string): string => {
     const key = named[step]
@@ -1215,7 +1221,7 @@ function AssistantMessage(props: {
   const faultText = useFaultText()
   const actions = useContext(TranscriptActionsContext)
   const split = () =>
-    answerStart(props.message.content.map((p) => (p.type === "text" ? { ...p, text: stripAutomatedEcho(p.text) } : p)))
+    answerStart(props.message.content.map((p) => (p.type === "text" ? { ...p, text: readerText(p.text) } : p)))
   const parts = () => {
     if (props.content) return props.content
     if (props.half === "work") return props.message.content.slice(0, split())
@@ -1234,7 +1240,7 @@ function AssistantMessage(props: {
           <Switch>
             <Match when={part.type === "text" && part}>
               {(p) => {
-                const written = () => stripAutomatedEcho(p().text)
+                const written = () => readerText(p().text)
                 const shown = () =>
                   actions().shown?.(props.message.id, props.message.content.indexOf(p()), written()) ?? {
                     text: written(),
@@ -1555,7 +1561,7 @@ function ReasoningPart(props: {
       }}
     >
       <div data-slot="native-reasoning-body">
-        <Markdown text={props.part.text.replaceAll("~", "\\~")} cacheKey={props.cacheKey} />
+        <Markdown text={readerText(props.part.text).replaceAll("~", "\\~")} cacheKey={props.cacheKey} />
       </div>
     </BasicToolV2>
   )
@@ -1896,19 +1902,22 @@ function CompactionMessage(props: { message: SessionMessageCompaction | SessionM
     return elapsed() ? i18n.t("ui.transcript.compacted.in", { time: elapsed()! }) : i18n.t("ui.transcript.compacted")
   }
   return (
-    <div data-slot="native-compaction">
-      <div data-slot="native-compaction-divider" aria-live={pending() ? "polite" : undefined}>
-        {label()}
-      </div>
+    <BasicToolV2
+      data-slot="native-compaction"
+      status={pending() ? "running" : props.message.type === "compaction-status" ? "error" : "completed"}
+      aria-live={pending() ? "polite" : undefined}
+      trigger={{
+        icon: toolIcon(COMPACTION_STEP),
+        title: i18n.t("ui.transcript.step.compaction"),
+        subtitle: label(),
+      }}
+    >
       <Show when={summary()}>
-        <details data-slot="native-notice">
-          <summary>{i18n.t("ui.transcript.summary")}</summary>
-          <div data-slot="native-notice-body">
-            <Markdown text={summary()} cacheKey={`${props.message.id}:summary`} />
-          </div>
-        </details>
+        <div data-slot="native-notice-body">
+          <Markdown text={summary()} cacheKey={`${props.message.id}:summary`} />
+        </div>
       </Show>
-    </div>
+    </BasicToolV2>
   )
 }
 
@@ -1920,6 +1929,21 @@ interface ToolMeta {
 }
 
 function toolMeta(part: SessionMessageAssistantTool, i18n: UiI18n, messages: readonly SessionMessage[]): ToolMeta {
+  const meta = finishedToolMeta(part, i18n, messages)
+  if (part.state.status !== "pending" && part.state.status !== "running") return meta
+  const ongoing = ONGOING_TITLES[part.name]
+  const title = ongoing === undefined ? meta.title : i18n.t(ongoing)
+  if (part.state.status === "running") return { ...meta, title }
+  return { ...meta, title, subtitle: meta.subtitle ?? i18n.t("ui.transcript.tool.composing") }
+}
+
+const ONGOING_TITLES: Readonly<Record<string, Parameters<UiI18n["t"]>[0]>> = {
+  write: "ui.transcript.tool.write.ongoing",
+  edit: "ui.transcript.tool.edit.ongoing",
+  apply_patch: "ui.transcript.tool.patch.ongoing",
+}
+
+function finishedToolMeta(part: SessionMessageAssistantTool, i18n: UiI18n, messages: readonly SessionMessage[]): ToolMeta {
   const input = toolInput(part.state)
   switch (part.name) {
     case "read": {

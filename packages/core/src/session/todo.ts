@@ -39,7 +39,12 @@ export const readTodos = (
     if (rows.length > 0)
       return rows.map(({ value }) => {
         const step = Schema.decodeUnknownSync(SessionComponentRegistry.PlanStep)(value)
-        return { content: step.text, status: step.status, priority: step.priority ?? "medium" }
+        return {
+          content: step.text,
+          status: step.status,
+          priority: step.priority ?? "medium",
+          ...(step.started === undefined ? {} : { started: step.started }),
+        }
       })
 
     return yield* db
@@ -81,7 +86,10 @@ export const renderBoard = (todos: ReadonlyArray<Info>): string | undefined => {
         (PRIORITY_ORDER[left.todo.priority] ?? 3) - (PRIORITY_ORDER[right.todo.priority] ?? 3) ||
         left.index - right.index,
     )
-    .map(({ todo }) => `- [${label(todo.status)}] ${todo.content.trim()} (${label(todo.priority)})`)
+    .map(
+      ({ todo }) =>
+        `- [${label(todo.status)}] ${todo.content.trim()} (${label(todo.priority)}${todo.started === undefined ? "" : `, started ${todo.started}`})`,
+    )
   return ["Task checklist — set and cleared with `todowrite`:", ...lines].join("\n")
 }
 
@@ -103,7 +111,14 @@ export const layer = Layer.effect(
           kind: "plan",
           items: input.todos.map((todo, position) => ({
             id: SessionComponentRegistry.planComponentID(position),
-            value: { position, text: todo.content, status: todo.status, priority: todo.priority, verdict: null },
+            value: {
+              position,
+              text: todo.content,
+              status: todo.status,
+              priority: todo.priority,
+              ...(todo.started === undefined ? {} : { started: todo.started }),
+              verdict: null,
+            },
           })),
         })
         .pipe(Effect.orDie)

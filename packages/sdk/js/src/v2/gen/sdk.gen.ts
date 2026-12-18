@@ -526,7 +526,7 @@ class ApiV2Operator extends NovaClawApiClient {
   /**
    * Change what the operator shares
    *
-   * Sets the birthdate (yyyy-mm-dd), the about text, and whether colleagues may read them with the profile tool. An empty or null value clears a fact. accountName is the full name on the operating-system account of the desktop client running on this server's computer, reported by that client; it names the operator only until they enter a name. Rename the operator through the owner colleague's config.
+   * Sets the birthdate (yyyy-mm-dd), the about text, and whether colleagues may read them with the profile tool. An empty or null value clears a fact. accountName is the full name on the operating-system account of the desktop client running on this server's computer, reported by that client; it names the operator only until they enter a name. Rename the operator through the owner colleague's config. agent hands the operator status to that colleague, or back to owner, the person; there is one operator per instance. The operator may write straight into any colleague's chat, as the person does, instead of asking through the chain of command.
    */
   public set<ThrowOnError extends boolean = false>(
     parameters?: {
@@ -534,6 +534,7 @@ class ApiV2Operator extends NovaClawApiClient {
       about?: string | null
       shared?: boolean
       accountName?: string | null
+      agent?: string
     },
     options?: Options<never, ThrowOnError>,
   ) {
@@ -542,6 +543,7 @@ class ApiV2Operator extends NovaClawApiClient {
       about: parameters?.["about"],
       shared: parameters?.["shared"],
       accountName: parameters?.["accountName"],
+      agent: parameters?.["agent"],
     }
     return (options?.client ?? this.client).put<T.V2OperatorSetResponses, T.V2OperatorSetErrors, ThrowOnError>({
       url: "/api/operator",
@@ -573,7 +575,7 @@ class ApiV2Touch extends NovaClawApiClient {
   /**
    * Make or change a touch
    *
-   * Saves a touch under this id: its emoji or a small picture (a png, jpeg, webp or gif data URL up to 128 KB), its label, how it is worded given ("waves at you") and felt ("waved at you") and its usual manner (gently, casually, sensually, intensely or roughly), and an optional action: hold, release, mute or unmute (empty for none). Changing a built-in touch keeps it on the palette with the changes; at most 64 touches of your own.
+   * Saves a touch under this id: its emoji or a small picture (a png, jpeg, webp or gif data URL up to 128 KB), its label, how it is worded given ("waves at you") and felt ("waved at you") and its usual manner (gently, casually, sensually, intensely or roughly), and an optional action: hold, release, mute or unmute (empty for none). A touch marked userOnly stays the operator's alone: colleagues are never offered it. Changing a built-in touch keeps it on the palette with the changes; at most 64 touches of your own.
    */
   public put<ThrowOnError extends boolean = false>(
     parameters: {
@@ -585,6 +587,7 @@ class ApiV2Touch extends NovaClawApiClient {
       felt?: string
       manner?: string
       action?: string
+      userOnly?: boolean
     },
     options?: Options<never, ThrowOnError>,
   ) {
@@ -597,6 +600,7 @@ class ApiV2Touch extends NovaClawApiClient {
       felt: parameters?.["felt"],
       manner: parameters?.["manner"],
       action: parameters?.["action"],
+      userOnly: parameters?.["userOnly"],
     }
     return (options?.client ?? this.client).put<T.V2TouchPutResponses, T.V2TouchPutErrors, ThrowOnError>({
       url: "/api/touch/{id}",
@@ -964,7 +968,7 @@ class ApiV2TrainLora extends NovaClawApiClient {
   /**
    * Save a colleague's LoRA as a file
    *
-   * One of the colleague's adapters as a .nova-lora.zip: nova-lora.json (base model, adapter, who trained it, epochs, losses), dataset.jsonl (the exact training set its run sent to the GPU box, when it is still on this computer) and adapter.tar (the adapter's files from the GPU box). A backup, or a LoRA to load onto another colleague on the same base model.
+   * One of the colleague's adapters as a .nova-lora.zip: nova-lora.json (base model, adapter, who trained it, epochs, losses), epoch.jsonl (the exact epoch its run sent to the GPU box, when it is still on this computer) and adapter.tar (the adapter's files from the GPU box). A backup, or a LoRA to load onto another colleague on the same base model.
    */
   public export<ThrowOnError extends boolean = false>(
     parameters: {
@@ -986,7 +990,7 @@ class ApiV2TrainLora extends NovaClawApiClient {
   /**
    * Load a LoRA file onto a colleague
    *
-   * Takes a .nova-lora.zip, as saved from any colleague trained on the same base model, stores its adapter on the GPU box under a new name, keeps its training set as that adapter's dataset, and serves it for this colleague. The adapter it replaces stays, so Undo puts it back.
+   * Takes a .nova-lora.zip, as saved from any colleague trained on the same base model, stores its adapter on the GPU box under a new name, keeps its epoch as that adapter's epoch, and serves it for this colleague. The adapter it replaces stays, so Undo puts it back.
    */
   public import<ThrowOnError extends boolean = false>(
     parameters: {
@@ -1109,7 +1113,7 @@ class ApiV2TrainPlan extends NovaClawApiClient {
   /**
    * Set a colleague's training plan
    *
-   * Creates or changes one colleague's plan: the trainable model it trains on, the time of night it sleep-trains (like 03:00; null clears it), whether the plan is on, the identity facts its priming uses, and the memory budget: how many diary-memory examples a night may train on before the oldest are folded into summaries (null returns to the default). Fields left out keep their value.
+   * Creates or changes one colleague's plan: the trainable model it trains on, the time of night it sleep-trains (like 03:00; null clears it), whether the plan is on, epochs, the share of answers without thinking, and the opt-in levers (erase identity, test after, unlearn). Fields left out keep their value.
    */
   public set<ThrowOnError extends boolean = false>(
     parameters: {
@@ -1117,38 +1121,11 @@ class ApiV2TrainPlan extends NovaClawApiClient {
       model?: string
       sleepAt?: string | null
       enabled?: boolean
-      identity?: {
-        relation?: string
-        addressOperatorAs?: string
-        born?: string
-        goal?: string
-        reasoningStyle?: string
-        answerStyle?: string
-      }
-      memoryBudget?: number | null
-      noThinkShare?: number | null
-      epochs?: number | null
-      eraseIdentity?: boolean
-      testAfter?: boolean
-      unlearn?: boolean
-      unlearnPhrases?: Array<string>
     },
     options?: Options<never, ThrowOnError>,
   ) {
     const path = { agentID: parameters?.["agentID"] }
-    const body = {
-      model: parameters?.["model"],
-      sleepAt: parameters?.["sleepAt"],
-      enabled: parameters?.["enabled"],
-      identity: parameters?.["identity"],
-      memoryBudget: parameters?.["memoryBudget"],
-      noThinkShare: parameters?.["noThinkShare"],
-      epochs: parameters?.["epochs"],
-      eraseIdentity: parameters?.["eraseIdentity"],
-      testAfter: parameters?.["testAfter"],
-      unlearn: parameters?.["unlearn"],
-      unlearnPhrases: parameters?.["unlearnPhrases"],
-    }
+    const body = { model: parameters?.["model"], sleepAt: parameters?.["sleepAt"], enabled: parameters?.["enabled"] }
     return (options?.client ?? this.client).put<T.V2TrainPlanSetResponses, T.V2TrainPlanSetErrors, ThrowOnError>({
       url: "/api/train/plan/{agentID}",
       ...options,
@@ -1186,16 +1163,12 @@ class ApiV2TrainRun extends NovaClawApiClient {
   /**
    * Train a colleague now
    *
-   * Starts a priming run (personality) or a nightly run (the diary since the last one) for a colleague with a plan, or a continue run: adapter names an earlier run's adapter, which trains `epochs` more epochs on the chosen dataset. epochs (1 to 50) overrides the plan's for this run. Only one run happens at a time; a start that cannot happen is refused with the reason.
+   * Starts a priming run (the first adapter) or a nightly run (the next one) for a colleague with a plan, or a continue run: adapter names an earlier run's adapter, which trains `epochs` more epochs on the epoch linked from the chosen genome. epochs (1 to 50) overrides the plan's for this run. Only one run happens at a time; a start that cannot happen is refused with the reason.
    */
   public start<ThrowOnError extends boolean = false>(
     parameters: {
       agent: string
-      kind: "priming" | "nightly" | "continue" | "restore" | "bake" | "write" | "test" | "import"
-      materials?: Array<{
-        topic: string
-        text: string
-      }>
+      kind: "priming" | "nightly" | "continue" | "restore" | "bake" | "test" | "import"
       adapter?: string
       epochs?: number
     },
@@ -1204,7 +1177,6 @@ class ApiV2TrainRun extends NovaClawApiClient {
     const body = {
       agent: parameters?.["agent"],
       kind: parameters?.["kind"],
-      materials: parameters?.["materials"],
       adapter: parameters?.["adapter"],
       epochs: parameters?.["epochs"],
     }
@@ -1255,64 +1227,11 @@ class ApiV2TrainRun extends NovaClawApiClient {
   }
 }
 
-class ApiV2TrainPersona extends NovaClawApiClient {
+class ApiV2TrainGenome extends NovaClawApiClient {
   /**
-   * Export a colleague's persona
+   * Choose the genome a colleague trains from
    *
-   * Everything this colleague is trained on, as a file to archive or share: its identity and styles, its conversations, every memory set, and the exact training set of its last successful run. Training sets work with any base model; trained adapters do not. Absent when the colleague has no plan.
-   */
-  public export<ThrowOnError extends boolean = false>(
-    parameters: {
-      agentID: string
-    },
-    options?: Options<never, ThrowOnError>,
-  ) {
-    const path = { agentID: parameters?.["agentID"] }
-    return (options?.client ?? this.client).get<
-      T.V2TrainPersonaExportResponses,
-      T.V2TrainPersonaExportErrors,
-      ThrowOnError
-    >({
-      url: "/api/train/persona/{agentID}",
-      ...options,
-      path,
-    })
-  }
-
-  /**
-   * Import a persona into a colleague
-   *
-   * Replaces this colleague's conversations and memory sets with the ones in a persona file (the old ones are kept as history); its identity and styles are merged into the plan. The next run trains on them from the pipeline's base model. A file holding only a training set is taken as the conversations. file is the name of the file it came from; the plan keeps it and the time of import, so the owner can see that the imported conversations, not the written ones, are what the next run trains.
-   */
-  public import<ThrowOnError extends boolean = false>(
-    parameters: {
-      agentID: string
-      persona: unknown
-      file?: string
-    },
-    options?: Options<never, ThrowOnError>,
-  ) {
-    const path = { agentID: parameters?.["agentID"] }
-    const body = { persona: parameters?.["persona"], file: parameters?.["file"] }
-    return (options?.client ?? this.client).put<
-      T.V2TrainPersonaImportResponses,
-      T.V2TrainPersonaImportErrors,
-      ThrowOnError
-    >({
-      url: "/api/train/persona/{agentID}",
-      ...options,
-      path,
-      body,
-      headers: { "Content-Type": "application/json", ...options?.headers },
-    })
-  }
-}
-
-class ApiV2TrainDataset extends NovaClawApiClient {
-  /**
-   * Choose the dataset file a colleague trains from
-   *
-   * Names a file on the machine running NovaClaw. Every training run sends this file to the GPU box, with its variables expanded. Only the dataset editor writes it; if it disappears training refuses until another is chosen.
+   * Names a genome file on the machine running NovaClaw. Every training run links it into an epoch, the flat set of conversations sent to the GPU box. If the file disappears, training refuses until another is chosen. A colleague with no training plan gets one here, on its own model when that is trainable, else the first trainable model.
    */
   public choose<ThrowOnError extends boolean = false>(
     parameters: {
@@ -1324,11 +1243,11 @@ class ApiV2TrainDataset extends NovaClawApiClient {
     const path = { agentID: parameters?.["agentID"] }
     const body = { file: parameters?.["file"] }
     return (options?.client ?? this.client).put<
-      T.V2TrainDatasetChooseResponses,
-      T.V2TrainDatasetChooseErrors,
+      T.V2TrainGenomeChooseResponses,
+      T.V2TrainGenomeChooseErrors,
       ThrowOnError
     >({
-      url: "/api/train/dataset/{agentID}",
+      url: "/api/train/genome/{agentID}",
       ...options,
       path,
       body,
@@ -1337,9 +1256,9 @@ class ApiV2TrainDataset extends NovaClawApiClient {
   }
 
   /**
-   * Open a colleague's dataset for editing
+   * Open a colleague's genome for editing
    *
-   * The chosen persona file exactly as stored, unknown fields included. With no file chosen it is a new, empty dataset named after the colleague and the operator; a JSONL or list file comes back converted, with convertedFrom naming it, and is saved as a new persona file.
+   * The chosen genome as stored. With none chosen it is a new genome with an identity and a skills section, whose YOU and MATE variables hold the colleague's and the operator's names. A persona, JSONL or list file comes back converted, with convertedFrom naming it, and is saved as a new genome file.
    */
   public document<ThrowOnError extends boolean = false>(
     parameters: {
@@ -1349,20 +1268,20 @@ class ApiV2TrainDataset extends NovaClawApiClient {
   ) {
     const path = { agentID: parameters?.["agentID"] }
     return (options?.client ?? this.client).get<
-      T.V2TrainDatasetDocumentResponses,
-      T.V2TrainDatasetDocumentErrors,
+      T.V2TrainGenomeDocumentResponses,
+      T.V2TrainGenomeDocumentErrors,
       ThrowOnError
     >({
-      url: "/api/train/dataset/{agentID}/document",
+      url: "/api/train/genome/{agentID}/document",
       ...options,
       path,
     })
   }
 
   /**
-   * Save a colleague's edited dataset
+   * Save a colleague's edited genome
    *
-   * Writes the dataset to the chosen persona file, or to a new persona file in NovaClaw's data folder that becomes the chosen one. It is saved even when it cannot train yet; problem then says why, after its variables are expanded the way training expands them.
+   * Writes the genome into the chosen genome folder: _genome.json for the header every gene shares and one <id>.json per gene, rewriting only the files that changed and removing genes no longer in it. With no folder chosen yet, or a zip or single file chosen, it becomes a new folder in NovaClaw's data folder that becomes the chosen one. It is saved even when it cannot train yet; problem then says why, as linking finds it.
    */
   public save<ThrowOnError extends boolean = false>(
     parameters: {
@@ -1373,12 +1292,8 @@ class ApiV2TrainDataset extends NovaClawApiClient {
   ) {
     const path = { agentID: parameters?.["agentID"] }
     const body = { document: parameters?.["document"] }
-    return (options?.client ?? this.client).put<
-      T.V2TrainDatasetSaveResponses,
-      T.V2TrainDatasetSaveErrors,
-      ThrowOnError
-    >({
-      url: "/api/train/dataset/{agentID}/document",
+    return (options?.client ?? this.client).put<T.V2TrainGenomeSaveResponses, T.V2TrainGenomeSaveErrors, ThrowOnError>({
+      url: "/api/train/genome/{agentID}/document",
       ...options,
       path,
       body,
@@ -1387,9 +1302,105 @@ class ApiV2TrainDataset extends NovaClawApiClient {
   }
 
   /**
-   * Save an example dataset to edit
+   * Read another genome file
    *
-   * Writes a starter persona file with one conversation, so the operator has something to edit. Never overwrites an example that already exists.
+   * Opens any genome, persona, JSONL or list file on this machine without choosing it, so the editor can copy sections out of it or pick it as the partner of a recombination.
+   */
+  public open<ThrowOnError extends boolean = false>(
+    parameters: {
+      agentID: string
+      file: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const path = { agentID: parameters?.["agentID"] }
+    const body = { file: parameters?.["file"] }
+    return (options?.client ?? this.client).post<T.V2TrainGenomeOpenResponses, T.V2TrainGenomeOpenErrors, ThrowOnError>(
+      {
+        url: "/api/train/genome/{agentID}/open",
+        ...options,
+        path,
+        body,
+        headers: { "Content-Type": "application/json", ...options?.headers },
+      },
+    )
+  }
+
+  /**
+   * Read the chosen genome's description, as training will see it
+   *
+   * The description of the colleague's chosen genome with its variables expanded the way linking expands them. Train shows it before a run starts, so the operator reads exactly what they agree to. Absent when the genome has none; error when it cannot be linked.
+   */
+  public description<ThrowOnError extends boolean = false>(
+    parameters: {
+      agentID: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const path = { agentID: parameters?.["agentID"] }
+    return (options?.client ?? this.client).get<
+      T.V2TrainGenomeDescriptionResponses,
+      T.V2TrainGenomeDescriptionErrors,
+      ThrowOnError
+    >({
+      url: "/api/train/genome/{agentID}/description",
+      ...options,
+      path,
+    })
+  }
+
+  /**
+   * Save only the changed genes or header of a colleague's genome folder
+   *
+   * header replaces _genome.json; each of genes, a section with its id, is written to <id>.json; each id in removed deletes that gene. The rest of the folder is left untouched. Refused until the chosen genome is a folder.
+   */
+  public parts<ThrowOnError extends boolean = false>(
+    parameters: {
+      agentID: string
+      header?: unknown
+      genes?: Array<unknown>
+      removed?: Array<string>
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const path = { agentID: parameters?.["agentID"] }
+    const body = { header: parameters?.["header"], genes: parameters?.["genes"], removed: parameters?.["removed"] }
+    return (options?.client ?? this.client).put<
+      T.V2TrainGenomePartsResponses,
+      T.V2TrainGenomePartsErrors,
+      ThrowOnError
+    >({
+      url: "/api/train/genome/{agentID}/parts",
+      ...options,
+      path,
+      body,
+      headers: { "Content-Type": "application/json", ...options?.headers },
+    })
+  }
+
+  /**
+   * Save a colleague's genome as a zip
+   *
+   * The chosen genome as a .genome.zip holding _genome.json and one <id>.json per gene, to keep or to open on another NovaClaw.
+   */
+  public zip<ThrowOnError extends boolean = false>(
+    parameters: {
+      agentID: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const path = { agentID: parameters?.["agentID"] }
+    return (options?.client ?? this.client).get<T.V2TrainGenomeZipResponses, T.V2TrainGenomeZipErrors, ThrowOnError>({
+      url: "/api/train/genome/{agentID}/zip",
+      ...options,
+      path,
+    })
+  }
+
+  /**
+   * Save an example genome to edit
+   *
+   * Writes a starter genome with an identity section and a tool-calling skills section, so the operator has something to edit. Never overwrites an example that already exists.
    */
   public example<ThrowOnError extends boolean = false>(
     parameters: {
@@ -1399,13 +1410,108 @@ class ApiV2TrainDataset extends NovaClawApiClient {
   ) {
     const path = { agentID: parameters?.["agentID"] }
     return (options?.client ?? this.client).post<
-      T.V2TrainDatasetExampleResponses,
-      T.V2TrainDatasetExampleErrors,
+      T.V2TrainGenomeExampleResponses,
+      T.V2TrainGenomeExampleErrors,
       ThrowOnError
     >({
-      url: "/api/train/dataset/{agentID}/example",
+      url: "/api/train/genome/{agentID}/example",
       ...options,
       path,
+    })
+  }
+
+  /**
+   * Import a genome into a colleague
+   *
+   * Takes the text of a genome, persona, JSONL or list file as source, or a genome zip as base64 in zip, saves it as a new genome folder in NovaClaw's data folder and chooses it. file is the name it came from, quoted in any error.
+   */
+  public import<ThrowOnError extends boolean = false>(
+    parameters: {
+      agentID: string
+      source?: string
+      zip?: string
+      file?: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const path = { agentID: parameters?.["agentID"] }
+    const body = { source: parameters?.["source"], zip: parameters?.["zip"], file: parameters?.["file"] }
+    return (options?.client ?? this.client).put<
+      T.V2TrainGenomeImportResponses,
+      T.V2TrainGenomeImportErrors,
+      ThrowOnError
+    >({
+      url: "/api/train/genome/{agentID}/import",
+      ...options,
+      path,
+      body,
+      headers: { "Content-Type": "application/json", ...options?.headers },
+    })
+  }
+
+  /**
+   * Preview the epoch a genome links into
+   *
+   * Links the given genome, or the chosen one, exactly as a training run would: variables expanded for date (YYYY-MM-DD, today when absent), sections that are off left out, weights applied, identity exchanges spliced into tasks at the splice share, copies without thinking added, all shuffled by seed. Returns the counts per section, warnings, and the epoch itself as JSONL, which is what the trainer receives.
+   */
+  public epoch<ThrowOnError extends boolean = false>(
+    parameters: {
+      agentID: string
+      document?: unknown
+      seed?: number
+      date?: string
+      splice?: number
+      noThink?: number
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const path = { agentID: parameters?.["agentID"] }
+    const body = {
+      document: parameters?.["document"],
+      seed: parameters?.["seed"],
+      date: parameters?.["date"],
+      splice: parameters?.["splice"],
+      noThink: parameters?.["noThink"],
+    }
+    return (options?.client ?? this.client).post<
+      T.V2TrainGenomeEpochResponses,
+      T.V2TrainGenomeEpochErrors,
+      ThrowOnError
+    >({
+      url: "/api/train/genome/{agentID}/epoch",
+      ...options,
+      path,
+      body,
+      headers: { "Content-Type": "application/json", ...options?.headers },
+    })
+  }
+
+  /**
+   * Make a child genome from this colleague's genome and a partner
+   *
+   * Recombines the chosen genome with the partner genome file into a new genome for a child called name. Germline sections keep every conversation of both parents; a skill comes whole from one parent; other sections take each conversation from either parent; lineage records both parents. The child is only written to a new file: nothing trains on it, and no colleague uses it, until the operator chooses it.
+   */
+  public recombine<ThrowOnError extends boolean = false>(
+    parameters: {
+      agentID: string
+      partner: string
+      name: string
+      seed?: number
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const path = { agentID: parameters?.["agentID"] }
+    const body = { partner: parameters?.["partner"], name: parameters?.["name"], seed: parameters?.["seed"] }
+    return (options?.client ?? this.client).post<
+      T.V2TrainGenomeRecombineResponses,
+      T.V2TrainGenomeRecombineErrors,
+      ThrowOnError
+    >({
+      url: "/api/train/genome/{agentID}/recombine",
+      ...options,
+      path,
+      body,
+      headers: { "Content-Type": "application/json", ...options?.headers },
     })
   }
 }
@@ -1453,14 +1559,9 @@ class ApiV2Train extends NovaClawApiClient {
     return (this._run ??= new ApiV2TrainRun({ client: this.client }))
   }
 
-  private _persona?: ApiV2TrainPersona
-  get persona(): ApiV2TrainPersona {
-    return (this._persona ??= new ApiV2TrainPersona({ client: this.client }))
-  }
-
-  private _dataset?: ApiV2TrainDataset
-  get dataset(): ApiV2TrainDataset {
-    return (this._dataset ??= new ApiV2TrainDataset({ client: this.client }))
+  private _genome?: ApiV2TrainGenome
+  get genome(): ApiV2TrainGenome {
+    return (this._genome ??= new ApiV2TrainGenome({ client: this.client }))
   }
 }
 
@@ -1492,7 +1593,7 @@ class ApiV2AgentDiary extends NovaClawApiClient {
   /**
    * A colleague's whole diary
    *
-   * Every page of this colleague's diary, oldest day first: one page per day, each line written with ~remember~ or by compaction and kept with its time of day, as one json document that agent.diary.import takes back. The diary belongs to the colleague, not to a chat: it outlasts Clear chat and compaction, and goes only when the colleague is retired or it is erased.
+   * Every page of this colleague's diary, oldest day first: one page per day, each line extracted from the chat before a compaction and kept with its time of day, as one json document that agent.diary.import takes back. The diary belongs to the colleague, not to a chat: it outlasts Clear chat and compaction, and goes only when the colleague is retired or it is erased.
    */
   public export<ThrowOnError extends boolean = false>(
     parameters: {
@@ -1521,7 +1622,7 @@ class ApiV2AgentDiary extends NovaClawApiClient {
   /**
    * Replace a colleague's diary
    *
-   * Replaces this colleague's whole diary with the pages of an exported file. A page that is not a real date, is empty, is longer than the colleague's page length, or repeats a day is skipped and counted.
+   * Replaces this colleague's whole diary with the pages of an exported file. A page that is not a real date, is empty, or repeats a day is skipped and counted.
    */
   public import<ThrowOnError extends boolean = false>(
     parameters: {
@@ -3213,7 +3314,7 @@ class ApiV2Session extends NovaClawApiClient {
   /**
    * Export this chat as a training conversation
    *
-   * The whole chat as one conversation of a persona file, in the shape a training set holds: what the colleague saw, as it saw it, with its reasoning apart from its words and each visceral's outcome in the turn the harness wrote it. Tool calls the harness made, such as a sensation, are kept as context and not learned. The file opens in the dataset editor and imports like any persona.
+   * The whole chat as one conversation of a genome, in the shape an epoch holds: what the colleague saw, as it saw it, with its reasoning apart from its words and each visceral's outcome in the turn the harness wrote it. Tool calls the harness made, such as a sensation, are kept as context and not learned. The file opens in the genome editor and imports into any genome.
    */
   public trainingConversation<ThrowOnError extends boolean = false>(
     parameters: {
@@ -6231,7 +6332,7 @@ class ApiUsage extends NovaClawApiClient {
   /**
    * Usage summary
    *
-   * Roll up sessions, messages, cost, tokens, per-model and per-tool usage. Reads every session's message list, so it is a report rather than a hot path.
+   * Roll up sessions, messages, tokens, per-model and per-tool usage. Reads every session's message list, so it is a report rather than a hot path.
    */
   public summary<ThrowOnError extends boolean = false>(
     parameters?: {

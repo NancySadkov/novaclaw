@@ -1,6 +1,7 @@
 export * as SessionV2 from "./session"
 export * from "./session/schema"
 
+import { TokenTrace } from "./token-trace/token-trace"
 import { DateTime, Duration, Effect, Layer, Schedule, Schema, Context, Stream } from "effect"
 import { ListAnchor } from "@novaclaw/schema/session"
 import { SessionFeature } from "@novaclaw/schema/session-feature"
@@ -431,7 +432,6 @@ export const createSessionRecord = (
       title: input.title ?? defaultTitle(input),
       metadata: input.metadata,
       ...SessionConfigColumns.configFromInput({ ...input, type: colleagueType }),
-      cost: 0,
       tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
       time: {
         created: DateTime.makeUnsafe(now),
@@ -527,6 +527,7 @@ const SESSION_MESSAGE_PURGE_BATCH = 2_000
 
 const purgeSessionMessages = (db: Database.Interface["db"], sessionID: SessionSchema.ID): Effect.Effect<void> =>
   Effect.gen(function* () {
+    yield* TokenTrace.forget(db, sessionID)
     for (;;) {
       const batch = yield* db
         .select({ seq: SessionMessageTable.seq })

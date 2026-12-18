@@ -1,5 +1,6 @@
 export * as TodoWriteTool from "./todowrite"
 
+import { FailureCause } from "./failure-cause"
 import { ToolFailure } from "@novaclaw/llm"
 import { Effect, Layer, Schema } from "effect"
 import { makeLocationNode } from "../effect/app-node"
@@ -8,6 +9,7 @@ import { ToolRegistry } from "./registry"
 import { Tool } from "./tool"
 import { Tools } from "./tools"
 import { Token } from "../util/token"
+import { FeltTime } from "../session/runner/felt-time"
 
 export const name = "todowrite"
 
@@ -26,8 +28,18 @@ export const Input = Schema.Struct({
   todos: Schema.Array(WrittenTodo).annotate({ description: "Full updated list" }),
 })
 
-export const settled = (written: ReadonlyArray<typeof WrittenTodo.Type>): ReadonlyArray<SessionTodo.Info> =>
-  written.map((todo) => ({ ...todo, priority: todo.priority ?? DEFAULT_PRIORITY }))
+export const settled = (
+  written: ReadonlyArray<typeof WrittenTodo.Type>,
+  previous: ReadonlyArray<SessionTodo.Info> = [],
+  nowMillis = Date.now(),
+): ReadonlyArray<SessionTodo.Info> => {
+  const unclaimed = [...previous]
+  return written.map((todo) => {
+    const match = unclaimed.findIndex((earlier) => earlier.content.trim() === todo.content.trim())
+    const started = match === -1 ? undefined : unclaimed.splice(match, 1)[0]!.started
+    return { ...todo, priority: todo.priority ?? DEFAULT_PRIORITY, started: started ?? FeltTime.stamp(nowMillis) }
+  })
+}
 
 export const Output = Schema.Struct({
   todos: Schema.Array(SessionTodo.Info),
@@ -70,7 +82,7 @@ export const layer = Layer.effectDiscard(
           toModelOutput: ({ output }) => [{ type: "text", text: toModelOutput(output) }],
           execute: (input, context) =>
             Effect.gen(function* () {
-              const list = settled(input.todos)
+              const list = settled(input.todos, yield* todos.get(context.sessionID))
               const refusal = budgetRefusal(list)
               if (refusal !== undefined) return yield* new ToolFailure({ message: refusal })
               yield* todos.update({ sessionID: context.sessionID, todos: list })
@@ -78,7 +90,7 @@ export const layer = Layer.effectDiscard(
             }).pipe(
               Effect.mapError((error) => {
                 if (error instanceof ToolFailure) return error
-                return new ToolFailure({ message: "Unable to update todos" })
+                return new ToolFailure({ message: FailureCause.sentence("Unable to update todos", error) })
               }),
             ),
         }),

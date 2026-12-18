@@ -6,7 +6,7 @@ import { Context, Effect, Layer, Option, Schema } from "effect"
 import { FileSystem } from "../filesystem"
 import { FSUtil } from "../fs-util"
 import { makeLocationNode } from "../effect/app-node"
-import { AbsolutePath, PositiveInt, RelativePath } from "../schema"
+import { AbsolutePath, NonNegativeInt, PositiveInt, RelativePath } from "../schema"
 import { binaryNote, detectFileType } from "./hex"
 
 export const MAX_READ_LINES = 2_000
@@ -95,7 +95,7 @@ export type ReadError =
 
 export const PageInput = Schema.Struct({
   offset: PositiveInt.pipe(Schema.optional),
-  limit: PositiveInt.check(Schema.isLessThanOrEqualTo(MAX_READ_LINES)).pipe(Schema.optional),
+  limit: PositiveInt.pipe(Schema.optional),
 })
 export type PageInput = typeof PageInput.Type
 
@@ -106,12 +106,15 @@ export class TextPage extends Schema.Class<TextPage>("ReadTool.TextPage")({
   offset: PositiveInt,
   truncated: Schema.Boolean,
   next: PositiveInt.pipe(Schema.optional),
+  size: NonNegativeInt,
+  through: NonNegativeInt,
 }) {}
 
 export class ListPage extends Schema.Class<ListPage>("ReadTool.ListPage")({
   entries: Schema.Array(FileSystem.Entry),
   truncated: Schema.Boolean,
   next: PositiveInt.pipe(Schema.optional),
+  total: NonNegativeInt,
 }) {}
 
 export interface Interface {
@@ -264,6 +267,8 @@ export const read = Effect.fn("ReadTool.read")(function* (
       let line = 1
       let bytes = 0
       let next: number | undefined
+      let position = 0
+      let lineStart = 0
       const append = (input: string) => {
         if (line < offset) {
           line++
@@ -318,6 +323,8 @@ export const read = Effect.fn("ReadTool.read")(function* (
           const segment = chunk.subarray(start, end)
           if (binary(resource, segment)) return yield* Effect.fail(new BinaryFileError({ resource, note: note() }))
           if (!consume(yield* decodeUtf8(resource, decoder, segment))) return false
+          position += segment.length
+          if (newline !== -1) lineStart = position
           start = end
         }
         return true
@@ -341,6 +348,8 @@ export const read = Effect.fn("ReadTool.read")(function* (
         offset,
         truncated: next !== undefined,
         ...(next === undefined ? {} : { next }),
+        size: Number(info.size),
+        through: next === undefined ? Number(info.size) : Math.min(lineStart, Number(info.size)),
       })
     }),
   )
@@ -373,7 +382,12 @@ export const list = Effect.fn("ReadTool.list")(function* (fs: FSUtil.Interface, 
     .sort((a, b) => (a.type === b.type ? a.path.localeCompare(b.path) : a.type === "directory" ? -1 : 1))
   const selected = visible.slice(offset - 1, offset - 1 + limit)
   const truncated = offset - 1 + selected.length < visible.length
-  return new ListPage({ entries: selected, truncated, ...(truncated ? { next: offset + selected.length } : {}) })
+  return new ListPage({
+    entries: selected,
+    truncated,
+    ...(truncated ? { next: offset + selected.length } : {}),
+    total: visible.length,
+  })
 })
 
 export const layer = Layer.effect(

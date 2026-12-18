@@ -3,7 +3,7 @@ import { readFileSync } from "fs"
 import path from "path"
 import * as osModule from "node:os"
 import { Shell } from "@novaclaw/core/shell"
-import { WindowsGit } from "@novaclaw/core/windows-git"
+import { HostExec } from "@novaclaw/core/host-exec"
 
 const withShell = async (shell: string | undefined, fn: () => void | Promise<void>) => {
   const prev = process.env.SHELL
@@ -61,6 +61,29 @@ describe("shell", () => {
     })
   })
 
+  test("🔴 no harness text calls the shell Git Bash or teaches /c/ as a drive", async () => {
+    const lies: string[] = []
+    const src = path.join(import.meta.dir, "..", "src")
+    for await (const file of new Bun.Glob("**/*.{ts,txt,md}").scan(src)) {
+      if (file.endsWith(".test.ts")) continue
+      const text = readFileSync(path.join(src, file), "utf8")
+      for (const pattern of [/Git Bash/, /drive is `\/c\//, /PATH="\$PATH:\/c\//, /\/c\/\.\.\. to this bash/])
+        if (pattern.test(text)) lies.push(`${file}: ${pattern}`)
+    }
+    expect(lies).toEqual([])
+  })
+
+  test("🔴 a /c/ drive path on Windows gets told what it really means, and ordinary paths are left alone", () => {
+    const kit = "C:/kit/bin/sh.exe"
+    const note = (command: string) => Shell.driveMisread(command, kit, "win32")
+    expect(note("cd /c/Users/nangl/d/code/elara && ls")).toContain("Write drive paths as C:/...")
+    expect(note('gcc "/d/src/a.c"')).toContain("drive D:")
+    expect(note("SCRATCH=/c/Users/x")).toContain("not MSYS")
+    for (const fine of ["cd C:/Users/nangl", "ls /tmp/x /usr/bin", "sed 's/a/b/' f", "curl https://a/b/c", "ls C:/c/x"])
+      expect(note(fine)).toBeUndefined()
+    expect(Shell.driveMisread("cd /c/Users", "/bin/bash", "linux")).toBeUndefined()
+  })
+
   test("builds command args per shell family", () => {
     expect(Shell.args("/bin/sh", "echo hi", "/tmp")).toEqual(["-c", "echo hi"])
     expect(Shell.args("/usr/bin/fish", "echo hi", "/tmp")).toEqual(["-c", "echo hi"])
@@ -68,20 +91,21 @@ describe("shell", () => {
     expect(zsh[0]).toBe("-l")
     expect(zsh[1]).toBe("-c")
     expect(zsh.at(-1)).toBe("/tmp")
-    if (process.platform === "win32")
-      expect(Shell.args(Shell.agentDefault(), "echo hi", "/tmp")).toEqual(["--noprofile", "--norc", "-c", "echo hi"])
+    if (process.platform === "win32") expect(Shell.args(Shell.agentDefault(), "echo hi", "/tmp")).toEqual(["-c", "echo hi"])
   })
 
   if (process.platform === "win32") {
-    test("host shell preferences cannot override the bundled Windows Bash", async () => {
+    test("host shell preferences cannot override the shipped w64devkit shell", async () => {
       await withShell("pwsh.exe", async () => {
-        expect(Shell.preferred()).toBe(WindowsGit.bash()!)
+        expect(Shell.preferred()).toBe(Shell.w64devkitShell()!)
       })
     })
 
-    test("the supplied agent shell uses embedded Bash when the distribution is present", () => {
-      const bundled = process.env.NOVACLAW_PORTABLE_GIT_PATH
-      if (bundled) expect(Shell.agentDefault()).toBe(path.join(bundled, "usr", "bin", "bash.exe"))
+    test("🔴 agents and terminals run w64devkit's shell, never Git's MSYS bash, and its pipelines fail when a stage fails", () => {
+      expect(Shell.agentDefault()).toBe(Shell.w64devkitShell()!)
+      expect(Shell.agentDefault().toLowerCase()).not.toContain("portable-git")
+      expect(Shell.pipefail(Shell.agentDefault())).toBe(true)
+      expect(HostExec.shellProgram(Shell.agentDefault(), "true")).toStartWith("set -o pipefail\n")
     })
   }
 })

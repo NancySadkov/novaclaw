@@ -3,12 +3,19 @@ export * as VisceralScan from "./scan"
 export const MARK = "~"
 export const QUOTE = "`"
 export const PLACEHOLDER = "<"
+export const ESCAPE = MARK + MARK
+export const MESSAGE = "message"
+
+export const unescaped = (text: string): string => text.replaceAll(ESCAPE, MARK)
+export const MESSENGER = "messenger"
+const UNQUOTED = new Set([MESSAGE, MESSENGER])
 
 export interface Call {
   readonly name: string
   readonly args: readonly string[]
   readonly source: string
   readonly quoted?: readonly boolean[]
+  readonly problem?: string
 }
 
 export interface Fed {
@@ -22,10 +29,17 @@ export interface Ended {
   readonly call: Call | undefined
 }
 
+export interface Open {
+  readonly name: string
+  readonly target: string | undefined
+  readonly chars: number
+}
+
 export interface Scanner {
   readonly feed: (text: string) => Fed
   readonly end: () => Ended
   readonly idle: () => boolean
+  readonly open: () => Open | undefined
   readonly settle: () => void
 }
 
@@ -47,7 +61,12 @@ export const variadic = (shape: Shape): boolean => typeof shape !== "number"
 const NAME_CHAR = /[A-Za-z0-9_.+-]/
 export const QUOTED_COMMAND = QUOTE
 const WORD_CHAR = /[\p{L}\p{N}_]/u
-const INLINE_FENCE = 2
+
+const ANSWERED = new RegExp(`^${MARK}([A-Za-z0-9_.+-]+)${MARK}(?=\\s|$)`)
+
+export const answeredName = (text: string): string | undefined => ANSWERED.exec(text)?.[1]
+
+export const endsInCall = (text: string): boolean => text.trimEnd().endsWith(MARK)
 
 const needsQuote = (value: string): boolean => /[`\s]/.test(value) || value.includes(MARK)
 
@@ -76,9 +95,15 @@ export const MAX_ENCLOSED_CHARS = 5_000
 export const MAX_BLOCK_CHARS = 400_000
 const FENCE_OPENED = /(?:^|\s)(`{3,})[\w+.-]*$/
 const FENCED_BLOCK = /(`{3,})[\w+.-]*\n(?:([^]*?)\n)??\1(?!`)/g
+const PROSE_FENCE = /^\s*(`{3,})[\w+.-]*\s*$/
+const PROSE_FENCE_CHARS = 80
 const BLOCK_SLOT = /\u0001(\d+)\u0001/g
 const WHOLE_BLOCK = /^\u0001(\d+)\u0001$/
 const CONTINUES_ARGUMENT = /[\p{L}\p{N}(.]/u
+const HOME_PATH = /[/\\]/
+const BEGINS_VALUE = /[\s=(,:]/
+const OPENS_VALUE = new Set(["[", "{"])
+const CLOSES_VALUE = new Set(["]", "}"])
 const ENDS_SENTENCE = /\./
 const OPENS_SENTENCE = /\p{Lu}/u
 const EMPTY_ARGUMENT = /^[.…\s]*$/
@@ -92,24 +117,57 @@ const OPENS_ARGUMENT = /[\s:(]/
 const opensQuote = (char: string, before: string): boolean =>
   char === QUOTE || (QUOTES.has(char) && OPENS_ARGUMENT.test(before))
 
+const UNREADABLE = "it could not be read as written; check its arguments, and that every bracket and quote is closed"
+const UNCLOSED = "the call was never closed; end it with )~"
+const TOO_LONG = `the call ran past ${MAX_ENCLOSED_CHARS} characters; put long text in a file`
+const QUOTE_UNCLOSED = "a quote in it was never closed; close every quote before the final ~"
+const NEVER_CLOSED = "the call was never closed; end it with ~"
+const LINE_BROKEN = "the call ran onto a new line before its closing ~; keep a call on one line, and put text that spans lines in a fenced block"
+const BRACKET_UNCLOSED = "a bracket in it was never closed"
+const DAY_SHAPE = "write the day as YYYY-MM-DD"
+
+const counted = (count: number): string => (count === 1 ? "an argument" : `${count} arguments`)
+
+const tooFew = (name: string, needed: number, written: number): string =>
+  `${name} needs ${counted(needed)}, and ${written === 0 ? "none was written" : `only ${written} ${written === 1 ? "was" : "were"} written`}`
+
+interface Refused {
+  readonly name: string
+  readonly refused: string
+}
+
+const wholeJson = (body: string): boolean => {
+  if (!/^\s*[[{]/.test(body)) return false
+  try {
+    JSON.parse(body)
+    return true
+  } catch {
+    return false
+  }
+}
+
 const unwrapped = (arg: string): string => {
   if (!arg.startsWith("(") || !arg.endsWith(")")) return arg
   let open = 0
+  let quote = ""
   for (let index = 0; index < arg.length; index++) {
-    if (arg[index] === "(") open++
-    if (arg[index] === ")") open--
+    const char = arg[index]!
+    if (quote !== "") {
+      if (char === quote && !escapedBy(arg.slice(0, index))) quote = ""
+      continue
+    }
+    if (QUOTES.has(char) && index > 0) quote = char
+    if (char === "(") open++
+    if (char === ")") open--
     if (open === 0 && index < arg.length - 1) return arg
   }
   return arg.slice(1, -1).trim()
 }
 
 export const scanner = (arity: Arity): Scanner => {
-  type Mode = "plain" | "ticks" | "code" | "closing" | "held"
+  type Mode = "plain" | "escaped" | "held"
   let mode: Mode = "plain"
   let previous = ""
-  let ticks = 0
-  let fence = 0
-  let closing = 0
   let held = ""
   let inQuote = ""
   let nameDone = false
@@ -123,6 +181,41 @@ export const scanner = (arity: Arity): Scanner => {
   let lineHeld = -1
   let bareName = false
   let mended = ""
+  let quoteAt = -1
+  let valueDepth = 0
+  let proseLine = ""
+  let proseFence = ""
+  let proseTicks = 0
+  let tickRun = 0
+
+  const settledTicks = (): number => {
+    if (tickRun === 0) return proseTicks
+    if (proseTicks === 0) return tickRun
+    return tickRun === proseTicks ? 0 : proseTicks
+  }
+
+  const printed = (): boolean => proseFence !== "" || settledTicks() > 0
+
+  const shown = (text: string) => {
+    for (const char of text) {
+      if (char === QUOTE) {
+        tickRun++
+        if (proseLine.length < PROSE_FENCE_CHARS) proseLine += char
+        continue
+      }
+      proseTicks = settledTicks()
+      tickRun = 0
+      if (char !== "\n") {
+        if (proseLine.length < PROSE_FENCE_CHARS) proseLine += char
+        continue
+      }
+      proseTicks = 0
+      const fenceLine = PROSE_FENCE.exec(proseLine)
+      if (fenceLine !== null && proseFence === "") proseFence = fenceLine[1]!
+      else if (fenceLine !== null && proseLine.trim() === fenceLine[1] && fenceLine[1]!.length >= proseFence.length) proseFence = ""
+      proseLine = ""
+    }
+  }
 
   const forgetBlocks = () => {
     block = ""
@@ -133,9 +226,10 @@ export const scanner = (arity: Arity): Scanner => {
     bareName = false
     mended = ""
     parenCall = false
+    valueDepth = 0
   }
 
-  const parsed = (): Call | undefined => {
+  const parse = (): Call | Refused | undefined => {
     const bodies: string[] = []
     const within = held.slice(MARK.length, held.length - MARK.length).replace(FENCED_BLOCK, (_, _fence: string, body: string | undefined) => {
       bodies.push(body ?? "")
@@ -144,7 +238,10 @@ export const scanner = (arity: Arity): Scanner => {
     const restored = (arg: string) => arg.replace(BLOCK_SLOT, (_, slot: string) => bodies[Number(slot)] ?? "")
     const opened = within.replace(/^([a-z_]+)\(/, "$1 (")
     const inner = DIGIT.test(opened[0] ?? "") && arity.has(DAY) ? `${DAY} ${opened}` : opened
+    const unquotes = UNQUOTED.has(/^[a-z_]+/.exec(inner)?.[0] ?? "")
+    let literal = ""
     let nesting = 0
+    let valueNesting = 0
     const tokens: string[] = []
     const wasQuoted: boolean[] = []
     let token = ""
@@ -162,19 +259,27 @@ export const scanner = (arity: Arity): Scanner => {
     for (const [at, char] of innerChars.entries()) {
       const prior = before
       before = char
-      if (quoting !== "") {
+      if (literal !== "") {
+        token += char
+        if (char === literal && !(BACKSLASH_ESCAPES.has(literal) && escapedBy(token.slice(0, -1)))) literal = ""
+      } else if (quoting !== "") {
         if (char === quoting && BACKSLASH_ESCAPES.has(quoting) && prior === "\\" && escapedBy(token) && at < innerChars.length - 1)
           token = token.slice(0, -1) + char
         else if (char === quoting) quoting = ""
         else token += char
+      } else if (opensQuote(char, prior) && char !== QUOTE && !unquotes) {
+        literal = char
+        token += char
       } else if (opensQuote(char, prior)) {
         quoting = char
         quotedToken = quotedToken || token === ""
-      } else if (nesting === 0 && /\s/.test(char))
+      } else if (nesting === 0 && valueNesting === 0 && /\s/.test(char))
         push()
       else {
         if (char === "(") nesting++
         if (char === ")") nesting--
+        if (OPENS_VALUE.has(char) && (token === "" || valueNesting > 0)) valueNesting++
+        if (CLOSES_VALUE.has(char) && valueNesting > 0) valueNesting--
         token += char
       }
     }
@@ -186,11 +291,17 @@ export const scanner = (arity: Arity): Scanner => {
     if (shape === undefined || (wasQuoted[0] === true && !quotedCommand)) return undefined
     const needed = least(shape)
     const open = variadic(shape)
-    if (written.length < needed) return undefined
+    if (written.length < needed) return { name, refused: tooFew(name, needed, written.length) }
     if (!open && written.length > needed && needed === 0) return undefined
-    if (written.some((arg, index) => !wasQuoted[index + 1] && (arg.startsWith(PLACEHOLDER) || EMPTY_ARGUMENT.test(arg))))
-      return undefined
-    if (nesting !== 0) return undefined
+    const unwritten = written.find((arg, index) => !wasQuoted[index + 1] && (arg.startsWith(PLACEHOLDER) || EMPTY_ARGUMENT.test(arg)))
+    if (unwritten !== undefined)
+      return {
+        name,
+        refused: unwritten.startsWith(PLACEHOLDER)
+          ? `\`${unwritten}\` is a placeholder; write the real value in its place`
+          : "an argument is empty; write its value",
+      }
+    if (nesting !== 0) return { name, refused: BRACKET_UNCLOSED }
     const writtenQuoted = wasQuoted.slice(1)
     const args = open
       ? written
@@ -199,13 +310,42 @@ export const scanner = (arity: Arity): Scanner => {
       ? writtenQuoted
       : args.map((_, index) => (index < needed - 1 || written.length === needed ? writtenQuoted[index] === true : false))
     const finished = args.map((arg) => (WHOLE_BLOCK.test(arg.trim()) ? restored(arg.trim()) : restored(unwrapped(arg.trim()))))
-    if (!dated(name, finished)) return undefined
+    if (!dated(name, finished)) return { name, refused: DAY_SHAPE }
     return {
       name,
       args: finished,
       source: held,
       quoted: quotedArgs.map((wasQuotedArg, index) => wasQuotedArg || WHOLE_BLOCK.test(args[index]?.trim() ?? "")),
     }
+  }
+
+  const parsed = (): Call | undefined => {
+    const found = parse()
+    return found === undefined || "refused" in found ? undefined : found
+  }
+
+  const named = (): boolean => /^[A-Za-z_]/.test(held.slice(MARK.length))
+
+  const refused = (): Call | undefined => {
+    const found = parse()
+    if (found === undefined || !("refused" in found) || !named()) return undefined
+    return { name: found.name, args: [], source: held, quoted: [], problem: `Nothing ran: ${found.refused}` }
+  }
+
+  const unclosed = (problem = NEVER_CLOSED): Call | undefined => (named() ? unread(problem) : undefined)
+
+  const unread = (problem: string): Call | undefined => {
+    if (!nameDone) return undefined
+    const name = held.startsWith(MARK + QUOTE) ? QUOTED_COMMAND : (/^[A-Za-z0-9_.+-]+/.exec(held.slice(MARK.length))?.[0] ?? "")
+    return arity.has(name) ? { name, args: [], source: held, quoted: [], problem: `Nothing ran: ${problem}` } : undefined
+  }
+
+  const insideParens = () => parenCall && depth > 0 && held.length < MAX_ENCLOSED_CHARS
+
+  const dropped = (problem: string): Call | undefined => {
+    if (!parenCall || !nameDone) return undefined
+    const name = held.slice(MARK.length, held.indexOf("("))
+    return arity.has(name) ? { name, args: [], source: held, quoted: [], problem: `Nothing ran: ${problem}` } : undefined
   }
 
   const quoteClosed = () => nameDone && inQuote === "" && depth === 0 && /[`"']$/.test(held)
@@ -226,6 +366,7 @@ export const scanner = (arity: Arity): Scanner => {
 
     const release = () => {
       visible += held
+      shown(held)
       held = ""
       forgetBlocks()
       inQuote = ""
@@ -236,11 +377,9 @@ export const scanner = (arity: Arity): Scanner => {
     }
 
     const plain = (char: string) => {
-      if (char === QUOTE) {
-        mode = "ticks"
-        ticks = 1
-      } else if (char === MARK && !WORD_CHAR.test(previous) && previous !== MARK) {
+      if (char === MARK && !printed() && !WORD_CHAR.test(previous) && previous !== MARK) {
         mode = "held"
+        valueDepth = 0
         held = char
         inQuote = ""
         nameDone = false
@@ -248,6 +387,7 @@ export const scanner = (arity: Arity): Scanner => {
         return
       }
       visible += char
+      shown(char)
     }
 
     for (let index = 0; index < text.length && call === undefined; index++) {
@@ -281,6 +421,8 @@ export const scanner = (arity: Arity): Scanner => {
             break
           }
           held = whole
+          call = unclosed(LINE_BROKEN)
+          if (call !== undefined) break
           release()
         }
       }
@@ -301,13 +443,14 @@ export const scanner = (arity: Arity): Scanner => {
       if (mode === "held" && closedMaybe) {
         closedMaybe = false
         const sentenceBoundary = ENDS_SENTENCE.test(char) || OPENS_SENTENCE.test(char)
-        if (CONTINUES_ARGUMENT.test(char) && !(sentenceBoundary && parsed() !== undefined)) {
+        const homePath = HOME_PATH.test(char) && BEGINS_VALUE.test(held.at(-MARK.length - 1) ?? "")
+        if (homePath || (CONTINUES_ARGUMENT.test(char) && !(sentenceBoundary && parsed() !== undefined))) {
           held += char
           accepted += char
           previous = char
           continue
         }
-        call = parsed()
+        call = parsed() ?? dropped(UNREADABLE) ?? refused()
         if (call !== undefined) break
         release()
       }
@@ -315,36 +458,10 @@ export const scanner = (arity: Arity): Scanner => {
         case "plain":
           plain(char)
           break
-        case "ticks":
-          if (char === QUOTE) {
-            ticks++
-            visible += char
-          } else {
-            fence = ticks
-            mode = "code"
-            visible += char
-            if (char === "\n" && fence <= INLINE_FENCE) mode = "plain"
-          }
-          break
-        case "code":
+        case "escaped":
           visible += char
-          if (char === QUOTE) {
-            mode = "closing"
-            closing = 1
-          } else if (char === "\n" && fence <= INLINE_FENCE) mode = "plain"
-          break
-        case "closing":
-          if (char === QUOTE) {
-            closing++
-            visible += char
-          } else if (closing === fence) {
-            mode = "plain"
-            plain(char)
-          } else {
-            mode = "code"
-            visible += char
-            if (char === "\n" && fence <= INLINE_FENCE) mode = "plain"
-          }
+          shown(char)
+          if ((char === MARK && previous === MARK) || char === "\n") mode = "plain"
           break
         case "held":
           const fenced = char === "\n" && nameDone && depth === 0 && held.length !== blockEnd ? FENCE_OPENED.exec(held) : null
@@ -357,7 +474,11 @@ export const scanner = (arity: Arity): Scanner => {
           } else if (inQuote !== "") {
             if (char === MARK && inQuote === QUOTE && nameDone && depth === 0 && /(?:["']|\\`)$/.test(held))
               mended = held.slice(0, -1) + QUOTE + MARK
-            if (char === "\n" && (inQuote !== QUOTE || !nameDone || held.length >= MAX_ENCLOSED_CHARS)) {
+            else if (char === MARK && inQuote === QUOTE && nameDone && depth === 0 && wholeJson(held.slice(quoteAt + 1)))
+              mended = held + QUOTE + MARK
+            if (char === "\n" && !insideParens() && (inQuote !== QUOTE || !nameDone || held.length >= MAX_ENCLOSED_CHARS)) {
+              call = nameDone ? unclosed(held.length >= MAX_ENCLOSED_CHARS ? TOO_LONG : QUOTE_UNCLOSED) : undefined
+              if (call !== undefined) break
               release()
               plain(char)
             } else {
@@ -374,10 +495,26 @@ export const scanner = (arity: Arity): Scanner => {
           } else if (char === MARK && nameDone) {
             held += char
             closedMaybe = true
+          } else if (char === MARK && held === MARK) {
+            visible += held + char
+            shown(held + char)
+            held = ""
+            forgetBlocks()
+            mode = "escaped"
+            accepted += char
+            previous = " "
+            continue
           } else if (char === MARK) {
             held += char
-            call = parsed()
+            call = parsed() ?? refused()
             if (call === undefined) release()
+          } else if (char === "\n" && valueDepth > 0) {
+            if (held.endsWith("\n") || held.length >= MAX_ENCLOSED_CHARS) {
+              call = unclosed(BRACKET_UNCLOSED)
+              if (call !== undefined) break
+              release()
+              plain(char)
+            } else held += char
           } else if (char === "\n" && unmarked() !== undefined) {
             call = unmarked()
             continue
@@ -395,7 +532,11 @@ export const scanner = (arity: Arity): Scanner => {
           ) {
             held += char
             lineHeld = held.length - 1
+          } else if (char === "\n" && insideParens()) {
+            held += char
           } else if (char === "\n" || held.length >= (blocks > 0 ? MAX_BLOCK_CHARS : MAX_ENCLOSED_CHARS)) {
+            call = parenCall && depth > 0 ? dropped(TOO_LONG) : nameDone ? unclosed(char === "\n" ? LINE_BROKEN : TOO_LONG) : undefined
+            if (call !== undefined) break
             release()
             plain(char)
           } else if (!nameDone) {
@@ -403,6 +544,7 @@ export const scanner = (arity: Arity): Scanner => {
               held += char
               nameDone = true
             } else if (char === QUOTE && held === MARK && arity.has(QUOTED_COMMAND)) {
+              quoteAt = held.length
               held += char
               nameDone = true
               inQuote = QUOTE
@@ -423,9 +565,14 @@ export const scanner = (arity: Arity): Scanner => {
               plain(char)
             }
           } else {
-            if (opensQuote(char, held.at(-1) ?? "")) inQuote = char
+            if (opensQuote(char, held.at(-1) ?? "")) {
+              inQuote = char
+              quoteAt = held.length
+            }
             else if (char === "(") depth++
             else if (char === ")") depth = Math.max(0, depth - 1)
+            else if (OPENS_VALUE.has(char) && (valueDepth > 0 || BEGINS_VALUE.test(held.at(-1) ?? ""))) valueDepth++
+            else if (CLOSES_VALUE.has(char) && valueDepth > 0) valueDepth--
             held += char
           }
           break
@@ -447,8 +594,17 @@ export const scanner = (arity: Arity): Scanner => {
   }
 
   const end = (): Ended => {
+    const leftOpen = mode === "held" && mended === "" && !closedMaybe && inQuote !== "" && nameDone && depth === 0 && held.length > quoteAt + 1
+    const quotedBody = held.endsWith(MARK) ? held.slice(quoteAt + 1, -MARK.length) : held.slice(quoteAt + 1)
+    if (leftOpen && !quotedBody.includes(MARK) && !quotedBody.includes("\n"))
+      mended = (held.endsWith(MARK) ? held.slice(0, -MARK.length) : held) + inQuote + MARK
     if (mended !== "") held = mended
-    const call = closedMaybe || mended !== "" ? parsed() : mode === "held" ? unmarked() : undefined
+    const call =
+      closedMaybe || mended !== ""
+        ? parsed() ?? dropped(UNREADABLE) ?? (leftOpen ? unread(QUOTE_UNCLOSED) : undefined) ?? refused()
+        : mode === "held"
+          ? unmarked() ?? (parenCall && depth > 0 ? dropped(UNCLOSED) : leftOpen ? unread(QUOTE_UNCLOSED) : unclosed())
+          : undefined
     const visible = call === undefined ? held : ""
     held = ""
     forgetBlocks()
@@ -456,7 +612,7 @@ export const scanner = (arity: Arity): Scanner => {
     nameDone = false
     closedMaybe = false
     depth = 0
-    if (mode === "held") mode = "plain"
+    mode = "plain"
     return { visible, call }
   }
 
@@ -464,6 +620,13 @@ export const scanner = (arity: Arity): Scanner => {
     feed,
     end,
     idle: () => held === "",
+    open: () => {
+      if (mode !== "held" || !nameDone) return undefined
+      const name = /^[\w.-]+/.exec(held.slice(MARK.length))?.[0]
+      if (name === undefined) return undefined
+      const target = /^[ \t]*([^\s`]+)/.exec(held.slice(MARK.length + name.length))?.[1]
+      return { name, target, chars: held.length }
+    },
     settle: () => {
       previous = " "
     },

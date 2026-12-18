@@ -180,4 +180,26 @@ describe("touches and the feelings they stir", () => {
       expect(typeof unknown === "string" ? unknown : unknown.manner, "an unknown manner keeps the touch's own").toBe("gently")
     }),
   )
+
+  it.effect("a touch is offered to colleagues unless the operator marks it User Only", () =>
+    Effect.gen(function* () {
+      const { db } = yield* Database.Service
+      yield* TouchKinds.put(db, "pat_back", { label: "Pat back", given: "pats your back", felt: "patted your back" }, NOW)
+      const marked = yield* TouchKinds.put(db, "secret_handshake", { label: "Secret handshake", userOnly: true }, NOW)
+      expect(typeof marked === "string" ? marked : marked.userOnly).toBe(true)
+      yield* TouchKinds.put(db, "kiss_lips", { userOnly: true }, NOW)
+      const offered = (yield* TouchKinds.offered(db)).map((kind) => kind.id)
+      expect(offered).toContain("pat_back")
+      expect(offered).toContain("wave")
+      expect(offered).not.toContain("secret_handshake")
+      expect(offered).not.toContain("kiss_lips")
+      expect((yield* TouchKinds.list(db)).map((kind) => kind.id)).toEqual(expect.arrayContaining(["secret_handshake", "kiss_lips"]))
+      const unmarked = yield* TouchKinds.put(db, "secret_handshake", { label: "Secret handshake", userOnly: false }, NOW)
+      expect(unmarked).not.toHaveProperty("userOnly")
+      expect((yield* TouchKinds.offered(db)).map((kind) => kind.id)).toContain("secret_handshake")
+      yield* TouchKinds.remove(db, "pat_back")
+      yield* TouchKinds.remove(db, "secret_handshake")
+      yield* TouchKinds.remove(db, "kiss_lips")
+    }),
+  )
 })

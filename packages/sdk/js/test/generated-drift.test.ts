@@ -46,9 +46,6 @@ const NULLABLE_REQUEST_FIELDS = [
   "PUT /api/operator about (optional)",
   "PUT /api/operator accountName (optional)",
   "PUT /api/operator birthdate (optional)",
-  "PUT /api/train/plan/{agentID} memoryBudget (optional)",
-  "PUT /api/train/plan/{agentID} epochs (optional)",
-  "PUT /api/train/plan/{agentID} noThinkShare (optional)",
   "PUT /api/train/plan/{agentID} sleepAt (optional)",
 ] as const
 
@@ -71,7 +68,7 @@ function exportedType(source: string, name: string): string | undefined {
 
 const GENERATE_TIMEOUT_MS = 60_000
 
-const SCHEMA_NAME_FINGERPRINT = "0b3393ca5a0e19cd4f2d5dd3ad396e084c0a38ed5b669140d1f2fd59d99d1a9a"
+const SCHEMA_NAME_FINGERPRINT = "eaa71178615c58e7ca44429a65288983f6d1a5916ee01e8de51225ec6e324ca1"
 
 function describeDrift(committed: Document, fresh: Document): string {
   const lines: string[] = []

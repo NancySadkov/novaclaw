@@ -27,7 +27,7 @@ afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true })
 })
 
-test("Windows Git resolves from the packaged tree and precedes host PATH in the agent shell", () => {
+test("Windows Git resolves from the packaged tree; the agent shell is w64devkit's, with Git's command folder on PATH", () => {
   if (process.platform !== "win32") return
   const root = mkdtempSync(path.join(os.tmpdir(), "novaclaw-git-"))
   roots.push(root)
@@ -36,14 +36,12 @@ test("Windows Git resolves from the packaged tree and precedes host PATH in the 
   const magickRoot = path.join(root, "imagemagick")
   const searchRoot = path.join(root, "ripgrep")
   mkdirSync(path.join(gitRoot, "cmd"), { recursive: true })
-  mkdirSync(path.join(gitRoot, "usr", "bin"), { recursive: true })
   mkdirSync(path.join(kitRoot, "bin"), { recursive: true })
   mkdirSync(magickRoot)
   mkdirSync(searchRoot)
   writeFileSync(path.join(magickRoot, "magick.exe"), "stub")
   writeFileSync(path.join(searchRoot, "rg.exe"), "stub")
   writeFileSync(path.join(gitRoot, "cmd", "git.exe"), "stub")
-  writeFileSync(path.join(gitRoot, "usr", "bin", "bash.exe"), "stub")
   writeFileSync(path.join(kitRoot, "bin", "sh.exe"), "stub")
   writeFileSync(path.join(kitRoot, "bin", "gcc.exe"), "stub")
   process.env.NOVACLAW_PORTABLE_GIT_PATH = gitRoot
@@ -52,23 +50,15 @@ test("Windows Git resolves from the packaged tree and precedes host PATH in the 
   process.env.NOVACLAW_RIPGREP_PATH = path.join(searchRoot, "rg.exe")
   Git.binary.reset()
   Shell.agentDefault.reset()
+  Shell.preferred.reset()
 
   expect(Git.binary()).toBe(path.join(gitRoot, "cmd", "git.exe"))
-  expect(Shell.agentDefault()).toBe(path.join(gitRoot, "usr", "bin", "bash.exe"))
+  expect(Shell.agentDefault()).toBe(path.join(kitRoot, "bin", "sh.exe"))
+  expect(Shell.preferred()).toBe(path.join(kitRoot, "bin", "sh.exe"))
   const overlay = Shell.toolchainEnv(path.join(kitRoot, "bin", "sh.exe"), { Path: "C:\\host" })
   expect(overlay?.PATH?.split(path.delimiter)).toEqual([
     path.join(kitRoot, "bin"),
     path.join(gitRoot, "cmd"),
-    searchRoot,
-    magickRoot,
-    "C:\\host",
-  ])
-  const bashOverlay = Shell.toolchainEnv(path.join(gitRoot, "usr", "bin", "bash.exe"), { Path: "C:\\host" })
-  expect(bashOverlay?.PATH?.split(path.delimiter)).toEqual([
-    path.join(gitRoot, "mingw64", "bin"),
-    path.join(gitRoot, "usr", "bin"),
-    path.join(gitRoot, "cmd"),
-    path.join(kitRoot, "bin"),
     searchRoot,
     magickRoot,
     "C:\\host",
@@ -83,6 +73,4 @@ test("an incomplete packaged Git fails clearly instead of silently using a host 
   Git.binary.reset()
   expect(() => WindowsGit.binary()).toThrow(/embedded Git installation is incomplete/)
   expect(() => Git.binary()).toThrow(/embedded Git installation is incomplete/)
-  expect(() => Shell.agentDefault()).toThrow(/embedded Bash installation is incomplete/)
-  expect(() => Shell.preferred()).toThrow(/embedded Bash installation is incomplete/)
 })

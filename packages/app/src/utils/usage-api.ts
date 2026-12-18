@@ -9,7 +9,6 @@ export interface UsageModel {
     readonly reasoning: number
     readonly cache: { readonly read: number; readonly write: number }
   }
-  readonly cost: number
   readonly typical: {
     readonly outputTokensPerSecond?: number
     readonly promptTokensPerSecond?: number
@@ -26,7 +25,6 @@ export interface UsageModel {
 export interface UsageSummary {
   readonly totalSessions: number
   readonly totalMessages: number
-  readonly totalCost: number
   readonly totalTokens: {
     readonly input: number
     readonly output: number
@@ -37,7 +35,6 @@ export interface UsageSummary {
   readonly modelUsage: Readonly<Record<string, UsageModel>>
   readonly dateRange: { readonly earliest: number; readonly latest: number }
   readonly days: number
-  readonly costPerDay: number
   readonly tokensPerSession: number
   readonly medianTokensPerSession: number
 }

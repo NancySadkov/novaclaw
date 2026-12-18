@@ -20,13 +20,14 @@ export interface TouchDraft {
   readonly felt: string
   readonly manner: Touch.Manner
   readonly action: Touch.Action | null
+  readonly userOnly: boolean
 }
 
 export const PICTURE_PX = 96
 
 export const draftOf = (kind: TouchKind | undefined): TouchDraft =>
   kind === undefined
-    ? { id: "", emoji: "✋", label: "", given: "", felt: "", manner: Touch.DEFAULT_MANNER, action: null }
+    ? { id: "", emoji: "✋", label: "", given: "", felt: "", manner: Touch.DEFAULT_MANNER, action: null, userOnly: false }
     : {
         id: kind.id,
         emoji: kind.emoji,
@@ -36,6 +37,7 @@ export const draftOf = (kind: TouchKind | undefined): TouchDraft =>
         felt: kind.felt,
         manner: kind.manner,
         action: kind.action ?? null,
+        userOnly: kind.userOnly === true,
       }
 
 export const idFromLabel = (label: string): string =>
@@ -116,7 +118,7 @@ export const TouchEditor: Component<{
     props.onDismiss()
   }
   const preview = () => {
-    const { action: _, ...current } = draft()
+    const { action: _, userOnly: __, ...current } = draft()
     return Touch.sensation(language.t("touch.editor.you"), { ...current, id: current.id || "new" }, current.manner)
   }
   return (
@@ -241,6 +243,19 @@ export const TouchEditor: Component<{
               </For>
             </div>
           </div>
+          <label class="flex items-start gap-2 text-[12px] text-v2-text-text-muted">
+            <input
+              type="checkbox"
+              data-action="touch-editor-user-only"
+              class="mt-0.5 accent-[#d4af37]"
+              checked={draft().userOnly}
+              onChange={(event) => set("userOnly", event.currentTarget.checked)}
+            />
+            <span class="flex flex-col">
+              <span class="text-v2-text-text-base">{language.t("touch.editor.userOnly")}</span>
+              <span data-slot="touch-editor-user-only-hint">{language.t("touch.editor.userOnly.hint")}</span>
+            </span>
+          </label>
           <p data-slot="touch-editor-preview" class="rounded-md bg-v2-background-bg-layer-01 px-2 py-1.5 text-[12px] italic text-v2-text-text-muted">
             *{preview()}*
           </p>

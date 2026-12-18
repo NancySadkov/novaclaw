@@ -75,13 +75,13 @@ export const allowedWhileHeld = (tool: string, input: unknown): boolean => {
 }
 
 export const heldRefusal = (tool: string): string =>
-  `You are held in place, so ${tool} did not run. While held you can talk, think, remember, recall and schedule, ` +
+  `You are held in place, so ${tool} did not run. While held you can talk, think, recall and schedule, ` +
   `but nothing that acts: no shell, no files, no computer, no web. Nothing is lost; say what you would do, ` +
   `or keep it for when you are released.`
 
 export const meaning = (action: Action): string => {
   if (action === "hold")
-    return "You are held in place: you can still talk, think, remember, recall and schedule, but you cannot act (no shell, files, computer or web) until you are released."
+    return "You are held in place: you can still talk, think, recall and schedule, but you cannot act (no shell, files, computer or web) until you are released."
   if (action === "release") return "You are free to act again."
   if (action === "mute")
     return "You are muted: nothing you say reaches anyone until you are unmuted, but you can still think, use every tool and read what arrives."

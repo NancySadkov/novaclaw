@@ -120,6 +120,7 @@ export const AccessResult = Schema.Struct({
   requestID: Schema.String,
   outcome: Schema.Literals(["allowed", "denied", "rejected", "session-missing"]),
   denial: AccessRequest.Denial.pipe(Schema.optional),
+  folders: AccessRequest.Folders.pipe(Schema.optional),
 }).annotate({ identifier: "SessionWorker.AccessResult" })
 
 export const ColleagueResultMessage = Schema.Struct({
@@ -129,6 +130,7 @@ export const ColleagueResultMessage = Schema.Struct({
   outcome: Schema.Literals([
     "delivered",
     "group-delivered",
+    "prompted",
     "refused",
     "hired",
     "hire-refused",
@@ -148,6 +150,7 @@ export const ColleagueResultMessage = Schema.Struct({
   conversation: Schema.String.pipe(Schema.optional),
   hiredID: Schema.String.pipe(Schema.optional),
   hiredName: Schema.String.pipe(Schema.optional),
+  chatID: Schema.String.pipe(Schema.optional),
 }).annotate({ identifier: "SessionWorker.ColleagueResult" })
 
 export const LocalModelResult = Schema.Struct({
@@ -330,6 +333,11 @@ export const ColleagueRequest = Schema.Struct({
       colleagues: Schema.Array(Schema.String),
       message: Schema.String,
     }),
+    Schema.Struct({
+      op: Schema.Literal("prompt"),
+      colleague: Schema.String,
+      message: Schema.String,
+    }),
   ]),
 }).annotate({ identifier: "SessionWorker.ColleagueRequest" })
 
@@ -371,6 +379,7 @@ export const AccessCheck = Schema.Struct({
   type: Schema.Literal("access-check"),
   requestID: Schema.String,
   input: AccessRequest.Request,
+  folders: Schema.Literal(true).pipe(Schema.optional),
 }).annotate({ identifier: "SessionWorker.AccessCheck" })
 
 const ExecutionRequestBase = { ...Identity, requestID: Schema.String }

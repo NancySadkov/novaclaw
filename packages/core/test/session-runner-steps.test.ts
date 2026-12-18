@@ -25,7 +25,7 @@ describe("SessionRunnerLLM — step allowance", () => {
       Effect.gen(function* () {
         const agents = yield* AgentV2.Service
         yield* agents.transform((editor) =>
-          editor.update(AgentV2.ID.make("build"), (agent) => {
+          editor.update(AgentV2.DEFAULT_COLLEAGUE_ID, (agent) => {
             agent.steps = 2
           }),
         )
@@ -76,7 +76,7 @@ describe("SessionRunnerLLM — step allowance", () => {
       Effect.gen(function* () {
         const agents = yield* AgentV2.Service
         yield* agents.transform((editor) =>
-          editor.update(AgentV2.ID.make("build"), (agent) => {
+          editor.update(AgentV2.DEFAULT_COLLEAGUE_ID, (agent) => {
             agent.steps = 2
           }),
         )

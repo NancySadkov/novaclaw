@@ -43,7 +43,6 @@ export function seedSessionRow(input?: { title?: string; directory?: string }) {
           slug: id,
           version: "test",
           title,
-          cost: 0,
           tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
           location: Location.Ref.make({ directory }),
           time: { created: now, updated: now },

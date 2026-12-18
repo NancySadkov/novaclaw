@@ -1,6 +1,6 @@
 import { template } from "./templates"
 
-export const STEPS = ["prepare", "sleep", "train", "wake", "rollback", "bake", "test", "install", "check", "stop", "serve", "adapters", "forget", "assign", "pack", "unpack"] as const
+export const STEPS = ["prepare", "sleep", "train", "wake", "rollback", "abort", "bake", "test", "install", "check", "stop", "serve", "adapters", "forget", "assign", "pack", "unpack"] as const
 export type Step = (typeof STEPS)[number]
 
 export const BOX_STEPS = ["install", "check", "stop", "serve", "adapters", "forget", "assign", "pack", "unpack"] as const satisfies readonly Step[]
@@ -12,6 +12,7 @@ export const DEFAULT_STEP_MINUTES: Readonly<Record<Step, number>> = {
   train: 12 * 60,
   wake: 30,
   rollback: 30,
+  abort: 5,
   bake: 6 * 60,
   test: 24 * 60,
   install: 15,
@@ -33,13 +34,16 @@ export const RUN_VALUES = {
   AGENT_SLUG: "the name made safe for files and served model names",
   RUN_ID: "this run's id",
   RUN_KIND: "priming, nightly, continue (more epochs on a trained adapter), restore (serve an earlier adapter again) or bake",
-  DATASET: "the chat JSONL on this computer",
-  DATASET_NAME: "the dataset's file name",
+  EPOCH_FILE: "the epoch: the chat JSONL linked from the genome, on this computer",
+  EPOCH_FILE_NAME: "the epoch file's name",
+  GENE_MAP_FILE: "the gene map: which genes each line of the epoch was linked from, on this computer; kept beside the adapter for genome statistics",
+  GENE_MAP_FILE_NAME: "the gene map file's name: the epoch file's name with .genemap.json in place of .jsonl",
   ADAPTER: "this run's adapter name; for restore and bake, the adapter chosen; for forget, the adapter to delete",
   PREVIOUS_ADAPTER: "the adapter to serve if this run is rolled back, empty on the first run; for restore, the adapter chosen",
   INIT_ADAPTER: "the adapter training continues from, empty when training starts from the base weights",
-  ERASE_IDENTITY: "how strongly to erase the base model's own identity from the served adapter, from IDENTITY_STRENGTH; 0 when the colleague has not opted in",
-  UNLEARN: "the phrases the colleague should stop writing, as base64url of a JSON list; empty when the colleague has not opted in",
+  EPOCHS: "how many times this run goes over the epoch: the genome's train.epochs, or the count a run was started with",
+  ERASE_IDENTITY: "how strongly to erase the base model's own identity from the served adapter, from IDENTITY_STRENGTH; 0 when the genome's train.erase_identity is off",
+  UNLEARN: "the phrases the colleague should stop writing, as base64url of a JSON list; empty when the genome's train.unlearn lists none",
   OUTCOME: "the pattern of the words NovaClaw writes after a visceral, as base64url of a regular expression, so the trainer keeps them out of what is learned",
   OPERATOR_NAME: "the operator's name",
   TEST_TARGET: "for test, what is scored: base for the base model, else the adapter's name",
@@ -54,11 +58,12 @@ export const RUN_VALUES = {
 export type RunValue = keyof typeof RUN_VALUES
 
 export const STEP_ABOUT: Readonly<Record<Step, string>> = {
-  prepare: "copy the dataset where training can read it",
+  prepare: "copy the epoch where training can read it",
   sleep: "free the GPU, usually by stopping the serving engine",
-  train: "train the LoRA from the dataset, continuing from the previous adapter when there is one, into this run's adapter",
+  train: "train the LoRA from the epoch, continuing from the previous adapter when there is one, into this run's adapter",
   wake: "serve again with the new adapter",
   rollback: "serve again with the previous adapter",
+  abort: "stop what a cancelled or timed-out train or test step still runs on the GPU box; the box keeps those running on its own, so they outlive a lost connection (optional)",
   bake: "merge a proven adapter into the base weights for good, so later training starts from it (optional)",
   test: 'score the served model TEST_MODEL (the base when TEST_TARGET is base, else the adapter) on a benchmark; progress lines as in train, and one final {"event":"score","score":passed,"of":total,"benchmark":"name"} line (optional)',
   install: "copy the pipeline's files and pipeline.json onto the GPU box (optional)",
@@ -182,7 +187,6 @@ export const providerOf = (model: string): string => model.slice(0, model.indexO
 export const servedModelOf = (pipeline: Pipeline): string =>
   pipeline.servedModel === "" ? `${providerOf(pipeline.model)}/${mark("AGENT_SLUG")}` : pipeline.servedModel
 
-export const writerModelOf = (pipeline: Pipeline): string => pipeline.values["WRITER_MODEL"]?.trim() || pipeline.model
 
 export const manifestOf = (pipeline: Pipeline, entry: unknown): Record<string, unknown> => ({
   model: pipeline.model,

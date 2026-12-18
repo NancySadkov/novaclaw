@@ -9,8 +9,11 @@ const WINDOWS_RUNNABLE = new Set([".exe", ".com", ".bat", ".cmd"])
 
 interface Listing {
   readonly mtimeMs: number
+  readonly readAtMs: number
   readonly names: readonly string[]
 }
+
+const SETTLED_MS = 2_000
 
 const listings = new Map<string, Listing>()
 
@@ -31,11 +34,13 @@ export const namesIn = async (folder: string, platform: NodeJS.Platform = proces
   const folderStat = await statOf(folder)
   if (folderStat === undefined || !folderStat.isDirectory()) return []
   const known = listings.get(folder)
-  if (known !== undefined && known.mtimeMs === folderStat.mtimeMs) return known.names
+  if (known !== undefined && known.mtimeMs === folderStat.mtimeMs && known.readAtMs - known.mtimeMs > SETTLED_MS)
+    return known.names
+  const readAtMs = Date.now()
   const files = await readdir(folder).catch((): string[] => [])
   const named = await Promise.all(files.map((file) => commandName(file, platform, folder)))
   const names = named.filter((name): name is string => name !== undefined && COMMAND_NAME.test(name))
-  listings.set(folder, { mtimeMs: folderStat.mtimeMs, names })
+  listings.set(folder, { mtimeMs: folderStat.mtimeMs, readAtMs, names })
   return names
 }
 

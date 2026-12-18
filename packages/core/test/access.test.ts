@@ -128,6 +128,21 @@ describe("Access", () => {
     }),
   )
 
+  it.effect("the folders handed to code that touches files are the ones check enforces", () =>
+    Effect.gen(function* () {
+      yield* session({ id: "ses_officer", agent: "aris" })
+      yield* grant("aris", false)
+      const access = yield* Access.Service
+      const open = yield* access.folders(SessionV2.ID.make("ses_officer"))
+      expect(open).toMatchObject({ directory: project, full: false, folders: [project, Scratch.forAgent("aris")] })
+      expect(open.doors).toEqual(Access.pluginDoors(Global.Path.config))
+      for (const root of open.roots)
+        expect(Exit.isSuccess(yield* check({ need: "write", subjects: [path.join(root, "a.txt")] }))).toBe(true)
+      yield* grant("aris", true)
+      expect((yield* access.folders(SessionV2.ID.make("ses_officer"))).full).toBe(true)
+    }),
+  )
+
   it.effect("the plugin folder stays closed even with full access", () =>
     Effect.gen(function* () {
       yield* session({ id: "ses_officer", agent: "aris" })

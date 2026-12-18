@@ -18,33 +18,6 @@ export type CatalogModelStatus = typeof CatalogModelStatus.Type
 
 const USER_AGENT = `novaclaw/${InstallationChannel}/${InstallationVersion}/${Flag.NOVACLAW_CLIENT}`
 
-const CostTier = Schema.Struct({
-  input: Schema.Finite,
-  output: Schema.Finite,
-  cache_read: Schema.optional(Schema.Finite),
-  cache_write: Schema.optional(Schema.Finite),
-  tier: Schema.Struct({
-    type: Schema.Literal("context"),
-    size: Schema.Finite,
-  }),
-})
-
-const Cost = Schema.Struct({
-  input: Schema.Finite,
-  output: Schema.Finite,
-  cache_read: Schema.optional(Schema.Finite),
-  cache_write: Schema.optional(Schema.Finite),
-  tiers: Schema.optional(Schema.Array(CostTier)),
-  context_over_200k: Schema.optional(
-    Schema.Struct({
-      input: Schema.Finite,
-      output: Schema.Finite,
-      cache_read: Schema.optional(Schema.Finite),
-      cache_write: Schema.optional(Schema.Finite),
-    }),
-  ),
-})
-
 export const Model = Schema.Struct({
   id: Schema.String,
   name: Schema.String,
@@ -62,7 +35,6 @@ export const Model = Schema.Struct({
       }),
     ]),
   ),
-  cost: Schema.optional(Cost),
   limit: Schema.Struct({
     context: Schema.Finite,
     input: Schema.optional(Schema.Finite),
@@ -80,7 +52,6 @@ export const Model = Schema.Struct({
         Schema.Record(
           Schema.String,
           Schema.Struct({
-            cost: Schema.optional(Cost),
             provider: Schema.optional(
               Schema.Struct({
                 body: Schema.optional(Schema.Record(Schema.String, Schema.MutableJson)),

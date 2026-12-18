@@ -8,7 +8,6 @@ export const AgentDiaryTable = sqliteTable(
     text: text().notNull(),
     created: integer().notNull(),
     updated: integer().notNull(),
-    rewrite: integer({ mode: "boolean" }).notNull().default(false),
   },
   (table) => [primaryKey({ columns: [table.agent, table.day] })],
 )

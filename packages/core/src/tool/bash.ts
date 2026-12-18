@@ -3,6 +3,7 @@ export * as BashTool from "./bash"
 import path from "path"
 import { ToolFailure } from "@novaclaw/llm"
 import { ShellApproval } from "./shell-approval"
+import { Shell } from "../shell"
 import { Duration, Effect, Layer, Schema } from "effect"
 import { ChildProcess } from "effect/unstable/process"
 import { AgentConfigStore } from "../agent-config-store"
@@ -264,6 +265,8 @@ export const layer = Layer.effectDiscard(
                 (directory) =>
                   `Command argument references external directory ${path.join(directory, "*").replaceAll("\\", "/")}. Bash runs with host-user filesystem, process, and network authority; this scan is advisory only.`,
               )
+              const misreadDrive = Shell.driveMisread(commandText, shell)
+              if (misreadDrive !== undefined) warnings.push(misreadDrive)
 
               const approval = ShellApproval.analyze(commandText, shell)
               const background =

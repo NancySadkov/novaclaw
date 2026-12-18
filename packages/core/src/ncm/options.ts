@@ -21,6 +21,7 @@ export interface Options {
   readonly command?: (content: string) => CommandOutput | Promise<CommandOutput>
   readonly files?: Files
   readonly maxSteps?: number
+  readonly undefinedName?: (name: string, at: Omit<Failure, "message">) => void
 }
 
 export interface Failure {

@@ -20,11 +20,13 @@ const base = {
 const unusedAccess = {
   check: () => Effect.void,
   fullAccess: () => Effect.die("unused"),
+  folders: () => Effect.die("unused"),
 } as Access.Interface
 
 const colleagueStub = {
   deliver: () => Effect.die("unused"),
   deliverGroup: () => Effect.die("unused"),
+  promptAsOperator: () => Effect.die("unused"),
   hire: () => Effect.die("unused"),
   setSuperior: () => Effect.die("unused"),
   retire: () => Effect.die("unused"),
@@ -85,6 +87,26 @@ test("access checks stay in host services", async () => {
     },
   })
   expect(allowed).toMatchObject({ type: "access-result", outcome: "allowed" })
+})
+
+test("a worker's code that touches files gets the folders the host would allow, for its own session only", async () => {
+  const open: Access.Folders = { directory: "C:/project", full: false, folders: ["C:/project"], roots: ["C:/project"], doors: [] }
+  const access = {
+    ...unusedAccess,
+    folders: (sessionID: SessionSchema.ID) =>
+      sessionID === lease.sessionID ? Effect.succeed(open) : Effect.die("cross-session folder request"),
+  } as Access.Interface
+  const request = {
+    ...base,
+    type: "access-check" as const,
+    requestID: "rpc_folders",
+    input: { sessionID: lease.sessionID, need: "read" as const, subjects: [] },
+    folders: true as const,
+  }
+  expect(await handle({ access, message: request })).toMatchObject({ type: "access-result", outcome: "allowed", folders: open })
+  expect(await handle({ access, message: { ...request, generation: lease.generation - 1 } })).toMatchObject({ outcome: "rejected" })
+  const other = { ...request, input: { ...request.input, sessionID: SessionSchema.ID.make("ses_someone_else") } }
+  expect(await handle({ access, message: other })).toMatchObject({ outcome: "rejected" })
 })
 
 test("denial details survive while stale and cross-session requests fail closed", async () => {

@@ -5,31 +5,28 @@ import os from "node:os"
 import path from "node:path"
 import { Visceral } from "../src/visceral"
 import { VisceralTools } from "../src/visceral/tools"
-import { DatasetTemplate } from "../src/train/dataset-template"
-import * as TrainPersona from "../src/train/persona"
+import { Genome, GenomeLink, GenomeTemplate } from "../src/genome"
 import * as TrainRun from "../src/train/run"
 import { TEMPLATES } from "../src/train/templates"
+import { complete } from "./genome-fixture"
 
-const fallback = { agentName: "Elara", userName: "Nancy" }
 const SERVICE: Visceral.Words = { done: ["⟦ok⟧"], nothing: ["⟦none⟧"], failed: ["⟦failed⟧"] }
 
-const persona = (variables: readonly { readonly name: string; readonly value: string }[], replies: readonly string[]) => ({
-  format: TrainPersona.FORMAT,
+const persona = (variables: readonly { readonly name: string; readonly value: string }[], replies: readonly string[]) => complete({
+  format: Genome.FORMAT,
   name: "words",
-  exported: 1,
-  agent_name: "Elara",
-  user_name: "Nancy",
   variables,
-  conversations: replies.map((reply) => ({
-    messages: [
-      { role: "user", content: "Do it" },
-      { role: "assistant", content: reply },
-    ],
-  })),
+  sections: [
+    {
+      id: "skills",
+      kind: "skill",
+      segments: replies.map((reply) => ["system_prompt", "mate:Do it", `you:${reply}`]),
+    },
+  ],
 })
 
 const replies = (document: unknown): readonly string[] =>
-  ((document as { conversations: { messages: { content: string }[] }[] }).conversations ?? []).map((item) => item.messages[1]!.content)
+  (document as { sections: { segments: string[][] }[] }).sections[0]!.segments.map((segment) => segment.at(-1)!.slice("you:".length))
 
 describe("outcome words are a setting, not a constant", () => {
   test("a colleague's own words replace the defaults everywhere the harness writes an outcome", () => {
@@ -63,14 +60,14 @@ describe("outcome words are a setting, not a constant", () => {
   })
 })
 
-describe("a dataset names its outcome words once and marks where they go", () => {
+describe("a genome names its outcome words once and marks where they go", () => {
   test("each #<DONE_WORD> picks its own word from the list, the same way on every expansion", async () => {
     const document = persona(
       [{ name: "DONE_WORD", value: "Done. | All set. | Worked." }],
       Array.from({ length: 12 }, () => "~emotion Calm~ #<DONE_WORD> ~react ❤️~ #<DONE_WORD> Fine."),
     )
-    const first = await DatasetTemplate.expand(document, fallback)
-    const second = await DatasetTemplate.expand(document, fallback)
+    const first = await GenomeTemplate.expand(document)
+    const second = await GenomeTemplate.expand(document)
     expect(first).toEqual(second)
     if (!first.ok) throw new Error(first.error)
     const words = replies(first.document).flatMap((reply) => [...reply.matchAll(/~ ([^~]+?\.)(?= ~| Fine)/g)].map((match) => match[1]))
@@ -78,29 +75,29 @@ describe("a dataset names its outcome words once and marks where they go", () =>
     expect(new Set(words)).toEqual(new Set(["Done.", "All set.", "Worked."]))
   })
 
-  test("without its own lists a dataset gets the default words, and one word makes every outcome the same", async () => {
-    const plain = await DatasetTemplate.expand(persona([], ["~a~ #<DONE_WORD> ~b~ #<NOTHING_WORD> ~c~ #<FAILED_WORD> it broke."]), fallback)
+  test("without its own lists a genome gets the default words, and one word makes every outcome the same", async () => {
+    const plain = await GenomeTemplate.expand(persona([], ["~a~ #<DONE_WORD> ~b~ #<NOTHING_WORD> ~c~ #<FAILED_WORD> it broke."]))
     if (!plain.ok) throw new Error(plain.error)
     const reply = replies(plain.document)[0]!
     expect(reply).toMatch(new RegExp(`^~a~ ${Visceral.wordsPattern(Visceral.DONE_WORDS)} ~b~ ${Visceral.wordsPattern(Visceral.NOTHING_WORDS)} ~c~ ${Visceral.wordsPattern(Visceral.FAILED_LEADS)} it broke\\.$`))
-    const uniform = await DatasetTemplate.expand(persona([{ name: "DONE_WORD", value: "Success." }], ["~a~ #<DONE_WORD> ~b~ #<DONE_WORD>"]), fallback)
+    const uniform = await GenomeTemplate.expand(persona([{ name: "DONE_WORD", value: "Success." }], ["~a~ #<DONE_WORD> ~b~ #<DONE_WORD>"]))
     if (!uniform.ok) throw new Error(uniform.error)
     expect(replies(uniform.document)).toEqual(["~a~ Success. ~b~ Success."])
   })
 
-  test("a list a harness cannot write is refused when the dataset is read", async () => {
-    expect(await DatasetTemplate.expand(persona([{ name: "FAILED_WORD", value: "Oops: | bad`tick" }], ["~a~ #<FAILED_WORD> x."]), fallback)).toEqual({
+  test("a list a harness cannot write is refused when the genome is read", async () => {
+    expect(await GenomeTemplate.expand(persona([{ name: "FAILED_WORD", value: "Oops: | bad`tick" }], ["~a~ #<FAILED_WORD> x."]))).toEqual({
       ok: false,
       error: "variable FAILED_WORD: bad`tick holds a ~, a backtick, a | or a line break",
     })
   })
 
-  test("reading the dataset hands its words on, so training masks exactly what the harness will write", async () => {
+  test("reading the genome hands its words on, so training masks exactly what the harness will write", async () => {
     const folder = mkdtempSync(path.join(os.tmpdir(), "outcome-words-"))
     try {
       const file = path.join(folder, "set.json")
       writeFileSync(file, JSON.stringify(persona([{ name: "DONE_WORD", value: "⟦ok⟧" }], ["~a~ #<DONE_WORD> Fine."])))
-      const read = await TrainPersona.readExpanded(file, fallback)
+      const read = await GenomeLink.linkFile(file, { noThink: 0 })
       if (!read.ok) throw new Error(read.error)
       expect(read.words).toEqual({ ...Visceral.DEFAULT_WORDS, done: ["⟦ok⟧"] })
       expect(read.examples[0]!.messages.at(-1)!.content).toBe("~a~ ⟦ok⟧ Fine.")
@@ -122,7 +119,7 @@ describe("the trainer is handed the pattern instead of keeping its own copy", ()
     const python = Bun.which("python3") ?? Bun.which("python")
     if (python === null) return
     const lists = [["a"], ["ab"], ["abc"], ["That worked.", "Всё готово ✓"], ["x".repeat(41)]]
-    const encoded = lists.map((phrases) => TrainRun.unlearnValue({ unlearn: true, unlearnPhrases: phrases }))
+    const encoded = lists.map((phrases) => TrainRun.unlearnValue({ ...Genome.DEFAULT_TRAIN, unlearn: phrases }))
     expect(new Set(encoded.map((value) => value.length % 4)).size).toBeGreaterThan(1)
     const script = [
       "import base64, json, re, sys",

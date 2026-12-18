@@ -1,7 +1,8 @@
 export * as TrainTool from "./train"
 
+import { hostPath } from "../util/host-path"
 import { Directory } from "../util/directory"
-import { copyFileSync, readFileSync, rmSync } from "node:fs"
+import { copyFileSync, rmSync } from "node:fs"
 import path from "node:path"
 import { ToolFailure } from "@novaclaw/llm"
 import { Effect, Layer, Schema } from "effect"
@@ -17,12 +18,6 @@ import { Tools } from "./tools"
 export const name = "train"
 
 const Agent = Schema.String.pipe(Schema.optional)
-const Identity = Schema.Struct({
-  relation: Schema.optional(Schema.String),
-  addressOperatorAs: Schema.optional(Schema.String),
-  born: Schema.optional(Schema.String),
-  goal: Schema.optional(Schema.String),
-})
 
 export const Input = Schema.Union([
   Schema.Struct({ op: Schema.Literals(["status", "guide"]) }),
@@ -44,14 +39,12 @@ export const Input = Schema.Union([
     model: Schema.optional(Schema.String),
     sleepAt: Schema.optional(Schema.NullOr(Schema.String)),
     enabled: Schema.optional(Schema.Boolean),
-    identity: Schema.optional(Identity),
   }),
   Schema.Struct({ op: Schema.Literal("plan_remove"), agent: Agent }),
   Schema.Struct({
     op: Schema.Literal("run"),
     agent: Agent,
-    kind: Schema.Literals(["priming", "nightly", "write"]),
-    materials: Schema.optional(Schema.Array(Schema.Struct({ topic: Schema.String, file: Schema.String }))),
+    kind: Schema.Literals(["priming", "nightly"]),
   }),
   Schema.Struct({ op: Schema.Literal("run_get"), runId: Schema.String }),
   Schema.Struct({ op: Schema.Literal("cancel"), runId: Schema.String }),
@@ -76,12 +69,12 @@ export const Input = Schema.Union([
 export const Output = Schema.String
 
 export const description =
-  "LoRA sleep training of your own model from personality, diary and day's conversations. " +
+  "LoRA sleep training of your own model from your genome: sections of conversations (identity, skills, opinions, memories) linked into an epoch. " +
   "Trainable model: model with pipeline (GPU box shell steps: install, check, stop, serve, prepare, sleep, train, wake, verify, rollback, bake). " +
   "Plan: trainable model plus nightly sleep time; run: one training. " +
   "Ops: status (models, health, plans, runs, templates); guide (pipeline how-to); pipeline_get, pipeline_set, pipeline_from_template, pipeline_remove; " +
   "pipeline_check (box ready); pipeline_box (install files on box, stop, serve); pipeline_discover (read box's pipeline by ssh host); " +
-  "plan_set (model: trainable model); plan_remove; run (priming first, then nightly; write saves fresh personality set for review, no training); run_get; cancel; " +
+  "plan_set (model: trainable model); plan_remove; run (priming first, then nightly); run_get; cancel; " +
   "lora (colleague's live adapter, candidate, fallback, all adapters); lever; " +
   "lora_save (colleague's adapter, default live, plus its training set to a .nova-lora.zip at absolute file); " +
   "lora_load (onto colleague: a .nova-lora.zip file, or adapter another colleague trained on same base model; copied, made live, previous kept for undo). " +
@@ -90,12 +83,11 @@ export const description =
   "undo (bad training live: serve previous adapter, or base after first training; training paused), " +
   "fork (stable adapter live, nights train candidates), training (on/off), selfAccess (colleague may manage own training). " +
   "You manage own training unless superior revoked it, and that of officers below you; lora_save and lora_load never on your own LoRA; only Nova sets up, removes, installs, stops or serves pipelines (they run commands on this computer). " +
-  "#<OPERATOR_NAME> manages trainable models in Settings > Models, colleague training in its Train tab"
+  "#<OPERATOR_NAME> manages trainable models in Settings > Models, colleague training and genome in its Genome tab"
 
 export const metadata = { description, input: Input, output: Output, sideEffect: "external-unknown" } as const
 
 const failure = (message: string) => new ToolFailure({ message })
-export const MATERIAL_LIMIT = 200_000
 
 export const GUIDE = [
   "A pipeline belongs to one model, its trainable model, named provider/model. It is JSON: {about, setup, steps, values, servedModel, stepMinutes}; " +
@@ -105,19 +97,16 @@ export const GUIDE = [
   "Commands are NCM templates run on the instance host (reach the GPU box with ssh). They can use these values:",
   ...Object.entries(RUN_VALUES).map(([value, about]) => `- ${mark(value)}: ${about}`),
   "and every key in values.",
-  "values holds your own UPPER_SNAKE_CASE settings, for example HOST, BASE, PORT. Optional knobs NovaClaw reads: " +
-    "PRIMING_EXAMPLES (120), RECOLLECTIONS_PER_PAGE (8), LESSON_EXAMPLES (24 per part), LESSON_CHUNK_CHARS (6000, the size of one part), REHEARSAL_SHARE (0.5), and WRITER_BODY " +
-    '(extra JSON for the dataset-writing request, e.g. {"chat_template_kwargs":{"enable_thinking":false}}).',
-  `servedModel is the provider/model to switch you to once verify passes; empty means the trainable model's provider with ${mark("AGENT_SLUG")}, e.g. 192.168.1.105:8010/${mark("AGENT_SLUG")}. ` +
-    "WRITER_MODEL, when set, names the model that writes the dataset; otherwise the trainable model itself writes it.",
+  "values holds your own UPPER_SNAKE_CASE settings, for example HOST, BASE, PORT.",
+  `servedModel is the provider/model to switch you to once verify passes; empty means the trainable model's provider with ${mark("AGENT_SLUG")}, e.g. 192.168.1.105:8010/${mark("AGENT_SLUG")}.`,
   "install, check, stop and serve act on the GPU box without a colleague: they see the values plus MODEL, BOX_DIR and MANIFEST. " +
     "install should copy BOX_DIR (which holds pipeline.json) to ~/train/rig on the box, so pipeline_discover finds it there later.",
   'A step reports progress by printing JSON lines like {"event":"progress","progress":0.42,"loss":1.3}; a non-zero exit fails the step. ' +
     "If train, wake or verify fails, is cancelled or runs out of time, rollback runs and you keep your previous adapter. " +
     "Ending a step ends only the command on this computer: whatever it started on another machine (a trainer behind ssh) keeps running, " +
     "so rollback, wake and train must first stop leftover work there.",
-  "The dataset is chat JSONL ({\"messages\":[...]}). Priming teaches who you are; nightly adds the new diary pages with their dates " +
-    "and order, what you learned in conversations, and a rehearsal of earlier nights.",
+  "You learn from your genome: a folder of genes, one file per section (identity, skills, opinions, memories), that NovaClaw links into an epoch, " +
+    "the chat JSONL ({\"messages\":[...]}) the train step reads from " + mark("EPOCH_FILE") + ". Sections that are off are left out.",
 ].join("\n")
 
 const runLine = (run: TrainStore.Run): string =>
@@ -156,7 +145,7 @@ export const layer = Layer.effectDiscard(
                       : status.plans.map(
                           (plan) =>
                             `- ${plan.agentName} (${plan.agent}): trains on ${plan.model}, sleeps at ${plan.sleepAt ?? "no set time"}, ` +
-                            `adapter ${plan.adapter ?? "none yet"}, trained through ${plan.trainedThrough ?? "nothing yet"}${plan.enabled ? "" : ", paused"}`,
+                            `adapter ${plan.adapter ?? "none yet"}${plan.enabled ? "" : ", paused"}`,
                         )),
                     ...(status.active === undefined ? [] : [`Running now: ${runLine(status.active)}`]),
                     "Recent runs:",
@@ -228,7 +217,6 @@ export const layer = Layer.effectDiscard(
                       ...(input.model === undefined ? {} : { model: input.model }),
                       ...(input.sleepAt === undefined ? {} : { sleepAt: input.sleepAt }),
                       ...(input.enabled === undefined ? {} : { enabled: input.enabled }),
-                      ...(input.identity === undefined ? {} : { identity: input.identity }),
                     })
                     if (!planned.ok) return yield* failure(`Plan not saved: ${planned.error}`)
                     return `Plan saved for ${agent}: trains on ${planned.plan.model}, sleeps at ${planned.plan.sleepAt ?? "no set time"}.`
@@ -240,17 +228,7 @@ export const layer = Layer.effectDiscard(
                   }
                   case "run": {
                     const agent = yield* agentOf(input.agent)
-                    const materials = []
-                    for (const material of input.materials ?? []) {
-                      if (!path.isAbsolute(material.file)) return yield* failure(`Give the material file as an absolute path: ${material.file}`)
-                      const file = material.file
-                      try {
-                        materials.push({ topic: material.topic, text: readFileSync(file, "utf8").slice(0, MATERIAL_LIMIT) })
-                      } catch {
-                        return yield* failure(`Could not read ${file}.`)
-                      }
-                    }
-                    const begun = yield* train.start({ agent, kind: input.kind, materials })
+                    const begun = yield* train.start({ agent, kind: input.kind })
                     if ("refused" in begun) return yield* failure(begun.refused)
                     return `Run ${begun.run.id} queued: ${input.kind} for ${agent}. It starts within seconds when no other run is going; follow it with run_get.`
                   }
@@ -277,32 +255,33 @@ export const layer = Layer.effectDiscard(
                       `sleep training ${lora.training ? "on" : "paused"}; ${lora.forked ? "forked (nights train candidates)" : "not forked"}; ${lora.selfAccess ? "may manage its own training" : "may not manage its own training"}`,
                       `restore ${lora.canRestore ? "possible" : "impossible (the pipeline has no rollback step)"}; bake ${lora.canBake ? "possible" : "impossible (the pipeline has no bake step)"}`,
                       "adapters, newest first:",
-                      ...(lora.adapters.length === 0 ? ["- none yet"] : lora.adapters.map((adapter) => `- ${adapter.name}${adapter.coversTo === undefined ? "" : `, trained through ${adapter.coversTo}`}`)),
+                      ...(lora.adapters.length === 0 ? ["- none yet"] : lora.adapters.map((adapter) => `- ${adapter.name}`)),
                     ].join("\n")
                   }
                   case "lora_save":
                   case "lora_load": {
                     const agent = yield* agentOf(input.agent)
+                    const file = input.file === undefined ? undefined : hostPath(input.file)
                     if (agent === self) return yield* failure("Nothing changed: a colleague does not save or load its own LoRA; ask your superior or the operator.")
                     if (input.op === "lora_save") {
-                      if (!path.isAbsolute(input.file)) return yield* failure(`Give file as an absolute path: ${input.file}`)
+                      if (file === undefined || !path.isAbsolute(file)) return yield* failure(`Give file as an absolute path: ${file}`)
                       const adapter = input.adapter ?? (yield* train.lora(agent))?.live
                       if (adapter === undefined) return yield* failure(`${agent} has no live adapter; name one with adapter.`)
                       const exported = yield* train.exportLora(agent, adapter)
                       if (!exported.ok) return yield* failure(`Not saved: ${exported.error}`)
                       try {
-                        Directory.ensureSync(path.dirname(input.file))
-                        copyFileSync(exported.file, input.file)
+                        Directory.ensureSync(path.dirname(file))
+                        copyFileSync(exported.file, file)
                       } catch (error) {
-                        return yield* failure(`Not saved: could not write ${input.file}: ${error instanceof Error ? error.message : String(error)}`)
+                        return yield* failure(`Not saved: could not write ${file}: ${error instanceof Error ? error.message : String(error)}`)
                       } finally {
                         rmSync(exported.file, { force: true })
                       }
-                      return `${agent}'s ${adapter} and its training set are saved to ${input.file}.`
+                      return `${agent}'s ${adapter} and its training set are saved to ${file}.`
                     }
-                    if ((input.file === undefined) === (input.adapter === undefined)) return yield* failure("Give exactly one of file (a .nova-lora.zip) or adapter (another colleague's adapter).")
-                    if (input.file !== undefined && !path.isAbsolute(input.file)) return yield* failure(`Give file as an absolute path: ${input.file}`)
-                    const pulled = yield* train.loadLora(agent, input.file !== undefined ? { kind: "file", file: input.file } : { kind: "adapter", adapter: input.adapter! })
+                    if ((file === undefined) === (input.adapter === undefined)) return yield* failure("Give exactly one of file (a .nova-lora.zip) or adapter (another colleague's adapter).")
+                    if (file !== undefined && !path.isAbsolute(file)) return yield* failure(`Give file as an absolute path: ${file}`)
+                    const pulled = yield* train.loadLora(agent, file !== undefined ? { kind: "file", file: file } : { kind: "adapter", adapter: input.adapter! })
                     if (!pulled.ok) return yield* failure(`Nothing changed: ${pulled.error}`)
                     return pulled.run === undefined ? `${agent}: ${pulled.message}.` : `${agent}: ${pulled.message}; run ${pulled.run.id} is queued, follow it with run_get.`
                   }

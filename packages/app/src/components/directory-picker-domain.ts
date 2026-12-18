@@ -21,10 +21,11 @@ export function pickerSearchEntries<T extends { type: "file" | "directory" }>(
   return mode === "directory" ? nodes.filter((node) => node.type === "directory") : [...nodes]
 }
 
-export function pickerMode(mode: "directory" | "file", base?: string) {
+export function pickerMode(mode: "directory" | "file", base?: string, files?: readonly string[]) {
   if (mode === "file") {
     return {
       includeFiles: true,
+      accepts: (_name: string) => true,
       action: "file" as const,
       entries(parent: string, nodes: ReadonlyArray<{ name: string; type: "file" | "directory" }>) {
         return treeEntries(parent, nodes)
@@ -41,13 +42,15 @@ export function pickerMode(mode: "directory" | "file", base?: string) {
       },
     }
   }
+  const accepts = (name: string) => files?.some((extension) => name.toLowerCase().endsWith(extension.toLowerCase())) ?? false
   return {
-    includeFiles: false,
+    includeFiles: files !== undefined,
+    accepts,
     action: "directory" as const,
     entries(parent: string, nodes: ReadonlyArray<{ name: string; type: "file" | "directory" }>) {
       return treeEntries(
         parent,
-        nodes.filter((node) => node.type === "directory"),
+        nodes.filter((node) => node.type === "directory" || accepts(node.name)),
       )
     },
     navigation(path: string) {
@@ -58,6 +61,7 @@ export function pickerMode(mode: "directory" | "file", base?: string) {
       return selected || (root ? nativePickerPath(root) : undefined)
     },
     selection(root: string, path: string) {
+      if (!path.endsWith("/") && accepts(path)) return nativePickerPath(absoluteTreePath(root, path))
       return selectedTreePath(root, path, "directory")
     },
   }
@@ -293,6 +297,15 @@ export function pickerRoot(input: string) {
   if (value.startsWith("/")) return "/"
   if (/^[A-Za-z]:\//.test(value)) return value.slice(0, 3)
   return ""
+}
+
+export function pickerTypedFile(input: string) {
+  const value = trimPickerPath(input)
+  const parent = pickerParent(value)
+  if (parent === value) return
+  const name = value.slice(parent.length).replace(/^\/+/, "")
+  if (name === "" || name.includes("/")) return
+  return { parent, name }
 }
 
 export function pickerParent(input: string) {

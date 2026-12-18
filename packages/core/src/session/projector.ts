@@ -35,7 +35,6 @@ const encodeMessage = Schema.encodeSync(SessionMessage.Message)
 export class SessionAlreadyProjected extends Error {}
 
 type Usage = {
-  cost: number
   tokens: {
     input: number
     output: number
@@ -64,7 +63,6 @@ export function sessionRow(info: SessionSchema.Info): typeof SessionTable.$infer
     summary_to: info.summary?.to,
     summary_complete: info.summary?.complete,
     metadata: info.metadata,
-    cost: info.cost ?? 0,
     tokens_input: (info.tokens ?? { input: 0 }).input,
     tokens_output: (info.tokens ?? { output: 0 }).output,
     tokens_reasoning: (info.tokens ?? { reasoning: 0 }).reasoning,
@@ -82,7 +80,6 @@ function applyUsage(db: DatabaseService, sessionID: SessionSchema.ID, value: Usa
   return db
     .update(SessionTable)
     .set({
-      cost: sql`${SessionTable.cost} + ${value.cost * sign}`,
       tokens_input: sql`${SessionTable.tokens_input} + ${value.tokens.input * sign}`,
       tokens_output: sql`${SessionTable.tokens_output} + ${value.tokens.output * sign}`,
       tokens_reasoning: sql`${SessionTable.tokens_reasoning} + ${value.tokens.reasoning * sign}`,
@@ -640,7 +637,6 @@ export const layer = Layer.effectDiscard(
       run(db, event).pipe(
         Effect.andThen(
           applyUsage(db, event.data.sessionID, {
-            cost: event.data.cost,
             tokens: {
               input: event.data.tokens.input,
               output: event.data.tokens.output,

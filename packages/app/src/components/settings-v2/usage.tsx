@@ -10,8 +10,6 @@ type Window = (typeof WINDOWS)[number] | undefined
 
 const number = (value: number) => Math.round(value).toLocaleString()
 
-const money = (value: number) => `$${value.toFixed(2)}`
-
 export const SettingsUsageV2: Component = () => {
   const language = useLanguage()
   const server = useServer()
@@ -26,7 +24,7 @@ export const SettingsUsageV2: Component = () => {
   )
 
   const models = createMemo(() =>
-    Object.entries(summary()?.modelUsage ?? {}).sort(([, a], [, b]) => b.cost - a.cost || b.messages - a.messages),
+    Object.entries(summary()?.modelUsage ?? {}).sort(([, a], [, b]) => b.messages - a.messages),
   )
   const tools = createMemo(() =>
     Object.entries(summary()?.toolUsage ?? {})
@@ -86,8 +84,6 @@ export const SettingsUsageV2: Component = () => {
                       [
                         ["settings.usage.sessions", number(data().totalSessions)],
                         ["settings.usage.messages", number(data().totalMessages)],
-                        ["settings.usage.cost", money(data().totalCost)],
-                        ["settings.usage.costPerDay", money(data().costPerDay)],
                         ["settings.usage.tokensIn", number(data().totalTokens.input)],
                         ["settings.usage.tokensOut", number(data().totalTokens.output)],
                         ["settings.usage.cacheRead", number(data().totalTokens.cache.read)],
@@ -114,7 +110,7 @@ export const SettingsUsageV2: Component = () => {
                         <li class="flex justify-between gap-4" data-slot="usage-model">
                           <span class="text-v2-text-text-muted break-all">{id}</span>
                           <span class="text-v2-text-text-base tabular-nums whitespace-nowrap">
-                            {money(usage.cost)} · {number(usage.messages)}
+                            {number(usage.messages)}
                           </span>
                         </li>
                       )}

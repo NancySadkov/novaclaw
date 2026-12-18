@@ -6,6 +6,7 @@ import { Access } from "../../access"
 import { SessionComponentRegistry } from "../../session/component-registry"
 import { SessionExecutionAttempt } from "../../session/execution-attempt"
 import { SessionStore } from "../../session/store"
+import { ColleagueHandoff } from "../../session/colleague-handoff"
 import { ToolRegistry } from ".././registry"
 
 export const node = makeLocationNode({
@@ -13,7 +14,7 @@ name: "tool/session",
 layer: LazyBuiltin.layer({
 definition: new ToolDefinition({
   "name": "session",
-  "description": "Typed registry of session components. Ops: schema (kinds and exact JSON shape; start here when unsure), read (singleton or set member), list (all members of kind), set (validate, store), remove (clear; inheritance resumes). Read/list: any session in instance; prompt-bearing values need privileged approval. Set/remove: own session only, reject target. Component id only for set-valued kinds",
+  "description": "Typed registry of session components. Ops: schema (kinds and exact JSON shape; start here when unsure), read (singleton or set member), list (all members of kind), set (validate, store), remove (clear; inheritance resumes), prompt (instance operator only: write into a colleague's chat as its person would, outside the chain of command). Read/list: any session in instance; prompt-bearing values need privileged approval. Set/remove: own session only, reject target. Component id only for set-valued kinds",
   "inputSchema": {
     "anyOf": [
       {
@@ -213,6 +214,30 @@ definition: new ToolDefinition({
           "kind"
         ],
         "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "op": {
+            "type": "string",
+            "enum": [
+              "prompt"
+            ]
+          },
+          "colleague": {
+            "type": "string",
+            "description": "Colleague name or id"
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "op",
+          "colleague",
+          "text"
+        ],
+        "additionalProperties": false
       }
     ]
   },
@@ -253,5 +278,6 @@ deps: [
     Access.node,
     SessionStore.node,
     SessionExecutionAttempt.node,
+    ColleagueHandoff.node,
   ],
 })

@@ -143,7 +143,7 @@ describe("runner/llm.ts wiring", () => {
     expect(flat).toContain('deliverNudges(input.sessionID, handoff.agent, { type: "cut-reply",')
     expect(flat).toContain("values: { CUT_REPLY: truncation.message },")
     expect(runnerSource.split("truncation.message").length - 1).toBe(1)
-    expect(runnerSource).toContain('yield* Steering.inject(db, events, { sessionID, reason: "nudge", text: Nudge.prompt(nudge, event) })')
+    expect(runnerSource).toContain("yield* Senses.feel(db, sessionID, { source: `${Senses.NUDGE_PREFIX}${nudge.id}`, text: Nudge.prompt(nudge, event) })")
     expect(steeringSource).toContain("applySteerProvenance(injection.text)")
   })
 

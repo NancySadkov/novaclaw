@@ -124,7 +124,6 @@ describe("safe mode — the descriptor and the row inverse", () => {
       version: "0.0.0-test",
       title: "Safe mode fixture",
       location: { directory: "C:/tmp/safe-mode" } as SessionSchema.Info["location"],
-      cost: 0,
       tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
       time: { created: now, updated: now },
     }

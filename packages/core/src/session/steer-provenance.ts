@@ -35,7 +35,7 @@ export const spokenTo = (text: string, operatorName: string): string => {
 export const stripHarnessProvenance = (text: string) =>
   isHarnessNoticeText(text) ? text.slice(HARNESS_NOTICE_PREFIX.length) : text
 
-export { stripAutomatedEcho } from "./automated-echo"
+export { readerText, stripAutomatedEcho } from "./automated-echo"
 
 
 import type { SessionMessage } from "./message"

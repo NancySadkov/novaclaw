@@ -38,6 +38,8 @@ test("stamps the fenced session identity onto interaction requests", async () =>
   expect(sent?.sessionID).toBe(lease.sessionID)
   expect(sent?.type).toBe("access-check")
   if (sent?.type === "access-check") expect(sent.input.sessionID).toBe(lease.sessionID)
+  await capabilities.accessFolders(undefined)
+  expect(sent).toMatchObject({ type: "access-check", folders: true, input: { sessionID: lease.sessionID, subjects: [] } })
 })
 
 test("turns host rejection into a worker-visible error", async () => {

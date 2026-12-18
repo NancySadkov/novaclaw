@@ -62,11 +62,11 @@ const setup = (db: TrainStore.Db) =>
     yield* agents.setLayers("agt_child", [{ name: "Child" }])
     yield* TrainStore.savePlan(db, { agent: "agt_parent", model: MODEL, enabled: true, adapter: "parent-a" }, 0)
     yield* TrainStore.savePlan(db, { agent: "agt_child", model: MODEL, enabled: true, adapter: "child-a" }, 0)
-    const dataset = path.join(root, "parent-set.jsonl")
-    writeFileSync(dataset, '{"messages":[{"role":"user","content":"hi"}]}\n')
-    for (const [agent, adapter, kept] of [["agt_parent", "parent-a", dataset], ["agt_child", "child-a", undefined]] as const) {
+    const epoch = path.join(root, "parent-set.jsonl")
+    writeFileSync(epoch, '{"messages":[{"role":"user","content":"hi"}]}\n')
+    for (const [agent, adapter, kept] of [["agt_parent", "parent-a", epoch], ["agt_child", "child-a", undefined]] as const) {
       const run = yield* TrainStore.enqueue(db, { id: `tr_${adapter}`, agent, model: MODEL, kind: "nightly", started: 1, adapter })
-      yield* TrainStore.update(db, run.id, { state: "succeeded", finished: 2, loss: 0.37, validationLoss: 1.24, epochs: 2, examples: 343, ...(kept === undefined ? {} : { dataset: kept }) })
+      yield* TrainStore.update(db, run.id, { state: "succeeded", finished: 2, loss: 0.37, validationLoss: 1.24, epochs: 2, examples: 343, ...(kept === undefined ? {} : { epoch: kept }) })
     }
     return { root, box, weights }
   })
@@ -99,7 +99,7 @@ describe("a colleague's LoRA is saved, and loaded onto another colleague", () =>
           expect(existsSync(path.join(box, "serve-files", "parent-a"))).toBe(true)
           const record = (yield* TrainStore.runs(db, "agt_child", 10)).find((run) => run.kind === "import")!
           expect(record).toMatchObject({ state: "succeeded", adapter: copy, previousAdapter: "child-a", loss: 0.37, epochs: 2, examples: 343 })
-          expect(readFileSync(record.dataset!, "utf8")).toContain('"hi"')
+          expect(readFileSync(record.epoch!, "utf8")).toContain('"hi"')
           expect(pulled.run).toMatchObject({ kind: "restore", adapter: copy, state: "queued" })
         } finally {
           rmSync(root, { recursive: true, force: true })
@@ -118,7 +118,7 @@ describe("a colleague's LoRA is saved, and loaded onto another colleague", () =>
           expect(exported.filename).toBe(`parent-a${LoraPackage.EXTENSION}`)
           const opened = yield* Effect.promise(() => LoraPackage.open(exported.file))
           if (!opened.ok) throw new Error(opened.error)
-          expect(opened.manifest).toMatchObject({ adapter: "parent-a", model: MODEL, trainedBy: "Parent", loss: 0.37, examples: 343, dataset: "parent-set.jsonl" })
+          expect(opened.manifest).toMatchObject({ adapter: "parent-a", model: MODEL, trainedBy: "Parent", loss: 0.37, examples: 343, epoch: "parent-set.jsonl" })
           const pulled = yield* train.loadLora("agt_child", { kind: "file", file: exported.file })
           if (!pulled.ok) throw new Error(pulled.error)
           expect(pulled.message).toContain("parent-a (trained by Parent) from a saved file")

@@ -3,7 +3,7 @@ import * as Timestamp from "@novaclaw/schema/time"
 import { Emotion } from "@novaclaw/core/emotion"
 import { Sentence } from "@novaclaw/core/sentence"
 import { isAsidePart } from "@novaclaw/core/session/notice"
-import { stripAutomatedEcho } from "@novaclaw/core/session/steer-provenance"
+import { readerText } from "@novaclaw/core/session/steer-provenance"
 import { EXIT_PART, answerText, exitOutcome } from "@novaclaw/session-ui/v2/answer-text"
 
 export interface SpokenCandidate {
@@ -64,7 +64,7 @@ export function newSpeech(
     const finished = message.time?.completed !== undefined
     for (const [index, part] of parts.entries()) {
       if (part.type !== "text" || typeof part.text !== "string") continue
-      const written = stripAutomatedEcho(part.text)
+      const written = readerText(part.text)
       const key = `${message.id}:${index}`
       const from = Math.min(cursor.get(key) ?? 0, written.length)
       const movedOn = parts.slice(index + 1).some((later) => !isAsidePart(later))

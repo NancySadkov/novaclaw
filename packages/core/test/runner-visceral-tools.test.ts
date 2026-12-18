@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, test } from "bun:test"
+import { SessionNotice } from "@novaclaw/core/session/notice"
 import { Effect } from "effect"
 import { LLMEvent } from "@novaclaw/llm"
 import { Database } from "@novaclaw/core/database/database"
@@ -25,15 +26,16 @@ const reply = (id: string, text: string): LLMEvent[] => [
   LLMEvent.finish({ reason: "stop" }),
 ]
 
-const working = (visceralTools: boolean) => {
+const working = (visceralTools: boolean, written = "Checking. ~echo `hello there`~ and more") => {
   const harness = makeRunnerHarness({
-    turns: [reply("probe", "nce is Paris."), reply("t1", "Checking. ~echo `hello there`~ and more"), reply("t2", "It said hello.")] as never,
+    utilityTurns: [reply("probe", "nce is Paris.")] as never,
+    turns: [reply("t1", written), reply("t2", "It said hello.")] as never,
   })
   return drive(
     harness,
     Effect.gen(function* () {
       const { db } = yield* Database.Service
-      const settings = { visceralMode: true, visceralTools }
+      const settings = { visceralMode: true, visceralTools, toolClock: false }
       yield* (yield* AgentConfigStore.Service).setLayers(OFFICER, [
         new ConfigAgent.Info({ name: "Ada", kind: "agent", mode: "primary", ...settings }),
       ])
@@ -47,7 +49,7 @@ const working = (visceralTools: boolean) => {
       yield* db.update(SessionTable).set({ agent: OFFICER }).where(eq(SessionTable.id, HARNESS_SESSION)).run().pipe(Effect.orDie)
       const session = yield* SessionV2.Service
       yield* session.prompt({ sessionID: HARNESS_SESSION, prompt: Prompt.make({ text: "echo hello there" }), resume: false })
-      yield* resumeUntil(visceralTools ? "It said hello." : "and more")
+      yield* resumeUntil(visceralTools ? "It said hello." : written.slice(-8))
       return { harness, context: yield* session.context(HARNESS_SESSION) }
     }),
     `claim — tools as viscerals ${visceralTools}`,
@@ -74,7 +76,7 @@ describe("tools as viscerals through the real runner", () => {
     const sent = answering.messages
     const after = JSON.stringify(sent)
     expect(after).not.toContain("and more")
-    expect(sent.some((message) => message.role === "tool")).toBe(false)
+    expect(sent.some((message) => message.role === "tool" && !JSON.stringify(message).includes(`"name":"${SessionNotice.FELT_TOOL}"`))).toBe(false)
     const outcome = sent.findIndex((message) => message.role === "user" && JSON.stringify(message.content).includes("~echo~ Output:"))
     expect(outcome, "the output arrives as its own message, not as the officer's words").toBeGreaterThan(0)
     expect(JSON.stringify(sent[outcome]!.content)).toContain("hello there")
@@ -84,6 +86,38 @@ describe("tools as viscerals through the real runner", () => {
     const opened = harness.requests.at(-1)!.messages.at(-1)!
     expect(opened.role, "a reply that ends on words alone goes on from an opened visceral").toBe("assistant")
     expect(JSON.stringify(opened.content)).toContain(JSON.stringify(`It said hello.${ReasoningBudget.ACT_PREFILL}`).slice(1, -1))
+  })
+
+  test("a bracketed call over several lines reaches the tool with its quote marks", async () => {
+    const { context } = await working(true, "Checking.\n\n~echo(\nsay 'hi' and \"bye\"\n)~")
+    const tools = context.flatMap((message) => (message.type === "assistant" ? message.content : [])).filter((part) => part.type === "tool")
+    expect(tools.map((part) => [part.name, part.type === "tool" ? part.state.status : "", part.type === "tool" ? part.state.input : {}])).toEqual([
+      ["echo", "completed", { text: `say 'hi' and "bye"` }],
+    ])
+  })
+
+  test("a bracketed call left open is answered with why it did not run", async () => {
+    const { harness } = await working(true, "Checking.\n\n~echo(\nsay hi")
+    const answered = JSON.stringify(harness.requests.map((request) => request.messages))
+    expect(answered).toContain("the call was never closed")
+  })
+
+  test("a reply that ends on a call missing its closing backtick runs the tool and the turn goes on", async () => {
+    const { harness, context } = await working(true, "\n\n~echo `hello there~")
+    const tools = context.flatMap((message) => (message.type === "assistant" ? message.content : [])).filter((part) => part.type === "tool")
+    expect(tools.map((part) => [part.name, part.type === "tool" ? part.state.status : "", part.type === "tool" ? part.state.input : {}])).toEqual([
+      ["echo", "completed", { text: "hello there" }],
+    ])
+    const shown = context.flatMap((message) => (message.type === "assistant" ? message.content : [])).filter((part) => part.type === "text")
+    expect(JSON.stringify(shown)).not.toContain("~echo")
+    expect(JSON.stringify(harness.requests.map((request) => request.messages))).toContain("hello there")
+  })
+
+  test("a call whose quote never closed before prose is answered with why, not shown as the reply", async () => {
+    const { harness, context } = await working(true, "\n\n~echo `hello there~\n\nThat should do it.")
+    const shown = context.flatMap((message) => (message.type === "assistant" ? message.content : [])).filter((part) => part.type === "text")
+    expect(JSON.stringify(shown)).not.toContain("~echo")
+    expect(JSON.stringify(harness.requests.map((request) => request.messages))).toContain("a quote in it was never closed")
   })
 
   test("off, the tools stay provider-native and ~echo~ is only words", async () => {

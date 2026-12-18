@@ -5,6 +5,7 @@ const ICONS: Readonly<Record<string, IconName>> = {
   bash: "terminal",
   bash_jobs: "terminal",
   colleague: "chats",
+  compaction: "collapse",
   community: "community",
   computer: "window-cursor",
   configure: "settings-gear",

@@ -1,11 +1,13 @@
 export * as ApplyPatchTool from "./apply-patch"
 
+import { FailureCause } from "./failure-cause"
 import { ToolFailure } from "@novaclaw/llm"
 import { FileDiff } from "@novaclaw/schema/file-diff"
 import { createTwoFilesPatch, diffLines } from "diff"
 import { Effect, Layer, Schema } from "effect"
 import { makeLocationNode } from "../effect/app-node"
 import { FileMutation } from "../file-mutation"
+import { FileObservation } from "../file-observation"
 import { FSUtil } from "../fs-util"
 import { LocationMutation } from "../location-mutation"
 import { Patch } from "../patch"
@@ -65,6 +67,7 @@ export const layer = Layer.effectDiscard(
     const tools = yield* Tools.Service
     const mutation = yield* LocationMutation.Service
     const files = yield* FileMutation.Service
+    const observations = yield* FileObservation.Service
     const fs = yield* FSUtil.Service
     const access = yield* Access.Service
 
@@ -78,12 +81,12 @@ export const layer = Layer.effectDiscard(
           toModelOutput: ({ output }) => [{ type: "text", text: toModelOutput(output) }],
           execute: (input, context) => {
             const applied: Array<typeof Applied.Type> = []
-            const fail = (path: string) => {
+            const fail = (path: string, error: unknown) => {
               const prefix =
                 applied.length === 0
                   ? `Unable to apply patch at ${displayPath(path)}`
                   : `Patch partially applied before failing at ${displayPath(path)}. Applied: ${applied.map((item) => displayPath(item.resource)).join(", ")}`
-              return new ToolFailure({ message: prefix })
+              return new ToolFailure({ message: FailureCause.sentence(prefix, error) })
             }
             return Effect.gen(function* () {
               if (!input.patchText.trim()) return yield* new ToolFailure({ message: "patchText is required" })
@@ -121,7 +124,7 @@ export const layer = Layer.effectDiscard(
                     })
                     return
                   }
-                  if ((yield* fs.stat(target.canonical)).type !== "File") yield* fail(hunk.path)
+                  if ((yield* fs.stat(target.canonical)).type !== "File") yield* fail(hunk.path, new Error(`${displayPath(hunk.path)} is not a file`))
                   const source = yield* fs.readFile(target.canonical)
                   const original = new TextDecoder("utf-8", { ignoreBOM: true }).decode(source)
                   const before = original.replace(/^\uFEFF/, "")
@@ -138,7 +141,7 @@ export const layer = Layer.effectDiscard(
                     before,
                     after: update.content,
                   })
-                }).pipe(Effect.mapError(() => fail(hunk.path)))
+                }).pipe(Effect.mapError((error) => fail(hunk.path, error)))
               }
 
               const patchFiles = prepared.map(patchFile)
@@ -168,7 +171,10 @@ export const layer = Layer.effectDiscard(
                       content: change.content,
                     })
                     applied.push({ type: change.type, resource: result.resource, target: result.target })
-                  }).pipe(Effect.mapError(() => fail(change.path))),
+                  }).pipe(
+                    Effect.tap(() => observations.wrote({ sessionID: context.sessionID, messageID: context.assistantMessageID, target: change.target })),
+                    Effect.mapError((error) => fail(change.path, error)),
+                  ),
                 { discard: true },
               )
               return { applied, files: patchFiles }
@@ -177,7 +183,7 @@ export const layer = Layer.effectDiscard(
                 if (error instanceof ToolFailure) return error
                 const denial = Access.denialMessage(error)
                 if (denial) return new ToolFailure({ message: denial })
-                return fail("patch")
+                return fail("patch", error)
               }),
             )
           },
@@ -190,7 +196,7 @@ export const layer = Layer.effectDiscard(
 export const node = makeLocationNode({
   name: "tool/apply-patch",
   layer,
-  deps: [ToolRegistry.node, LocationMutation.node, FileMutation.node, FSUtil.node, Access.node],
+  deps: [ToolRegistry.node, LocationMutation.node, FileMutation.node, FileObservation.node, FSUtil.node, Access.node],
 })
 
 function patchFile(change: Prepared): typeof FileDiff.Info.Type {

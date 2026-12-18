@@ -27,6 +27,7 @@ import {
   displayPickerPath,
   pickerParent,
   pickerRoot,
+  pickerTypedFile,
 } from "./directory-picker-domain"
 import { DividerV2 } from "@novaclaw/ui/v2/divider-v2"
 import { useFilesystemOperations, type FilesystemTarget } from "./filesystem-operations"
@@ -39,6 +40,7 @@ interface DialogSelectDirectoryV2Props {
   onSelect: (result: string | string[] | null) => void
   server: ServerConnection.Any
   mode?: "directory" | "file"
+  files?: readonly string[]
   start?: string
 }
 
@@ -47,7 +49,7 @@ export function DialogSelectDirectoryV2(props: DialogSelectDirectoryV2Props) {
   const { sync, sdk } = global.ensureServerCtx(props.server)
   const dialog = useDialog()
   const language = useLanguage()
-  const policy = pickerMode(props.mode ?? "directory", props.start)
+  const policy = pickerMode(props.mode ?? "directory", props.start, props.files)
   const action = {
     file: language.t("dialog.directory.action.selectFile"),
     directory: language.t("dialog.directory.action.selectFolder"),
@@ -175,7 +177,7 @@ export function DialogSelectDirectoryV2(props: DialogSelectDirectoryV2Props) {
       .catch(() => [])
     const results = [
       ...directories,
-      ...files.map((path) => ({ absolute: absoluteTreePath(root(), path), type: "file" as const })),
+      ...files.filter((path) => policy.accepts(path)).map((path) => ({ absolute: absoluteTreePath(root(), path), type: "file" as const })),
     ]
     return {
       query: value,
@@ -231,8 +233,24 @@ export function DialogSelectDirectoryV2(props: DialogSelectDirectoryV2Props) {
     tree?.resetPaths([])
     const valid = await load("", token)
     if (!activeTreeNavigation(token, navigation)) return
+    if (!valid && policy.includeFiles && (await selectTypedFile(value, token))) return
     setRootValid(valid)
     setLoading(false)
+  }
+
+  async function selectTypedFile(value: string, token: number) {
+    const typed = pickerTypedFile(value)
+    if (!typed) return false
+    const nodes = await sdk.client.v2.directory
+      .browse({ directory: typed.parent })
+      .then((result) => result.data)
+      .catch(() => undefined)
+    if (!activeTreeNavigation(token, navigation)) return true
+    if (!nodes?.some((node) => node.type === "file" && node.name === typed.name && policy.accepts(node.name))) return false
+    await navigate(typed.parent)
+    setInput(displayPickerPath(value, value, home()))
+    setSelected(policy.selection(root(), pickerFileSearchQuery(root(), value, home())) ?? "")
+    return true
   }
 
   function complete() {
@@ -657,7 +675,7 @@ export function DialogSelectDirectoryV2(props: DialogSelectDirectoryV2Props) {
           {language.t("common.cancel")}
         </ButtonV2>
         <ButtonV2 variant="contrast" disabled={!policy.result(root(), selected(), rootValid())} onClick={resolve}>
-          {action[policy.action]}
+          {action[policy.accepts(policy.result(root(), selected(), rootValid()) ?? "/") ? "file" : policy.action]}
         </ButtonV2>
       </DialogFooter>
     </Dialog>

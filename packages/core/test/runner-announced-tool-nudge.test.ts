@@ -7,7 +7,7 @@ import { Nudge } from "@novaclaw/core/nudge"
 import { SessionV2 } from "@novaclaw/core/session"
 import { SessionTable } from "@novaclaw/core/session/sql"
 import { Prompt } from "@novaclaw/core/session/prompt"
-import { HARNESS_SESSION, completeTurn, drive, makeRunnerHarness } from "./fixture/runner-harness"
+import { HARNESS_SESSION, completeTurn, drive, heard, makeRunnerHarness } from "./fixture/runner-harness"
 
 
 const announcedFinish = (id: string): LLMEvent[] =>
@@ -55,7 +55,7 @@ const runShape = async (label: string, pureChat: boolean) => {
     label,
   )
   return transcript.filter(
-    (message) => message.type === "user" && (message.text ?? "").includes(ANNOUNCED_TOOL_TEXT.slice(0, 40)),
+    (message) => heard(message) && (message.text ?? "").includes(ANNOUNCED_TOOL_TEXT.slice(0, 40)),
   )
 }
 

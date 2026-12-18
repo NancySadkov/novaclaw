@@ -1,5 +1,6 @@
 export * as BrowserTool from "./browser"
 
+import { WebAddress } from "../web/address"
 import { ToolFailure } from "@novaclaw/llm"
 import { Effect, Layer, Schema } from "effect"
 import { BrowserCdp } from "../browser/client"
@@ -129,18 +130,10 @@ const identifier = (input: typeof Input.Type): number => {
 const target = (input: typeof Input.Type): string => {
   const raw = (input.url ?? "").trim()
   if (raw === "") throw new Error("open needs a url")
-  let parsed: URL
-  try {
-    parsed = new URL(raw)
-  } catch {
-    throw new Error(`"${raw}" is not an absolute URL; give an address like https://example.com/`)
-  }
-  if (!["http:", "https:", "data:"].includes(parsed.protocol))
-    throw new Error(
-      `refusing a ${parsed.protocol} address. The browser may open http, https and data pages only: file: would read ` +
-        "this machine's disk without the file tools' permissions.",
-    )
-  return parsed.toString()
+  if (/^data:/i.test(raw)) return raw
+  const address = WebAddress.parse(raw)
+  if (!address.ok) throw new Error(address.reason)
+  return address.href
 }
 
 const pressed = (input: typeof Input.Type): string => {

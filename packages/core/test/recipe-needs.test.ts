@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test"
 import fs from "node:fs/promises"
 import path from "node:path"
 import { Recipe } from "@novaclaw/core/recipe"
+import { Shell } from "@novaclaw/core/shell"
 import { RecipeBuiltin } from "@novaclaw/core/recipe-builtin"
 import { tmpdir } from "./fixture/tmpdir"
 
@@ -36,10 +37,8 @@ describe("checkNeeds — ruling 2 lives in the `unknown` arm", () => {
     const [check] = Recipe.checkNeeds(["a C compiler"], nothing)
     expect(check!.status).toBe("absent")
     for (const candidate of ["cc", "gcc", "clang"]) expect(check!.looked).toContain(candidate)
-    expect(check!.looked).toContain("C:/soft/w64devkit/bin/gcc.exe")
-    expect(check!.looked).toContain("C:/msys64/mingw64/bin/gcc.exe")
-    expect(check!.looked).toContain("C:/mingw64/bin/gcc.exe")
-    expect(check!.looked).toContain("C:/TDM-GCC-64/bin/gcc.exe")
+    if (process.platform === "win32") expect(check!.looked).toContain(path.join(Shell.w64devkitRoot()!, "bin", "gcc.exe"))
+    expect(check!.looked.join(" ")).not.toMatch(/msys64|TDM-GCC|C:\/soft/)
   })
 
   test("a recognised fact the host satisfies is `present` and names what resolved", () => {

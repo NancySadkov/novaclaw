@@ -20,7 +20,8 @@ const messengerHeaderLine = (origin: Extract<Origin, { via: "messenger" }>): str
     origin.chatKind === undefined || origin.chatKind === "dm"
       ? "DM"
       : `${origin.chatKind}${origin.chatTitle ? ` "${origin.chatTitle}"` : ""}`
-  return `[via ${origin.driver} · from ${who} · ${where} · chat ${origin.chatID} · msg ${origin.messageID}]`
+  const first = origin.firstContact === true ? " · first contact, no history" : ""
+  return `[via ${origin.driver} · from ${who} · ${where} · chat ${origin.chatID} · msg ${origin.messageID}${first}]`
 }
 
 type AgentOrigin = Extract<Origin, { via: "agent" }>
@@ -38,6 +39,7 @@ export const headerLine = (origin: Origin | undefined): string => {
     return `[from ${relation} session ${origin.sessionID}${who}]`
   }
   if (origin.via === "swarm") return `[over the Swarm · from ${origin.name ?? "another instance"} · ${origin.from}]`
+  if (origin.via === "operator") return `[from the operator, ${origin.name}]`
   return messengerHeaderLine(origin)
 }
 
@@ -61,6 +63,7 @@ export const modelHeader = (origin: Origin | undefined): string => {
     return `[from parent agent session ${origin.sessionID}${label} — a delegated task, not your end user]\n`
   }
   if (origin.via === "swarm") return ""
+  if (origin.via === "operator") return `[from your operator, ${origin.name}]\n`
   const header = messengerHeaderLine(origin)
   if (origin.trust === "operator") return `${header}\n`
   const frame = origin.trust === "client" ? CLIENT_FRAME : AUDIENCE_FRAME
@@ -93,6 +96,7 @@ export const badge = (
     }
   }
   if (origin.via === "swarm") return { label: "via the Swarm", detail: origin.name ?? origin.from, tone: "audience" }
+  if (origin.via === "operator") return { label: `${origin.name}, the operator`, tone: "operator" }
   const where =
     origin.chatKind === undefined || origin.chatKind === "dm"
       ? origin.senderName

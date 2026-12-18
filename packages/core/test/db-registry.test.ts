@@ -122,7 +122,7 @@ describe("DbRegistry", () => {
   it.effect("🔴 no AGENT may read or change any colleague's memory through the registry; a developer still may", () =>
     Effect.gen(function* () {
       const { db } = yield* Database.Service
-      yield* Diary.store(db).remember("agt_00000000000000aa", "gate code 4417", Diary.DEFAULT_CAPS, Date.now())
+      yield* Diary.store(db).lay("agt_00000000000000aa", "gate code 4417", Date.now())
       for (const table of DbRegistry.privateTables()) {
         const read = yield* DbRegistry.rows({ table, reader: "agent" }).pipe(Effect.flip)
         expect(read.message).toContain("own diary")

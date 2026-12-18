@@ -8,8 +8,34 @@ import { LLM, LLMEvent, Message, Model, Usage, type LLMRequest } from "@novaclaw
 import * as OpenAIChat from "@novaclaw/llm/protocols/openai-chat"
 import { ProviderDispatch } from "./provider-dispatch"
 import { generatedChars, outputCapChars, pulse, runForEach, type Pulse } from "./provider-stream-liveness"
+import { StallLabel } from "../../util/stall-label"
 
 describe("provider stream liveness", () => {
+  it.effect("a worker reading a long silent provider stream counts as waiting, never as wedged", () =>
+    Effect.gen(function* () {
+      const during: boolean[] = []
+      const source = Stream.concat(
+        Stream.fromEffect(Effect.sleep(Duration.seconds(90)).pipe(Effect.as("prefilled"))),
+        Stream.fromIterable(["held body", "more held body"]),
+      )
+      expect(StallLabel.waiting()).toBe(false)
+      const fiber = yield* runForEach(
+        source,
+        15_000,
+        () => during.length > 0,
+        () => Effect.sync(() => void during.push(StallLabel.waiting())),
+        600_000,
+        180_000,
+      ).pipe(Effect.forkScoped)
+      yield* TestClock.adjust(Duration.seconds(30))
+      expect(StallLabel.waiting()).toBe(true)
+      yield* TestClock.adjust(Duration.seconds(61))
+      expect(Exit.isSuccess(yield* Fiber.await(fiber))).toBe(true)
+      expect(during).toEqual([true, true, true])
+      expect(StallLabel.waiting()).toBe(false)
+    }),
+  )
+
   it.effect("🔴 a cold prefill longer than the gap bound is not a stall: only the prefill bound governs it", () =>
     Effect.gen(function* () {
       const source = Stream.concat(

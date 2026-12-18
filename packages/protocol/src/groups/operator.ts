@@ -4,6 +4,7 @@ import { InvalidRequestError } from "../errors"
 
 export const OperatorState = Schema.Struct({
   name: Schema.String,
+  agent: Schema.String,
   birthdate: Schema.optional(Schema.String),
   about: Schema.optional(Schema.String),
   shared: Schema.Boolean,
@@ -33,6 +34,7 @@ export const OperatorGroup = HttpApiGroup.make("server.operator")
         about: Schema.optional(Schema.NullOr(Schema.String)),
         shared: Schema.optional(Schema.Boolean),
         accountName: Schema.optional(Schema.NullOr(Schema.String)),
+        agent: Schema.optional(Schema.String),
       }),
       success: OperatorState,
       error: InvalidRequestError,
@@ -44,7 +46,9 @@ export const OperatorGroup = HttpApiGroup.make("server.operator")
           "Sets the birthdate (yyyy-mm-dd), the about text, and whether colleagues may read them with the profile " +
           "tool. An empty or null value clears a fact. accountName is the full name on the operating-system account " +
           "of the desktop client running on this server's computer, reported by that client; it names the operator only " +
-          "until they enter a name. Rename the operator through the owner colleague's config.",
+          "until they enter a name. Rename the operator through the owner colleague's config. agent hands the operator " +
+          "status to that colleague, or back to owner, the person; there is one operator per instance. The operator " +
+          "may write straight into any colleague's chat, as the person does, instead of asking through the chain of command.",
       }),
     ),
   )

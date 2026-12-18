@@ -6,6 +6,7 @@ import { SessionMessage } from "@novaclaw/core/session/message"
 import { SessionNotice } from "@novaclaw/core/session/notice"
 import { toLLMMessages } from "@novaclaw/core/session/runner/to-llm-message"
 import { Visceral } from "@novaclaw/core/visceral"
+import { Touch } from "@novaclaw/core/visceral/touch"
 
 const created = DateTime.makeUnsafe(0)
 const MODEL = { id: ModelV2.ID.make("glm"), providerID: ProviderV2.ID.make("xfield") }
@@ -75,15 +76,15 @@ describe("the prompt says how a sensation arrives and that only the visceral tou
   const section = (flags: Partial<Visceral.Enabled>) => Visceral.promptSection(Visceral.enabled({ ...Visceral.NONE, ...flags }), "Nancy")!
 
   test("a sensation arrives mid-thought, so feel is never taught as something to write", () => {
-    expect(section({ touch: true })).toContain("Touch to you arrives mid-thought as *")
+    expect(section({ touch: Touch.PALETTE })).toContain("Touch to you arrives mid-thought as *")
     expect(section({ act: ["cover"] })).toContain("Events arrive mid-thought as *")
-    for (const flags of [{ touch: true }, { act: ["cover"] }, { emotion: true }]) {
+    for (const flags of [{ touch: Touch.PALETTE }, { act: ["cover"] }, { emotion: true }]) {
       expect(section(flags)).not.toContain("~feel")
       expect(section(flags)).not.toContain("feel result")
     }
   })
 
   test("the touch line says words alone touch nobody", () => {
-    expect(section({ touch: true })).toContain("Words alone touch nobody")
+    expect(section({ touch: Touch.PALETTE })).toContain("Words alone touch nobody")
   })
 })

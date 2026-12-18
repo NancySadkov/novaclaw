@@ -1,4 +1,4 @@
-import { stripAutomatedEcho } from "@novaclaw/core/session/steer-provenance"
+import { readerText } from "@novaclaw/core/session/steer-provenance"
 import { answerStart } from "./turn-group"
 
 export interface AnswerSource {
@@ -9,7 +9,7 @@ export interface AnswerSource {
 export const writtenAnswer = (message: AnswerSource): string =>
   (message.content ?? [])
     .filter((part) => part.type === "text" && typeof part.text === "string")
-    .map((part) => stripAutomatedEcho(part.text as string))
+    .map((part) => readerText(part.text as string))
     .filter((text) => text.trim().length > 0)
     .join("\n")
     .trim()
@@ -22,7 +22,7 @@ export const EXIT_PART = -1
 export const exitOutcome = (message: AnswerSource): string | undefined => {
   if (message.acceptedExit === undefined) return undefined
   const content = (message.content ?? []).map((part) =>
-    part.type === "text" ? { ...part, text: stripAutomatedEcho(part.text ?? "") } : part,
+    part.type === "text" ? { ...part, text: readerText(part.text ?? "") } : part,
   )
   if (answerStart(content) < content.length) return undefined
   return message.acceptedExit.result.trim() || "Finished."

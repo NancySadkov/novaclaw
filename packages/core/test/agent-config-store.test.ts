@@ -51,6 +51,21 @@ describe("AgentConfigStore", () => {
     }),
   )
 
+  it.effect("there is one operator: the person by default, any colleague once made operator, the person again if that colleague is gone", () =>
+    Effect.gen(function* () {
+      const store = yield* AgentConfigStore.Service
+      expect(yield* store.operatorAgent()).toBe("owner")
+      yield* store.setLayers("agt_elara", [decodeAgent({ name: "Elara" })])
+      yield* store.setOperatorAgent("agt_elara")
+      expect(yield* store.operatorAgent()).toBe("agt_elara")
+      yield* store.setOperatorAgent("owner")
+      expect(yield* store.operatorAgent()).toBe("owner")
+      yield* store.setOperatorAgent("agt_elara")
+      yield* store.removeAgent("agt_elara")
+      expect(yield* store.operatorAgent()).toBe("owner")
+    }),
+  )
+
   it.effect("🔴 a Chat officer promoted to Agent gets the shipped Nudges, even if it still carries the retired chat flag", () =>
     Effect.gen(function* () {
       const store = yield* AgentConfigStore.Service

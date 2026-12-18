@@ -9,7 +9,6 @@ import { SessionMessageRead } from "./session/message-read"
 export interface SessionStats {
   totalSessions: number
   totalMessages: number
-  totalCost: number
   totalTokens: {
     input: number
     output: number
@@ -33,7 +32,6 @@ export interface SessionStats {
           write: number
         }
       }
-      cost: number
       typical: {
         outputTokensPerSecond?: number
         promptTokensPerSecond?: number
@@ -52,7 +50,6 @@ export interface SessionStats {
     latest: number
   }
   days: number
-  costPerDay: number
   tokensPerSession: number
   medianTokensPerSession: number
 }
@@ -123,7 +120,6 @@ export const aggregate = Effect.fn("UsageStats.aggregate")(function* (
   const stats: SessionStats = {
     totalSessions: filteredSessions.length,
     totalMessages: 0,
-    totalCost: 0,
     totalTokens: {
       input: 0,
       output: 0,
@@ -140,7 +136,6 @@ export const aggregate = Effect.fn("UsageStats.aggregate")(function* (
       latest: Date.now(),
     },
     days: 0,
-    costPerDay: 0,
     tokensPerSession: 0,
     medianTokensPerSession: 0,
   }
@@ -167,7 +162,6 @@ export const aggregate = Effect.fn("UsageStats.aggregate")(function* (
           Effect.catchTag("Session.MessageDecodeError", () => Effect.succeed([])),
         )
 
-        const sessionCost = session.cost ?? 0
         const sessionTokens = session.tokens ?? { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } }
         let sessionToolUsage: Record<string, number> = {}
         let sessionModelUsage: Record<
@@ -175,7 +169,6 @@ export const aggregate = Effect.fn("UsageStats.aggregate")(function* (
           {
             messages: number
             tokens: { input: number; output: number; reasoning: number; cache: { read: number; write: number } }
-            cost: number
             outputRates: number[]
             promptRates: number[]
             firstTokenMs: number[]
@@ -195,7 +188,6 @@ export const aggregate = Effect.fn("UsageStats.aggregate")(function* (
               sessionModelUsage[modelKey] = {
                 messages: 0,
                 tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
-                cost: 0,
                 outputRates: [],
                 promptRates: [],
                 firstTokenMs: [],
@@ -203,7 +195,6 @@ export const aggregate = Effect.fn("UsageStats.aggregate")(function* (
               }
             }
             sessionModelUsage[modelKey].messages++
-            sessionModelUsage[modelKey].cost += message.cost || 0
 
             if (message.tokens) {
               sessionModelUsage[modelKey].tokens.input += message.tokens.input || 0
@@ -242,7 +233,6 @@ export const aggregate = Effect.fn("UsageStats.aggregate")(function* (
 
         return {
           messageCount: messages.length,
-          sessionCost,
           sessionTokens,
           sessionTotalTokens:
             sessionTokens.input +
@@ -265,7 +255,6 @@ export const aggregate = Effect.fn("UsageStats.aggregate")(function* (
     sessionTotalTokens.push(result.sessionTotalTokens)
 
     stats.totalMessages += result.messageCount
-    stats.totalCost += result.sessionCost
     stats.totalTokens.input += result.sessionTokens.input
     stats.totalTokens.output += result.sessionTokens.output
     stats.totalTokens.reasoning += result.sessionTokens.reasoning
@@ -281,7 +270,6 @@ export const aggregate = Effect.fn("UsageStats.aggregate")(function* (
         stats.modelUsage[model] = {
           messages: 0,
           tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
-          cost: 0,
           typical: {},
           prefixCache: { observations: 0, expectedCachedTokens: 0, matchedPrefixBytes: 0, promptBytes: 0 },
         }
@@ -292,7 +280,6 @@ export const aggregate = Effect.fn("UsageStats.aggregate")(function* (
       stats.modelUsage[model].tokens.reasoning += usage.tokens.reasoning
       stats.modelUsage[model].tokens.cache.read += usage.tokens.cache.read
       stats.modelUsage[model].tokens.cache.write += usage.tokens.cache.write
-      stats.modelUsage[model].cost += usage.cost
       const aggregate = stats.modelUsage[model] as (typeof stats.modelUsage)[string] & {
         _outputRates?: number[]
         _promptRates?: number[]
@@ -337,7 +324,6 @@ export const aggregate = Effect.fn("UsageStats.aggregate")(function* (
     latest: latestTime,
   }
   stats.days = effectiveDays
-  stats.costPerDay = stats.totalCost / effectiveDays
   const totalTokens =
     stats.totalTokens.input +
     stats.totalTokens.output +

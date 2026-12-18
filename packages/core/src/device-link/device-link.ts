@@ -184,7 +184,7 @@ export const available = Effect.gen(function* () {
 })
 
 export const refusalForOrigin = (origin: Origin | undefined): string | undefined => {
-  if (origin === undefined || origin.via === "agent") return undefined
+  if (origin === undefined || origin.via === "agent" || origin.via === "operator") return undefined
   if (origin.via === "swarm")
     return "This turn was started by a message from another instance over the Swarm. Swarm peers never reach the operator's device, so nothing ran there."
   if (origin.trust !== "operator")

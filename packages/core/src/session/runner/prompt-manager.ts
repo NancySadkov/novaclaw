@@ -32,6 +32,7 @@ export interface Input {
   readonly workLog?: string | undefined
   readonly viscerals?: string | undefined
   readonly toolsAsViscerals?: boolean
+  readonly senses?: string | undefined
 }
 
 export const PROJECT_LIST_BUDGET = 2048
@@ -99,7 +100,7 @@ const PREAMBLE_REST = [
 ]
 
 const colleagueLine = (ask: string) =>
-  `Use colleague to delegate to subordinates or message your superior. The instance operator is a Human-mode colleague too, addressed by their name; Nova and other officers reporting directly to the operator may ask them questions with ${ask}. Messages remain in the operator's transcript until they return and answer. Sending a question never blocks: continue independent work, without polling or stopping merely to wait for a reply.`
+  `Use colleague to delegate to subordinates or message your superior. The instance operator is a Human-mode colleague too, addressed by their name; Nova and other officers reporting directly to the operator may ask them questions with ${ask}. Such a question waits in their inbox until they answer it. Sending a question never blocks: continue independent work, without polling or stopping merely to wait for a reply.`
 
 const NATIVE_COLLEAGUE = colleagueLine("colleague({op: 'ask', colleague: '<operator name>', message: '...'})")
 
@@ -127,13 +128,17 @@ export const generate = (input: Input): string => {
     return [personality, input.jobInstructions?.trim() ?? "", viscerals].filter((block) => block.length > 0).join("\n\n")
 
   const job = input.jobInstructions?.trim()
-  const blocks: string[] = [OfficerPrompt.personalityOf(personality), preambleOf(viscerals.length > 0, input.toolsAsViscerals === true)]
+  const blocks: string[] = [
+    OfficerPrompt.personalityOf(personality),
+    preambleOf(viscerals.length > 0, input.toolsAsViscerals === true),
+  ]
   blocks.push(
     [
       `This instance runs on ${input.os} ${input.kernelRelease} / ${input.arch}.`,
       `Shell: ${displayPath(input.shell)}`,
       "",
       `Instance operator is ${input.owner}.`,
+      `${input.owner} writes to you in this chat: a message with no mark is ${input.owner}, here and now. Anything automated is marked: a ~name~ output, an [Automated NovaClaw check], or a [from ...] header.`,
       `Your name is ${input.name ?? input.owner}.${input.title === undefined ? "" : ` Your job title is ${input.title}.`}`,
       `Your superior is ${input.superior ?? input.owner}`,
       renderSubordinates(input.subordinates),
@@ -160,6 +165,7 @@ export const generate = (input: Input): string => {
     blocks.push(`Earlier work-log: ${displayPath(input.workLog)}`)
   const memos = renderMemos(input.memoText)
   if (memos !== undefined) blocks.push(memos)
+  blocks.push(input.senses?.trim() ?? "")
   blocks.push(viscerals)
   return blocks.filter((block) => block.length > 0).join("\n\n")
 }

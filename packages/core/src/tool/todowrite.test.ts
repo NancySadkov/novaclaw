@@ -51,6 +51,8 @@ describe("the checklist budget", () => {
 describe("writing the checklist", () => {
   test("an item written without a priority is accepted and kept at medium", () => {
     const written = Schema.decodeUnknownSync(Input)({ todos: [{ content: "write blurbs", status: "pending" }] })
-    expect(settled(written.todos)).toEqual([{ content: "write blurbs", status: "pending", priority: "medium" }])
+    expect(settled(written.todos, [], Date.UTC(2026, 11, 15, 11, 37, 50))).toEqual([
+      { content: "write blurbs", status: "pending", priority: "medium", started: expect.stringMatching(/^2026-12-15T\d\d:37:50$/) },
+    ])
   })
 })

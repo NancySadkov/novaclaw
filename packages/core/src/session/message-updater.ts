@@ -305,6 +305,10 @@ export function update(adapter: Adapter, event: SessionEvent.Event) {
               content: [],
               snapshot: event.data.snapshot ? { start: event.data.snapshot } : undefined,
               prefixCache: event.data.prefixCache,
+              context:
+                event.data.contextWindow === undefined || event.data.contextEstimate === undefined
+                  ? undefined
+                  : { window: event.data.contextWindow, estimatedTokens: event.data.contextEstimate, findings: [] },
             }),
           )
         })
@@ -313,7 +317,6 @@ export function update(adapter: Adapter, event: SessionEvent.Event) {
         return updateOwnedAssistant(event.data.assistantMessageID, (draft) => {
           draft.time.completed = event.data.timestamp
           draft.finish = event.data.finish
-          draft.cost = event.data.cost
           draft.tokens = event.data.tokens
           draft.context = castDraft(event.data.context)
           draft.timing = event.data.timing as unknown as typeof draft.timing

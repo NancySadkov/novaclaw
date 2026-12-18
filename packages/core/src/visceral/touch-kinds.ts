@@ -54,6 +54,7 @@ export const kindFrom = (raw: unknown, id: string): Touch.Kind | Refusal => {
     felt: line(item["felt"], 80) || builtin?.felt || `touched you (${label.toLowerCase()})`,
     manner: Touch.mannerOf(item["manner"]) ?? builtin?.manner ?? Touch.DEFAULT_MANNER,
     ...actionField(item, builtin),
+    ...(item["userOnly"] === true ? { userOnly: true } : {}),
   }
 }
 
@@ -90,6 +91,8 @@ export const list = (db: Db): Effect.Effect<readonly Listed[]> =>
       return [...builtins, ...custom]
     }),
   )
+
+export const offered = (db: Db): Effect.Effect<readonly Touch.Kind[]> => list(db).pipe(Effect.map(Touch.offeredTo))
 
 export const get = (db: Db, id: string): Effect.Effect<Listed | undefined> =>
   list(db).pipe(Effect.map((kinds) => kinds.find((kind) => kind.id === idOf(id))))

@@ -15,7 +15,6 @@ const run: Train.Store.Run = {
   loss: 1.3,
   adapter: "nova-2026-11-24",
   log: "epoch 1\nepoch 2\n",
-  materials: [{ topic: "Symta", text: "a long manual" }],
   cancelRequested: false,
   attempt: 1,
   started: 1_764_000_000_000,
@@ -29,7 +28,7 @@ const status: Train.Status = {
         about: "DGX Spark",
         setup: "a venv",
         template: "qwen3.8-27b-24gb",
-        steps: { train: "train #<DATASET>", wake: "wake" },
+        steps: { train: "train #<EPOCH_FILE>", wake: "wake" },
         values: { HOST: "spark" },
         servedModel: "spark/#<AGENT_SLUG>",
         stepMinutes: { train: 600 },
@@ -37,18 +36,18 @@ const status: Train.Status = {
       health: { checked: 5, alive: false, detail: "failed: missing: sparkrun" },
     },
   ],
-  plans: [{ agent: "agent_1", agentName: "Nova", model: "spark/qwen", enabled: true, sleepAt: "03:00", identity: { born: "2026-11-01" } }],
+  plans: [{ agent: "agent_1", agentName: "Nova", model: "spark/qwen", enabled: true, sleepAt: "03:00" }],
   active: run,
   queued: [{ ...run, id: "run_2", state: "queued", progress: 0 }],
   recent: [run, { ...run, id: "run_0", state: "failed", message: "train exited 1", finished: 1_764_000_100_000 }],
 }
 
 describe("the train status a client reads", () => {
-  test("runs in the status carry neither the log nor the materials they learn from", () => {
+  test("runs in the status leave out the log", () => {
     const view = statusView(status, [{ id: "qwen3.8-27b-24gb", title: "Qwen", about: "", setup: "", values: { HOST: "spark" } }])
     expect("log" in (view.active ?? {})).toBe(false)
-    expect([...view.recent, ...view.queued].every((item) => !("log" in item) && !("materials" in item))).toBe(true)
-    const { log: _log, materials: _materials, ...summary } = run
+    expect([...view.recent, ...view.queued].every((item) => !("log" in item))).toBe(true)
+    const { log: _log, ...summary } = run
     expect(summaryOf(run)).toStrictEqual(summary)
   })
 
@@ -58,7 +57,6 @@ describe("the train status a client reads", () => {
   })
 
   test("one run's detail keeps its log", () => {
-    const { materials: _materials, ...detail } = run
-    expect(Schema.encodeUnknownSync(TrainRunDetail)(detail)).toEqual(detail)
+    expect(Schema.encodeUnknownSync(TrainRunDetail)(run)).toEqual(run)
   })
 })

@@ -194,7 +194,6 @@ export function applySessionNextEvent(messages: SessionMessage[], event: V2Event
       if (!assistant) break
       stamp(assistant, "completed", event.data.timestamp)
       assistant.finish = event.data.finish
-      assistant.cost = event.data.cost
       assistant.tokens = event.data.tokens
       if (event.data.snapshot || event.data.files)
         assistant.snapshot = {

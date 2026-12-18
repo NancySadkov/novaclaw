@@ -419,6 +419,7 @@ const assistant = (
     }
     const visceral = visceralOfCall(item.id)
     if (visceral !== undefined) {
+      if (item.time.ran === undefined) return []
       const parts = visceralOutcome(item, capabilities, words)
       for (const part of parts) outcomes.set(part, { id: item.id, name: visceral, echo: VisceralTools.writtenOf(item.provider?.metadata) ?? VisceralTools.callText(visceral, item.state.input) })
       return parts

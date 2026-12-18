@@ -1,4 +1,6 @@
 import { expect, test } from "bun:test"
+import { existsSync } from "node:fs"
+import path from "node:path"
 import {
   resolveW64devkitArchive,
   resolveW64devkitSupplySource,
@@ -8,6 +10,7 @@ import {
   W64DEVKIT_SOURCE_SHA256,
   W64DEVKIT_SUPPLY_ARCHIVE,
   W64DEVKIT_SUPPLY_SOURCE,
+  W64DEVKIT_RESOURCE,
   W64DEVKIT_VERSION,
 } from "./prepare-w64devkit"
 
@@ -23,4 +26,13 @@ test("pins both the embedded Windows archive and its exact corresponding source"
   expect(W64DEVKIT_SUPPLY_SOURCE.replaceAll("\\", "/")).toEndWith("/supply/w64devkit-2.9.0-source.tar")
   expect(resolveW64devkitSupplySource(undefined)).toBe(W64DEVKIT_SUPPLY_SOURCE)
   expect(resolveW64devkitSupplySource("./explicit-source.tar")).toEndWith("explicit-source.tar")
+})
+
+test("🔴 the shipped kit answers to bash with its own shell, passing arguments and exit codes through", () => {
+  if (process.platform !== "win32") return
+  const bash = path.join(W64DEVKIT_RESOURCE, "bin", "bash.exe")
+  if (!existsSync(bash)) return
+  const run = Bun.spawnSync([bash, "-c", 'echo "$1|$2"; [[ -n "$2" ]] && exit 7', "zero", "one", "two words"])
+  expect(run.stdout.toString().trim()).toBe("one|two words")
+  expect(run.exitCode).toBe(7)
 })

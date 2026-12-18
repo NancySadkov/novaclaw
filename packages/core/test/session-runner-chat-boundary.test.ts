@@ -1,4 +1,6 @@
 import { expect, test } from "bun:test"
+import { SessionNotice } from "@novaclaw/core/session/notice"
+import { Senses } from "@novaclaw/core/visceral/senses"
 import { DateTime, Effect } from "effect"
 import { eq } from "drizzle-orm"
 import { AgentV2 } from "../src/agent"
@@ -98,6 +100,22 @@ test("an empty Chat reply retries without inserting a nudge", async () => {
   expect(harness.requests).toHaveLength(2)
   expect(context.filter((message) => message.type === "user")).toHaveLength(1)
   expect(JSON.stringify(harness.requests)).not.toContain("Automated NovaClaw")
+  expect(JSON.stringify(harness.requests)).not.toContain(`"name":"${SessionNotice.FELT_TOOL}"`)
+})
+
+test("a nudge felt in Agent mode cannot wake a Chat after switching modes", async () => {
+  const harness = makeRunnerHarness({ turns: [completeTurn("must-not-run", "Wrong")] })
+  await drive(
+    harness,
+    Effect.gen(function* () {
+      const { db } = yield* Database.Service
+      yield* Senses.feel(db, HARNESS_SESSION, { source: `${Senses.NUDGE_PREFIX}test`, text: "Continue working" })
+      yield* chatMode
+      yield* SessionRunner.Service.use((runner) => runner.run({ sessionID: HARNESS_SESSION, force: false }))
+    }),
+    "a felt nudge after switching modes",
+  )
+  expect(harness.requests).toHaveLength(0)
 })
 
 test("a queued nudge from Agent mode cannot wake a Chat after switching modes", async () => {

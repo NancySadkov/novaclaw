@@ -14,13 +14,20 @@ export const stepStart = (state: State, events: LLMEvent[]): State => {
   return { ...state, stepStarted: true }
 }
 
-export const textDelta = (state: State, events: LLMEvent[], id: string, text: string): State => {
+export const textDelta = (
+  state: State,
+  events: LLMEvent[],
+  id: string,
+  text: string,
+  deltaMetadata?: ProviderMetadata,
+): State => {
   const stepped = stepStart(state, events)
+  const delta = LLMEvent.textDelta(deltaMetadata === undefined ? { id, text } : { id, text, providerMetadata: deltaMetadata })
   if (stepped.text.has(id)) {
-    events.push(LLMEvent.textDelta({ id, text }))
+    events.push(delta)
     return stepped
   }
-  events.push(LLMEvent.textStart({ id }), LLMEvent.textDelta({ id, text }))
+  events.push(LLMEvent.textStart({ id }), delta)
   return { ...stepped, text: new Set([...stepped.text, id]) }
 }
 
@@ -42,9 +49,12 @@ export const reasoningDelta = (
   id: string,
   text: string,
   providerMetadata?: ProviderMetadata,
+  deltaMetadata?: ProviderMetadata,
 ): State => {
   const started = reasoningStart(state, events, id, providerMetadata)
-  events.push(LLMEvent.reasoningDelta({ id, text }))
+  events.push(
+    LLMEvent.reasoningDelta(deltaMetadata === undefined ? { id, text } : { id, text, providerMetadata: deltaMetadata }),
+  )
   return started
 }
 

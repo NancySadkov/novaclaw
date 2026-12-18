@@ -66,6 +66,13 @@ export const Origin = Schema.Union([
     replyTo: Schema.String.pipe(optional),
     trust: Schema.Literals(["operator", "client", "audience"]),
     at: Schema.Finite.pipe(optional),
+    firstContact: Schema.Boolean.pipe(optional),
+  }),
+  Schema.Struct({
+    via: Schema.Literal("operator"),
+    sessionID: Schema.String,
+    agent: Schema.String,
+    name: Schema.String,
   }),
   Schema.Struct({
     via: Schema.Literal("swarm"),

@@ -1,11 +1,13 @@
 export * as EditTool from "./edit"
 
+import { FailureCause } from "./failure-cause"
 import { ToolFailure } from "@novaclaw/llm"
 import { FileDiff } from "@novaclaw/schema/file-diff"
 import { createTwoFilesPatch, diffLines } from "diff"
 import { Effect, Layer, Schema } from "effect"
 import { makeLocationNode } from "../effect/app-node"
 import { FileMutation } from "../file-mutation"
+import { FileObservation } from "../file-observation"
 import { FSUtil } from "../fs-util"
 import { LocationMutation } from "../location-mutation"
 import { Access } from "../access"
@@ -81,6 +83,7 @@ export const layer = Layer.effectDiscard(
     const tools = yield* Tools.Service
     const mutation = yield* LocationMutation.Service
     const files = yield* FileMutation.Service
+    const observations = yield* FileObservation.Service
     const fs = yield* FSUtil.Service
     const access = yield* Access.Service
 
@@ -105,7 +108,7 @@ export const layer = Layer.effectDiscard(
                     ? new ToolFailure({
                         message: "File changed while the edit was being prepared. Read it again before editing.",
                       })
-                    : new ToolFailure({ message: `Unable to edit ${displayPath(input.path)}` })
+                    : new ToolFailure({ message: FailureCause.sentence(`Unable to edit ${displayPath(input.path)}`, error) })
                 }),
               )
 
@@ -183,6 +186,7 @@ export const layer = Layer.effectDiscard(
                   content: joinBom(next.text, source.bom || next.bom),
                 }),
               )
+              yield* observations.wrote({ sessionID: context.sessionID, messageID: context.assistantMessageID, target })
               return {
                 files: [
                   {
@@ -206,5 +210,5 @@ export const layer = Layer.effectDiscard(
 export const node = makeLocationNode({
   name: "tool/edit",
   layer,
-  deps: [ToolRegistry.node, LocationMutation.node, FileMutation.node, FSUtil.node, Access.node],
+  deps: [ToolRegistry.node, LocationMutation.node, FileMutation.node, FileObservation.node, FSUtil.node, Access.node],
 })

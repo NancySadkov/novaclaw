@@ -189,7 +189,38 @@ describe("the touch palette and its editor", () => {
     expect(editor.querySelector('[data-slot="touch-editor-preview"]')!.textContent).toBe("*You just patted your back casually...*")
     press(editor.querySelector('[data-action="touch-editor-save"]'))
     await settle()
-    expect([saved[0]!.id, saved[0]!.manner]).toEqual(["pat_back", "casually"])
+    expect([saved[0]!.id, saved[0]!.manner, saved[0]!.userOnly]).toEqual(["pat_back", "casually", false])
     expect(closed).toBe(1)
+  })
+
+  test("User Only is off by default, says what it does, and a checked touch is saved for the user alone", async () => {
+    const saved: TouchDraft[] = []
+    const secret: TouchKind = { ...Touch.named("wave")!, id: "secret_wave", label: "Secret wave", userOnly: true, builtin: false, changed: true }
+    expect(draftOf(secret).userOnly).toBe(true)
+    expect(draftOf(undefined).userOnly).toBe(false)
+    mount(() => (
+      <KobalteDialog open>
+        <TouchEditor
+          onSave={(draft) => {
+            saved.push(draft)
+            return Promise.resolve(undefined)
+          }}
+          onDismiss={() => undefined}
+        />
+      </KobalteDialog>
+    ))
+    await settle()
+    const editor = document.body.querySelector('[data-component="touch-editor"]')!
+    const box = editor.querySelector<HTMLInputElement>('[data-action="touch-editor-user-only"]')!
+    expect(box.checked).toBe(false)
+    expect(editor.querySelector('[data-slot="touch-editor-user-only-hint"]')!.textContent).toBe(en["touch.editor.userOnly.hint"])
+    const label = editor.querySelector<HTMLInputElement>('[data-action="touch-editor-label"]')!
+    label.value = "Secret wave"
+    label.dispatchEvent(new Event("input", { bubbles: true }))
+    box.checked = true
+    box.dispatchEvent(new Event("change", { bubbles: true }))
+    press(editor.querySelector('[data-action="touch-editor-save"]'))
+    await settle()
+    expect([saved[0]!.id, saved[0]!.userOnly]).toEqual(["secret_wave", true])
   })
 })

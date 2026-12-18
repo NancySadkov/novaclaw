@@ -8,7 +8,7 @@ import type * as TrainStore from "./store"
 
 export const FORMAT = "novaclaw.lora/1"
 export const MANIFEST_FILE = "nova-lora.json"
-export const DATASET_FILE = "dataset.jsonl"
+export const EPOCH_FILE = "epoch.jsonl"
 export const ARCHIVE_FILE = "adapter.tar"
 export const EXTENSION = ".nova-lora.zip"
 
@@ -25,7 +25,7 @@ export interface Manifest {
   readonly loss?: number
   readonly validationLoss?: number
   readonly examples?: number
-  readonly dataset?: string
+  readonly epoch?: string
 }
 
 export const manifestOf = (input: {
@@ -45,7 +45,7 @@ export const manifestOf = (input: {
   ...(input.run?.loss === undefined ? {} : { loss: input.run.loss }),
   ...(input.run?.validationLoss === undefined ? {} : { validationLoss: input.run.validationLoss }),
   ...(input.run?.examples === undefined ? {} : { examples: input.run.examples }),
-  ...(input.run?.dataset === undefined ? {} : { dataset: path.basename(input.run.dataset) }),
+  ...(input.run?.epoch === undefined ? {} : { epoch: path.basename(input.run.epoch) }),
 })
 
 const finite = (value: unknown): number | undefined => (typeof value === "number" && Number.isFinite(value) ? value : undefined)
@@ -66,7 +66,7 @@ export const readManifest = (raw: unknown): Read => {
     loss: finite(input["loss"]),
     validationLoss: finite(input["validationLoss"]),
     examples: finite(input["examples"]),
-    dataset: text(input["dataset"]),
+    epoch: text(input["epoch"]),
   }
   return {
     ok: true,
@@ -91,12 +91,12 @@ export const loadedName = (slug: string, now: number, random: () => number = Mat
 export const write = async (input: {
   readonly file: string
   readonly manifest: Manifest
-  readonly dataset?: string
+  readonly epoch?: string
   readonly archive: AsyncIterable<Uint8Array>
 }): Promise<void> => {
   await Directory.ensure(path.dirname(input.file))
   const items: ZipStore.Item[] = [{ name: MANIFEST_FILE, bytes: new TextEncoder().encode(JSON.stringify(input.manifest, null, 2)) }]
-  if (input.dataset !== undefined && existsSync(input.dataset)) items.push({ name: DATASET_FILE, chunks: createReadStream(input.dataset) })
+  if (input.epoch !== undefined && existsSync(input.epoch)) items.push({ name: EPOCH_FILE, chunks: createReadStream(input.epoch) })
   items.push({ name: ARCHIVE_FILE, chunks: input.archive })
   await ZipStore.write(input.file, items)
 }
@@ -105,7 +105,7 @@ export interface Opened {
   readonly ok: true
   readonly manifest: Manifest
   readonly archive: () => AsyncIterable<Uint8Array>
-  readonly dataset?: () => AsyncIterable<Uint8Array>
+  readonly epoch?: () => AsyncIterable<Uint8Array>
 }
 
 const rangeReader = (file: string, range: { readonly start: number; readonly end: number }) => () =>
@@ -137,12 +137,12 @@ export const open = async (file: string): Promise<Opened | { readonly ok: false;
   } catch (error) {
     return { ok: false, error: error instanceof Error ? error.message : String(error) }
   }
-  const datasetEntry = named(DATASET_FILE)
-  const dataset = datasetEntry === undefined ? undefined : await ZipStore.storedRange(file, datasetEntry).catch(() => undefined)
+  const epochEntry = named(EPOCH_FILE)
+  const epoch = epochEntry === undefined ? undefined : await ZipStore.storedRange(file, epochEntry).catch(() => undefined)
   return {
     ok: true,
     manifest: manifest.manifest,
     archive: rangeReader(file, archive),
-    ...(dataset === undefined ? {} : { dataset: rangeReader(file, dataset) }),
+    ...(epoch === undefined ? {} : { epoch: rangeReader(file, epoch) }),
   }
 }

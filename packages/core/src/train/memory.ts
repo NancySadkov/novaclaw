@@ -1,6 +1,6 @@
 export * as TrainMemory from "./memory"
 
-import type { Example } from "./dataset"
+import type { Example } from "../genome/conversation"
 
 export const TOKENS_PER_CHAR = 0.3
 export const BASE_GB = 18.5

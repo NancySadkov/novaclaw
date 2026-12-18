@@ -72,26 +72,23 @@ const goalContinue = (context: GoalContext | undefined) => {
 
 export const UNATTENDED_SLEEP_MS = 10 * 60_000
 
-export type ReplyAs = "note" | "user"
 
 export const WAIT_REPLY_DEFAULT = "No one is going to reply. Continue on your own."
 
-export type CarryOn = { readonly kind: "reply"; readonly text: string; readonly as: ReplyAs } | { readonly kind: "silent" }
+export type CarryOn = { readonly kind: "reply"; readonly text: string } | { readonly kind: "silent" }
 
 export const insteadOfWaiting = (
   officer:
     | {
         readonly waitForInput?: boolean | undefined
         readonly waitReply?: string | undefined
-        readonly waitReplyAs?: ReplyAs | undefined
       }
     | undefined,
 ): CarryOn | undefined => {
   if (officer?.waitForInput !== false) return undefined
-  const as: ReplyAs = officer.waitReplyAs === "user" ? "user" : "note"
-  if (officer.waitReply === undefined) return { kind: "reply", text: WAIT_REPLY_DEFAULT, as }
+  if (officer.waitReply === undefined) return { kind: "reply", text: WAIT_REPLY_DEFAULT }
   const written = officer.waitReply.trim()
-  return written === "" ? { kind: "silent" } : { kind: "reply", text: written, as }
+  return written === "" ? { kind: "silent" } : { kind: "reply", text: written }
 }
 const STAGNANT_ROUNDS_BEFORE_SLEEP = 6
 
@@ -122,7 +119,7 @@ export interface DriveAttendance {
 
 export const HELD_REST =
   "You are still held in place. Nothing that acts can run until you are released, so there is no step to take now; " +
-  "think, plan, remember or schedule if it helps, and pick the work up when you are let go."
+  "think, plan, recall or schedule if it helps, and pick the work up when you are let go."
 
 export const mayEndWithoutExit = (input: {
   readonly shortChat: boolean

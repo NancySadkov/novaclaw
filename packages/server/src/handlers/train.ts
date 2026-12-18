@@ -13,9 +13,27 @@ import { Database } from "@novaclaw/core/database/database"
 import { SessionV2 } from "@novaclaw/core/session"
 import { TrainApi, handlerLayer } from "../handler-api"
 
-export const summaryOf = ({ log: _log, materials: _materials, ...summary }: Train.Store.Run) => summary
+export const summaryOf = ({ log: _log, ...summary }: Train.Store.Run) => summary
 
-export const detailOf = ({ materials: _materials, ...detail }: Train.Store.Run) => detail
+const openedOf = (opened: Train.GenomeDocument) =>
+  opened.ok
+    ? {
+        ok: true,
+        document: opened.document,
+        ...(opened.file === undefined ? {} : { file: opened.file }),
+        ...(opened.convertedFrom === undefined ? {} : { convertedFrom: opened.convertedFrom }),
+      }
+    : { ok: false, error: opened.error }
+
+const savedOf = (saved: Train.SavedGenome) =>
+  saved.ok
+    ? {
+        ok: true,
+        file: saved.file,
+        ...(saved.examples === undefined ? {} : { examples: saved.examples }),
+        ...(saved.problem === undefined ? {} : { problem: saved.problem }),
+      }
+    : { ok: false, error: saved.error }
 
 export const pipelineView = (stored: Train.Store.Stored) => ({
   model: stored.pipeline.model,
@@ -200,60 +218,80 @@ export const TrainHandler = handlerLayer(
             ).pipe(Effect.orDie)
           }),
         )
-        .handle("train.persona.export", (ctx) =>
-          train.exportPersona(ctx.params.agentID).pipe(Effect.map((persona) => (persona === undefined ? {} : { persona }))),
-        )
-        .handle("train.persona.import", (ctx) =>
+        .handle("train.genome.choose", (ctx) =>
           train
-            .importPersona(ctx.params.agentID, ctx.payload.persona, ctx.payload.file)
-            .pipe(Effect.map((imported) => (imported.ok ? { ok: true, conversations: imported.conversations, memories: imported.memories } : { ok: false, error: imported.error }))),
-        )
-        .handle("train.dataset.choose", (ctx) =>
-          train
-            .chooseDataset(ctx.params.agentID, ctx.payload.file)
+            .chooseGenome(ctx.params.agentID, ctx.payload.file)
             .pipe(Effect.map((chosen) => (chosen.ok ? { ok: true, file: chosen.file, examples: chosen.examples, name: chosen.name } : { ok: false, error: chosen.error }))),
         )
-        .handle("train.dataset.document", (ctx) =>
+        .handle("train.genome.document", (ctx) => train.genomeDocument(ctx.params.agentID).pipe(Effect.map(openedOf)))
+        .handle("train.genome.open", (ctx) => train.openGenome(ctx.params.agentID, ctx.payload.file).pipe(Effect.map(openedOf)))
+        .handle("train.genome.description", (ctx) =>
           train
-            .datasetDocument(ctx.params.agentID)
+            .genomeDescription(ctx.params.agentID)
             .pipe(
-              Effect.map((opened) =>
-                opened.ok
-                  ? {
-                      ok: true,
-                      document: opened.document,
-                      agentName: opened.agentName,
-                      userName: opened.userName,
-                      ...(opened.file === undefined ? {} : { file: opened.file }),
-                      ...(opened.convertedFrom === undefined ? {} : { convertedFrom: opened.convertedFrom }),
-                    }
-                  : { ok: false, error: opened.error },
+              Effect.map((read) =>
+                read.ok
+                  ? { ok: true, file: read.file, ...(read.description === undefined ? {} : { description: read.description }) }
+                  : { ok: false, error: read.error },
               ),
             ),
         )
-        .handle("train.dataset.save", (ctx) =>
+        .handle("train.genome.save", (ctx) => train.saveGenomeDocument(ctx.params.agentID, ctx.payload.document).pipe(Effect.map(savedOf)))
+        .handle("train.genome.example", (ctx) =>
           train
-            .saveDatasetDocument(ctx.params.agentID, ctx.payload.document)
-            .pipe(
-              Effect.map((saved) =>
-                saved.ok
-                  ? {
-                      ok: true,
-                      file: saved.file,
-                      ...(saved.examples === undefined ? {} : { examples: saved.examples }),
-                      ...(saved.problem === undefined ? {} : { problem: saved.problem }),
-                    }
-                  : { ok: false, error: saved.error },
-              ),
-            ),
-        )
-        .handle("train.dataset.example", (ctx) =>
-          train
-            .exampleDataset(ctx.params.agentID)
+            .exampleGenome(ctx.params.agentID)
             .pipe(Effect.map((written) => (written.ok ? { ok: true, file: written.file } : { ok: false, error: written.error }))),
         )
+        .handle("train.genome.parts", (ctx) => train.saveGenomeParts(ctx.params.agentID, ctx.payload).pipe(Effect.map(savedOf)))
+        .handleRaw("train.genome.zip", (ctx) =>
+          Effect.gen(function* () {
+            const exported = yield* train.exportGenome(ctx.params.agentID)
+            if (!exported.ok) return yield* new InvalidRequestError({ message: exported.error, field: "agentID" })
+            return HttpServerResponse.uint8Array(exported.zip, {
+              contentType: "application/zip",
+              headers: { "content-disposition": `attachment; filename="${exported.filename}"`, "cache-control": "no-store" },
+            })
+          }),
+        )
+        .handle("train.genome.import", (ctx) => {
+          const { source, zip, file } = ctx.payload
+          if ((source === undefined) === (zip === undefined))
+            return Effect.succeed({ ok: false, error: "send the genome as source text or as a base64 zip, one of them" })
+          return train
+            .importGenome(ctx.params.agentID, zip === undefined ? { text: source! } : { zip: Uint8Array.from(Buffer.from(zip, "base64")) }, file)
+            .pipe(Effect.map(savedOf))
+        })
+        .handle("train.genome.epoch", (ctx) =>
+          train.genomeEpoch(ctx.params.agentID, ctx.payload).pipe(
+            Effect.map((linked) =>
+              linked.ok
+                ? {
+                    ok: true,
+                    examples: linked.examples,
+                    spliced: linked.spliced,
+                    duplicates: linked.duplicates,
+                    withoutThinking: linked.withoutThinking,
+                    byModel: linked.byModel,
+                    germline: linked.germline,
+                    sections: linked.sections,
+                    warnings: linked.warnings,
+                    jsonl: linked.jsonl,
+                  }
+                : { ok: false, error: linked.error },
+            ),
+          ),
+        )
+        .handle("train.genome.recombine", (ctx) =>
+          train.recombineGenome(ctx.params.agentID, ctx.payload).pipe(
+            Effect.map((child) =>
+              child.ok
+                ? { ok: true, file: child.file, name: child.name, generation: child.generation, conversations: child.conversations }
+                : { ok: false, error: child.error },
+            ),
+          ),
+        )
         .handle("train.run.get", (ctx) =>
-          train.run(ctx.params.runID).pipe(Effect.map((run) => (run === undefined ? {} : { run: detailOf(run) }))),
+          train.run(ctx.params.runID).pipe(Effect.map((run) => (run === undefined ? {} : { run }))),
         )
     }),
   ),

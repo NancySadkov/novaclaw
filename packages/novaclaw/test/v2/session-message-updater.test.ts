@@ -44,7 +44,6 @@ test.skip("step snapshots carry over to assistant messages", () => {
         assistantMessageID,
         timestamp: DateTime.makeUnsafe(2),
         finish: "stop",
-        cost: 0,
         tokens: {
           input: 1,
           output: 2,

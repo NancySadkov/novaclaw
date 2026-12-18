@@ -1,5 +1,6 @@
 export * as ToolSearchTool from "./tool-search"
 
+import { Lenient } from "./lenient"
 import { Effect, Layer, Option, Schema } from "effect"
 import { makeLocationNode } from "../effect/app-node"
 import { AgentV2 } from "../agent"
@@ -21,13 +22,14 @@ export const DESCRIPTION =
 export const name = "tool_search"
 
 export const DEFAULT_LIMIT = 5
+export const MAX_LIMIT = 20
 
 export const Input = Schema.Struct({
   query: Schema.String.annotate({
     description: "Capability in plain words",
   }),
-  limit: Schema.optional(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 20 }))).annotate({
-    description: `Default ${DEFAULT_LIMIT}`,
+  limit: Schema.optional(Schema.Number).annotate({
+    description: `Default ${DEFAULT_LIMIT}, max ${MAX_LIMIT}`,
   }),
 })
 
@@ -78,7 +80,7 @@ export const layer = Layer.effectDiscard(
               const found = yield* Effect.gen(function* () {
                 const catalogue = yield* registry.catalogue()
                 yield* store.replace(location.directory, ToolCatalogue.rows(location.directory, catalogue))
-                return yield* store.search(location.directory, input.query, input.limit ?? DEFAULT_LIMIT, allowed)
+                return yield* store.search(location.directory, input.query, Lenient.clampInt(input.limit, 1, MAX_LIMIT, DEFAULT_LIMIT), allowed)
               }).pipe(
                 Effect.map((hits): Output => resultWithin(limits, input.query, deferred, hits)),
                 Effect.catch((error) => {

@@ -1,3 +1,4 @@
+import { projectFolders } from "./lib/access"
 import { describe, expect, test } from "bun:test"
 import fs from "node:fs"
 import path from "node:path"
@@ -45,6 +46,7 @@ const recording = (into: Asserted[]) =>
   Layer.succeed(
     Access.Service,
     Access.Service.of({
+      folders: () => projectFolders(),
       check: (request) =>
         Effect.sync(() => {
           into.push(request)
@@ -56,6 +58,7 @@ const recording = (into: Asserted[]) =>
 const denying = Layer.succeed(
   Access.Service,
   Access.Service.of({
+    folders: () => projectFolders(),
     check: (request) =>
       Effect.fail(
         new Access.DeniedError({

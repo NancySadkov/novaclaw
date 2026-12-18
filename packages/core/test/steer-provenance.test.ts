@@ -173,6 +173,10 @@ const UNFILTERED_USER_ROLE_READS = new Map<string, string>([
     "interrupt-notice.ts",
     "DELIBERATE: asks whether the newest message is user-ROLE at all (steer included, on purpose), not what the user said",
   ],
+  [
+    "runner/felt-time.ts",
+    "DELIBERATE: any user-role message since the last step means the officer heard something, steer included, so the clock is not felt on top of it",
+  ],
 ])
 
 describe("the ledger scan itself", () => {

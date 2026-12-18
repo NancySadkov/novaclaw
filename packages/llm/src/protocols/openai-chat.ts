@@ -18,6 +18,7 @@ import {
   type ToolContent,
 } from "../schema"
 import { isRecord, JsonObject, optionalArray, optionalNull, ProviderShared, stripSpecialTokens } from "./shared"
+import { TokenScores } from "./utils/token-scores"
 import { OpenAIOptions } from "./utils/openai-options"
 import { Halt } from "./utils/halt"
 import { Lifecycle } from "./utils/lifecycle"
@@ -155,8 +156,15 @@ const OpenAIChatDelta = Schema.Struct({
   tool_calls: optionalNull(Schema.Array(OpenAIChatToolCallDelta)),
 })
 
+const OpenAIChatTokenScore = Schema.Struct({
+  token: Schema.String,
+  logprob: Schema.Number,
+  genes: optionalNull(Schema.Array(Schema.Tuple([Schema.String, Schema.Number]))),
+})
+
 const OpenAIChatChoice = Schema.Struct({
   delta: optionalNull(OpenAIChatDelta),
+  logprobs: optionalNull(Schema.Struct({ content: optionalNull(Schema.Array(OpenAIChatTokenScore)) })),
   finish_reason: optionalNull(Schema.String),
 })
 
@@ -164,6 +172,7 @@ const OpenAIChatEvent = Schema.Struct({
   choices: Schema.Array(OpenAIChatChoice),
   usage: optionalNull(OpenAIChatUsage),
   system_fingerprint: optionalNull(Schema.String),
+  context_logprobs: optionalNull(Schema.Struct({ token: Schema.Array(Schema.String), logprob: Schema.Array(Schema.Number) })),
 })
 type OpenAIChatEvent = Schema.Schema.Type<typeof OpenAIChatEvent>
 type OpenAIChatRequestMessage = LLMRequest["messages"][number]
@@ -179,6 +188,8 @@ export interface ParserState {
   readonly content: string
   readonly reasoning: string
   readonly reasoningSegment: number
+  readonly strayTokens?: TokenScores.Scores
+  readonly contextTokens?: TokenScores.Scores
 }
 
 const invalid = ProviderShared.invalidRequest
@@ -514,6 +525,8 @@ const step = (state: ParserState, event: OpenAIChatEvent) =>
     }
 
     const reasoningDelta = delta?.reasoning_content ?? delta?.reasoning
+    const scored = TokenScores.of(choice?.logprobs?.content ?? [])
+    const scoredMetadata = scored === undefined ? undefined : TokenScores.metadata(scored)
     if (reasoningDelta)
       lifecycle = Lifecycle.reasoningDelta(
         lifecycle,
@@ -521,12 +534,18 @@ const step = (state: ParserState, event: OpenAIChatEvent) =>
         `reasoning-${reasoningSegment}`,
         reasoningDelta,
         reasoningFieldMetadata(delta?.reasoning_content ? "reasoning_content" : "reasoning"),
+        scoredMetadata,
       )
 
     if (delta?.content) {
       endReasoning()
-      lifecycle = Lifecycle.textDelta(lifecycle, events, "text-0", delta.content)
+      lifecycle = Lifecycle.textDelta(lifecycle, events, "text-0", delta.content, reasoningDelta ? undefined : scoredMetadata)
     }
+    const strayTokens =
+      scored === undefined || reasoningDelta || delta?.content ? state.strayTokens : TokenScores.joined(state.strayTokens, scored)
+
+    const readTokens = TokenScores.ofContext(event.context_logprobs)
+    const contextTokens = readTokens === undefined ? state.contextTokens : TokenScores.joined(state.contextTokens, readTokens)
 
     if (toolDeltas.length) endReasoning()
 
@@ -567,6 +586,8 @@ const step = (state: ParserState, event: OpenAIChatEvent) =>
         allowedToolNames: state.allowedToolNames,
         content: delta?.content ? state.content + delta.content : state.content,
         reasoning: reasoningDelta ? state.reasoning + reasoningDelta : state.reasoning,
+        ...(strayTokens === undefined ? {} : { strayTokens }),
+        ...(contextTokens === undefined ? {} : { contextTokens }),
       },
       events,
     ] as const
@@ -603,7 +624,17 @@ const finishEvents = (state: ParserState): ReadonlyArray<LLMEvent> => {
     toolCallEvents: pending.length > 0 ? [...state.toolCallEvents, ...pending] : finalToolCallEvents(state),
     finishReason: state.finishReason,
     usage: state.usage,
-    ...(state.servedBy === undefined ? {} : { providerMetadata: { openai: { system_fingerprint: state.servedBy } } }),
+    ...(state.servedBy === undefined && state.strayTokens === undefined && state.contextTokens === undefined
+      ? {}
+      : {
+          providerMetadata: {
+            openai: {
+              ...(state.servedBy === undefined ? {} : { system_fingerprint: state.servedBy }),
+              ...(state.strayTokens === undefined ? {} : TokenScores.metadata(state.strayTokens)["openai"]),
+              ...(state.contextTokens === undefined ? {} : { [TokenScores.CONTEXT_KEY]: state.contextTokens }),
+            },
+          },
+        }),
   })
 }
 

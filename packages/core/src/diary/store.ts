@@ -2,7 +2,7 @@ import { and, asc, desc, eq, gte, lte } from "drizzle-orm"
 import { Effect } from "effect"
 import type { Database } from "../database/database"
 import { AgentDiaryEarlierTable, AgentDiaryTable } from "./diary.sql"
-import { FORMAT, corrected, dayAt, dayOf, entryOf, linesIn, sameFact, searched, startOf, type Caps } from "./words"
+import { CORRECTION_CHARS, FORMAT, corrected, dayAt, dayOf, entryOf, linesIn, sameFact, searched, startOf } from "./words"
 
 type Db = Database.Interface["db"]
 
@@ -15,18 +15,13 @@ export interface Page {
 
 export type Laid =
   | { readonly kind: "laid"; readonly day: string; readonly text: string }
-  | { readonly kind: "rewritten"; readonly day: string; readonly text: string }
   | { readonly kind: "repeat"; readonly day: string; readonly text: string }
-  | { readonly kind: "untimed"; readonly day: string; readonly text: string }
-  | { readonly kind: "over"; readonly day: string; readonly text: string; readonly adding: string; readonly length: number }
 
 export type Corrected =
   | { readonly kind: "corrected"; readonly day: string; readonly stamp: string; readonly text: string }
   | { readonly kind: "unfound"; readonly day: string; readonly stamps: readonly string[] }
   | { readonly kind: "ambiguous"; readonly day: string; readonly stamp: string }
   | { readonly kind: "over"; readonly day: string; readonly text: string; readonly adding: string; readonly length: number }
-
-export type WhenFull = "ask-rewrite" | "skip"
 
 export interface Earlier {
   readonly day: string
@@ -39,8 +34,6 @@ export const EARLIER_SHOWN = {
   rewritten: "Before this page was rewritten shorter, it read:",
   corrected: "Before a line on this page was corrected, it read:",
 } as const
-
-export const TIMED = /\b\d{2}:\d{2}:\d{2} - /
 
 export interface Range {
   readonly from?: string
@@ -59,8 +52,8 @@ export interface Imported {
 
 export interface Store {
   readonly page: (agent: string, day: string) => Effect.Effect<Page | undefined>
-  readonly remember: (agent: string, text: string, caps: Caps, at: number, whenFull?: WhenFull) => Effect.Effect<Laid>
-  readonly correct: (agent: string, time: string, text: string, caps: Caps, at: number) => Effect.Effect<Corrected>
+  readonly lay: (agent: string, text: string, at: number) => Effect.Effect<Laid>
+  readonly correct: (agent: string, day: string, time: string, text: string, at: number) => Effect.Effect<Corrected>
   readonly search: (
     agent: string,
     pattern: RegExp,
@@ -71,7 +64,7 @@ export interface Store {
   readonly list: (agent: string, range?: Range) => Effect.Effect<readonly Page[]>
   readonly earlier: (agent: string, day?: string) => Effect.Effect<readonly Earlier[]>
   readonly count: (agent: string) => Effect.Effect<number>
-  readonly replace: (agent: string, file: Exported, caps: Caps, at: number) => Effect.Effect<Imported>
+  readonly replace: (agent: string, file: Exported, at: number) => Effect.Effect<Imported>
   readonly clear: (agent: string) => Effect.Effect<number>
 }
 
@@ -90,19 +83,19 @@ export const exported = (pages: readonly Page[]): Exported => ({
 export const store = (db: Db): Store => {
   const row = (agent: string, day: string) =>
     db
-      .select({ ...columns, rewrite: AgentDiaryTable.rewrite })
+      .select(columns)
       .from(AgentDiaryTable)
       .where(and(eq(AgentDiaryTable.agent, agent), eq(AgentDiaryTable.day, day)))
       .get()
 
-  const write = (agent: string, day: string, text: string, at: number, existed: boolean, rewrite: boolean) =>
+  const write = (agent: string, day: string, text: string, at: number, existed: boolean) =>
     existed
       ? db
           .update(AgentDiaryTable)
-          .set({ text, updated: at, rewrite })
+          .set({ text, updated: at })
           .where(and(eq(AgentDiaryTable.agent, agent), eq(AgentDiaryTable.day, day)))
           .run()
-      : db.insert(AgentDiaryTable).values({ agent, day, text, created: at, updated: at, rewrite }).run()
+      : db.insert(AgentDiaryTable).values({ agent, day, text, created: at, updated: at }).run()
 
   const keep = (agent: string, day: string, text: string, kind: Earlier["kind"], at: number) =>
     db.insert(AgentDiaryEarlierTable).values({ agent, day, text, kind, replaced: at }).run()
@@ -143,42 +136,28 @@ export const store = (db: Db): Store => {
         Effect.orDie,
       ),
 
-    remember: (agent, written, caps, at, whenFull = "ask-rewrite") =>
+    lay: (agent, written, at) =>
       Effect.gen(function* () {
         const day = dayAt(at)
         const held = yield* row(agent, day)
         const said = written.replace(/\s+/g, " ").trim()
-        if (held?.rewrite === true) {
-          if (said.length > caps.chars)
-            return { kind: "over", day, text: held.text, adding: said, length: said.length } satisfies Laid
-          if (TIMED.test(held.text) && !TIMED.test(said)) return { kind: "untimed", day, text: held.text } satisfies Laid
-          yield* keep(agent, day, held.text, "rewritten", at)
-          yield* write(agent, day, said, at, true, false)
-          return { kind: "rewritten", day, text: said } satisfies Laid
-        }
-        const line = entryOf(at, said)
         if (held !== undefined && linesIn(held.text).some((kept) => sameFact(kept, said)))
           return { kind: "repeat", day, text: held.text } satisfies Laid
+        const line = entryOf(at, said)
         const next = held === undefined ? line : `${held.text} ${line}`
-        if (next.length > caps.chars) {
-          if (held !== undefined && whenFull === "ask-rewrite") yield* write(agent, day, held.text, held.updated, true, true)
-          return { kind: "over", day, text: held?.text ?? "", adding: line, length: next.length } satisfies Laid
-        }
-        yield* write(agent, day, next, at, held !== undefined, false)
+        yield* write(agent, day, next, at, held !== undefined)
         return { kind: "laid", day, text: next } satisfies Laid
       }).pipe(Effect.orDie),
 
-    correct: (agent, time, written, caps, at) =>
+    correct: (agent, day, time, written, at) =>
       Effect.gen(function* () {
-        const day = dayAt(at)
         const held = yield* row(agent, day)
-        const outcome = corrected(held?.text ?? "", time, written)
+        const outcome = corrected(held?.text ?? "", time, written, at)
         if (outcome.kind === "unfound") return { kind: "unfound", day, stamps: outcome.stamps } satisfies Corrected
         if (outcome.kind === "ambiguous") return { kind: "ambiguous", day, stamp: outcome.stamp } satisfies Corrected
-        if (outcome.text.length > caps.chars)
-          return { kind: "over", day, text: held!.text, adding: outcome.entry, length: outcome.text.length } satisfies Corrected
-        yield* keep(agent, day, held!.text, "corrected", at)
-        yield* write(agent, day, outcome.text, at, true, false)
+        if (outcome.entry.length > CORRECTION_CHARS)
+          return { kind: "over", day, text: held!.text, adding: outcome.entry, length: outcome.entry.length } satisfies Corrected
+        yield* write(agent, day, outcome.text, at, true)
         return { kind: "corrected", day, stamp: outcome.stamp, text: outcome.text } satisfies Corrected
       }).pipe(Effect.orDie),
 
@@ -200,7 +179,7 @@ export const store = (db: Db): Store => {
 
     count: (agent) => list(agent).pipe(Effect.map((pages) => pages.length)),
 
-    replace: (agent, file, caps, at) =>
+    replace: (agent, file, at) =>
       db
         .transaction((tx) =>
           Effect.gen(function* () {
@@ -212,13 +191,13 @@ export const store = (db: Db): Store => {
             for (const written of file.pages) {
               const day = dayOf(written.day)
               const text = written.text.replace(/\s+/g, " ").trim()
-              if (day === undefined || text === "" || text.length > caps.chars || seen.has(day)) {
+              if (day === undefined || text === "" || seen.has(day)) {
                 skipped++
                 continue
               }
               seen.add(day)
               const stamp = Math.min(at, startOf(day) + 12 * 3_600_000)
-              yield* tx.insert(AgentDiaryTable).values({ agent, day, text, created: stamp, updated: stamp, rewrite: false }).run()
+              yield* tx.insert(AgentDiaryTable).values({ agent, day, text, created: stamp, updated: stamp }).run()
               imported++
             }
             return { imported, skipped }

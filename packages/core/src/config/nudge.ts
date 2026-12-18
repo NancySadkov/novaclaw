@@ -28,7 +28,9 @@ export const Hook = Schema.Union([
   Schema.Struct({ type: Schema.Literal("after-compaction") }),
   Schema.Struct({ type: Schema.Literal("resource-pressure"), level: Schema.Literals(["warning", "floor", "either"]) }),
   Schema.Struct({ type: Schema.Literal("time-of-day"), after: Schema.String, before: Schema.String }),
-  Schema.Struct({ type: Schema.Literal("new-day") }),
+  Schema.Struct({ type: Schema.Literal("new-day") }).annotate({
+    description: "Retired: a new day is a feeling in the colleague's Feelings settings. Accepted only so config rows stored before 2026-12-15 still load; never fires.",
+  }),
   Schema.Struct({ type: Schema.Literal("interval"), minutes: Schema.Number }),
   Schema.Struct({ type: Schema.Literal("script"), command: Schema.String }),
   Schema.Struct({

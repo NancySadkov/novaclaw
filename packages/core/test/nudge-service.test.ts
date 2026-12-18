@@ -473,25 +473,14 @@ describe("NudgeService", () => {
     }),
   )
 
-  it.effect("new-day establishes a baseline silently and fires only after the local date changes", () =>
+  it.effect("a stored new-day nudge is retired: a new day is a feeling now, never a nudge", () =>
     Effect.gen(function* () {
       const service = yield* NudgeService.Service
-      const first = { type: "clock" as const, at: new Date(2026, 8, 10, 23, 59) }
-      expect(
-        yield* service.claim({
-          sessionID: "ses_day",
-          agentID: "nova",
-          directory: process.cwd(),
-          event: first,
-        }),
-      ).toEqual([])
-      const next = yield* service.claim({
-        sessionID: "ses_day",
-        agentID: "nova",
-        directory: process.cwd(),
-        event: { type: "clock", at: new Date(2026, 8, 11, 0, 1) },
-      })
-      expect(next.map((item) => item.id)).toEqual([Nudge.NEW_DAY_ID])
+      for (const at of [new Date(2026, 8, 10, 23, 59), new Date(2026, 8, 11, 0, 1)])
+        expect(
+          yield* service.claim({ sessionID: "ses_day", agentID: "nova", directory: process.cwd(), event: { type: "clock", at } }),
+        ).toEqual([])
+      expect(Nudge.withDefaults([{ id: "builtin-new-day", name: "A new day begins", enabled: true, hook: { type: "new-day" }, text: "Today is #<DATE>." }]).some((item) => item.hook.type === "new-day")).toBe(false)
     }),
   )
 

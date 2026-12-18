@@ -113,6 +113,27 @@ export const handle = Effect.fn("SessionWorkerInteractionBridge.handle")(functio
         outcome: organized.value ? ("organized" as const) : ("organization-refused" as const),
       }
     }
+    if (request.op === "prompt") {
+      const prompted = yield* input.colleague
+        .promptAsOperator({ from: input.lease.sessionID, colleague: request.colleague, message: request.message })
+        .pipe(Effect.exit)
+      if (!Exit.isSuccess(prompted)) return reject()
+      if ("refused" in prompted.value)
+        return {
+          ...identity(input.message),
+          type: "colleague-result" as const,
+          outcome: "refused" as const,
+          reason: prompted.value.refused,
+        }
+      return {
+        ...identity(input.message),
+        type: "colleague-result" as const,
+        outcome: "prompted" as const,
+        recipient: prompted.value.recipient,
+        chatID: prompted.value.chatID,
+        started: prompted.value.started,
+      }
+    }
     if (request.op === "ask_group") {
       const group = yield* input.colleague
         .deliverGroup({ from: input.lease.sessionID, colleagues: request.colleagues, message: request.message })
@@ -167,6 +188,12 @@ export const handle = Effect.fn("SessionWorkerInteractionBridge.handle")(functio
     request = Schema.decodeUnknownSync(Access.Request)(input.message.input)
   } catch {
     return { ...identity(input.message), type: "access-result" as const, outcome: "rejected" as const }
+  }
+  if (input.message.folders === true) {
+    const open = yield* input.access.folders(input.lease.sessionID, request.agent).pipe(Effect.exit)
+    if (Exit.isSuccess(open))
+      return { ...identity(input.message), type: "access-result" as const, outcome: "allowed" as const, folders: open.value }
+    return { ...identity(input.message), type: "access-result" as const, outcome: "session-missing" as const }
   }
   const result = yield* input.access.check({ ...request, sessionID: input.lease.sessionID }).pipe(Effect.exit)
   if (Exit.isSuccess(result))

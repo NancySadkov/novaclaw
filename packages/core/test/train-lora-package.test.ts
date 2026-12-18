@@ -21,17 +21,17 @@ const gather = async (chunks: AsyncIterable<Uint8Array>) => {
 describe("LoraPackage", () => {
   test("a written package opens with its manifest, training set and adapter archive intact", async () => {
     const folder = await scratch()
-    const dataset = path.join(folder, "tr_x.jsonl")
-    await fs.writeFile(dataset, '{"messages":[]}\n')
+    const epoch = path.join(folder, "tr_x.jsonl")
+    await fs.writeFile(epoch, '{"messages":[]}\n')
     const file = path.join(folder, `elara${LoraPackage.EXTENSION}`)
     const manifest = LoraPackage.manifestOf({
       adapter: "elara-20261202-0635-jay34",
       model: "192.168.1.105:8010/qwen3.8-27b-heretic",
       trainedBy: "Elara",
       now: 1_000,
-      run: { id: "tr_x", agent: "a", model: "m", kind: "nightly", state: "succeeded", log: "", materials: [], cancelRequested: false, attempt: 1, started: 500, finished: 900, epochs: 2, loss: 0.37, validationLoss: 1.24, examples: 343, dataset },
+      run: { id: "tr_x", agent: "a", model: "m", kind: "nightly", state: "succeeded", log: "", cancelRequested: false, attempt: 1, started: 500, finished: 900, epochs: 2, loss: 0.37, validationLoss: 1.24, examples: 343, epoch },
     })
-    await LoraPackage.write({ file, manifest, dataset, archive: archiveBytes(50_000) })
+    await LoraPackage.write({ file, manifest, epoch, archive: archiveBytes(50_000) })
     const opened = await LoraPackage.open(file)
     if (!opened.ok) throw new Error(opened.error)
     expect(opened.manifest).toEqual({
@@ -45,19 +45,19 @@ describe("LoraPackage", () => {
       loss: 0.37,
       validationLoss: 1.24,
       examples: 343,
-      dataset: "tr_x.jsonl",
+      epoch: "tr_x.jsonl",
     })
     expect((await gather(opened.archive())).length).toBe(50_000)
-    expect((await gather(opened.dataset!())).toString("utf8")).toBe('{"messages":[]}\n')
+    expect((await gather(opened.epoch!())).toString("utf8")).toBe('{"messages":[]}\n')
     await fs.rm(folder, { recursive: true, force: true })
   })
 
-  test("a package without a training set still opens, with no dataset", async () => {
+  test("a package without an epoch still opens", async () => {
     const folder = await scratch()
     const file = path.join(folder, "bare.zip")
     await LoraPackage.write({ file, manifest: LoraPackage.manifestOf({ adapter: "a1", model: "p/m", now: 1 }), archive: archiveBytes(10) })
     const opened = await LoraPackage.open(file)
-    expect(opened.ok && opened.dataset === undefined).toBe(true)
+    expect(opened.ok && opened.epoch === undefined).toBe(true)
     await fs.rm(folder, { recursive: true, force: true })
   })
 

@@ -14,7 +14,6 @@ const model = (id: string, taxonomy?: ModelV2.Taxonomy): ModelV2.Info =>
     request: { headers: {}, body: {} },
     variants: [],
     time: { released: 0 },
-    cost: [],
     status: "active",
     enabled: true,
     limit: { context: 100, output: 20 },

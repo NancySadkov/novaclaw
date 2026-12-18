@@ -15,7 +15,7 @@ const MARKS = ["[stage]", "[proto]", "[lock]", "[sql]", "[beat-probe]"] as const
 export type Mark = (typeof MARKS)[number]
 
 export interface Tail {
-  readonly push: (chunk: string) => void
+  readonly push: (chunk: string) => string
   readonly lines: () => readonly string[]
   readonly marks: () => Readonly<Partial<Record<Mark, string>>>
 }
@@ -35,11 +35,11 @@ export const tail = (): Tail => {
     push: (chunk) => {
       const parts = (partial + chunk).split(/\r?\n/)
       partial = parts.pop() ?? ""
-      if (partial.length > LINE_CHARS * 4) {
-        keep(partial)
-        partial = ""
-      }
-      for (const line of parts) keep(line)
+      const complete = partial.length > LINE_CHARS * 4 ? [...parts, partial] : parts
+      if (complete.length > parts.length) partial = ""
+      for (const line of complete) keep(line)
+      const forwarded = complete.filter((line) => line.trim() !== "" && !MARKS.some((mark) => line.includes(mark)))
+      return forwarded.length === 0 ? "" : `${forwarded.join("\n")}\n`
     },
     lines: () => (partial === "" ? [...kept] : [...kept, partial.slice(0, LINE_CHARS)]),
     marks: () => ({ ...last }),

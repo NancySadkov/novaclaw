@@ -12,7 +12,6 @@ export {
   withDefaults,
   JAVASCRIPT_TIME_ID,
   LOW_RESOURCE_ID,
-  NEW_DAY_ID,
   BLOATED_TODO_ID,
   DOOM_LOOP_ID,
   FAILURE_STREAK_ID,
@@ -352,7 +351,7 @@ export function matches(nudge: ConfigNudge.Info, event: Event): boolean {
       return after <= before ? now >= after && now < before : now >= after || now < before
     }
     case "new-day":
-      return event.type === "clock"
+      return false
     case "interval":
       return event.type === "clock" && Number.isFinite(hook.minutes) && hook.minutes >= 1
     case "script":

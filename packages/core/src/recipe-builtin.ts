@@ -70,35 +70,24 @@ install anything; just report.`,
 Steps, in this order:
 1. **Write \`hello.c\` first**, before looking for anything. Valid C99, includes what it uses, \`return 0\`
    from \`main\`. Do this even if you suspect no compiler is installed — the file is the deliverable.
-2. Find the compiler, in exactly this order, and STOP at the first hit:
-   a. \`cc --version\`, then \`gcc --version\`, then \`clang --version\` (on PATH).
-   b. If none are on PATH and you are on Windows, test these exact paths with one \`ls\` each:
-      \`C:/soft/w64devkit/bin/gcc.exe\`, \`C:/msys64/mingw64/bin/gcc.exe\`,
-      \`C:/mingw64/bin/gcc.exe\`, \`C:/TDM-GCC-64/bin/gcc.exe\`.
-      A compiler that is installed but not on PATH is normal on Windows.
-   You may **not** conclude "no compiler" until every path in (b) has actually been tested. Do not go
-   hunting with wildcard \`dir\`/\`find\` sweeps — they are slow and they are how this task gets lost.
-3. Compile with warnings on (\`-std=c99 -Wall -Wextra\`) and fix any warning your own code caused.
-   If you found the compiler off-PATH (case 2b), **append** its directory to PATH for the build:
-   \`PATH="$PATH:/c/soft/w64devkit/bin" gcc -std=c99 -Wall -Wextra -o hello.exe hello.c\`.
-   Two traps here, both of which look like a broken toolchain when you hit them:
-   - Calling gcc by full path *without* its directory on PATH fails with
-     \`cannot execute 'as'\` — gcc finds its own assembler and linker through PATH.
-   - **Prepending** instead of appending shadows the shell's \`ls\`/\`head\`/\`cat\` with the toolchain's
-     BusyBox versions, and your later commands start failing for unrelated-looking reasons.
+2. Find the compiler: \`cc --version\`, then \`gcc --version\`, then \`clang --version\`, and stop at the
+   first that answers. On Windows NovaClaw ships gcc on your PATH, so \`gcc --version\` answers there.
+   Do not go hunting with wildcard \`find\` sweeps — they are slow and they are how this task gets lost.
+3. Compile with warnings on (\`gcc -std=c99 -Wall -Wextra -o hello hello.c\`) and fix any warning your own
+   code caused.
 4. Run the binary, show its actual output, and **save that output to \`hello.out.txt\`** in this folder
    (\`./hello > hello.out.txt\` — or whatever you named the binary — then \`cat hello.out.txt\`). That file
    is how NovaClaw checks afterwards that the program really compiled and really ran.
 
 Finish by stating the compiler used, the exact build command, and the program's output.
 
-Your shell is **bash**, on every platform — Git Bash on Windows, not \`cmd\`. Use POSIX syntax and forward
-slashes. \`if exist\`, \`where /R\`, \`dir /b\` and \`start\` either fail or behave differently than you expect,
-and each call starts in this folder afresh, so a \`cd\` in one call does not carry to the next.
+Your shell is a POSIX shell, not \`cmd\`: use POSIX syntax and forward slashes. \`if exist\`, \`where /R\`,
+\`dir /b\` and \`start\` fail, and each call starts in this folder afresh, so a \`cd\` in one call does not
+carry to the next.
 
 Three ways to fail this task that are worth naming, because they are the common ones:
-- Reporting "no compiler found" without having tested the paths in 2b. That is a wrong answer, not a
-  finding.
+- Reporting "no compiler found" without having run all three version checks in step 2. That is a wrong
+  answer, not a finding.
 - Losing the build output because you \`cd\`-ed somewhere in one command and compiled in another. Compile
   and run in this folder, with plain relative paths.
 - Ending your turn to ask what to work on. This prompt IS the task and nobody may be at the keyboard to
@@ -128,13 +117,9 @@ Then verify properly: compare your output against a known value of π to 100 pla
 many leading digits are correct**. If it is fewer than 100, debug and iterate — do not report success on a
 partially-correct result.
 
-Write the program first, then find the compiler: \`cc\`/\`gcc\`/\`clang\` on PATH, and if none are there and you
-are on Windows, test \`C:/soft/w64devkit/bin/gcc.exe\`, \`C:/msys64/mingw64/bin/gcc.exe\`,
-\`C:/mingw64/bin/gcc.exe\` and \`C:/TDM-GCC-64/bin/gcc.exe\` with one \`ls\` each. Do not wildcard-sweep the
-filesystem looking for it. If the compiler is off-PATH, **append** its directory for the build
-(\`PATH="$PATH:/c/soft/w64devkit/bin" gcc …\`): a full-path call alone fails with \`cannot execute 'as'\`, and
-*prepending* shadows the shell's own \`ls\`/\`head\` with BusyBox and breaks your later commands. Finish with
-the digits, the correct-digit count, and the build command.
+Write the program first, then find the compiler: \`cc\`, \`gcc\` or \`clang\` on PATH (on Windows NovaClaw ships
+gcc there). Do not wildcard-sweep the filesystem looking for it. Finish with the digits, the correct-digit
+count, and the build command.
 
 Note: this one is deliberately hard. Getting the precision analysis right matters more than being fast.
 Work through it to the end — this prompt is the whole task, and nobody may be at the keyboard to answer a

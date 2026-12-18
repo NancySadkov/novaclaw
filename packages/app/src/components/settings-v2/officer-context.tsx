@@ -18,6 +18,7 @@ import {
 import { ContextAllocationBar } from "./parts/context-allocation-bar"
 import { CompactionFieldsV2, type CompactionValues } from "./compaction-fields"
 import { inheritedCompaction } from "./compaction"
+import * as DiaryRecall from "@novaclaw/core/diary/recall"
 
 type TodoReminder = {
   enabled?: boolean
@@ -56,6 +57,11 @@ export const OfficerContext: Component<{
   const writeCompaction = (compaction: CompactionConfig) =>
     reportedWrite(
       () => serverSync().updateConfig({ agents: { [props.agentID]: { compaction } } } as never).then(() => props.onChanged?.()),
+      (error) => showToast({ variant: "error", title: language.t("officer.context.toast.failed"), description: error }),
+    )
+  const persistRecent = (recentDiaryTokens: number) =>
+    reportedWrite(
+      () => serverSync().updateConfig({ agents: { [props.agentID]: { recentDiaryTokens } } } as never).then(() => props.onChanged?.()),
       (error) => showToast({ variant: "error", title: language.t("officer.context.toast.failed"), description: error }),
     )
   const persistCompaction = (threshold: number) => writeCompaction({ ...(stored()?.compaction ?? {}), threshold })
@@ -172,6 +178,28 @@ export const OfficerContext: Component<{
             save={saveCompaction}
             clear={clearCompaction}
           />
+        </section>
+
+        <section class="settings-v2-section" data-section="context-diary">
+          <h3 class="settings-v2-section-title">{language.t("officer.context.diary.title")}</h3>
+          <SettingsListV2>
+            <SettingsRowV2
+              title={language.t("officer.context.diary.recent.title")}
+              info={language.t("officer.context.diary.recent.description.more")}
+            >
+              <SettingsNumberFieldV2
+                class="settings-v2-context-input"
+                value={() => DiaryRecall.recentTokensOf(props.config() ?? {})}
+                onCommit={(tokens) => void persistRecent(DiaryRecall.recentTokensOf({ recentDiaryTokens: tokens }))}
+                min={DiaryRecall.RECENT_TOKENS_RANGE[0]}
+                max={DiaryRecall.RECENT_TOKENS_RANGE[1]}
+                step={128}
+                unit="tok"
+                ariaLabel={language.t("officer.context.diary.recent.title")}
+                tokens
+              />
+            </SettingsRowV2>
+          </SettingsListV2>
         </section>
 
         <section class="settings-v2-section">

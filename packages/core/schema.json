@@ -1,9 +1,9 @@
 {
   "version": "7",
   "dialect": "sqlite",
-  "id": "d00d2784-262f-46e2-9322-27c9c2317e8d",
+  "id": "4762bd53-f935-41b4-a3fa-aa1cda016a80",
   "prevIds": [
-    "6cf95318-7777-4510-b00b-0a948afd4596"
+    "9386385a-0ee6-47e9-8073-fcbc54ea72b7"
   ],
   "ddl": [
     {
@@ -103,15 +103,15 @@
       "entityType": "tables"
     },
     {
+      "name": "session_token_trace",
+      "entityType": "tables"
+    },
+    {
       "name": "session_policy_decision",
       "entityType": "tables"
     },
     {
       "name": "bash_job",
-      "entityType": "tables"
-    },
-    {
-      "name": "train_memory",
       "entityType": "tables"
     },
     {
@@ -260,6 +260,10 @@
     },
     {
       "name": "messenger_initiation",
+      "entityType": "tables"
+    },
+    {
+      "name": "messenger_message",
       "entityType": "tables"
     },
     {
@@ -1076,16 +1080,6 @@
     },
     {
       "type": "integer",
-      "notNull": true,
-      "autoincrement": false,
-      "default": "false",
-      "generated": null,
-      "name": "rewrite",
-      "entityType": "columns",
-      "table": "agent_diary"
-    },
-    {
-      "type": "integer",
       "notNull": false,
       "autoincrement": false,
       "default": null,
@@ -1585,6 +1579,66 @@
       "table": "session_voice_hold"
     },
     {
+      "type": "integer",
+      "notNull": false,
+      "autoincrement": true,
+      "default": null,
+      "generated": null,
+      "name": "id",
+      "entityType": "columns",
+      "table": "session_token_trace"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "session_id",
+      "entityType": "columns",
+      "table": "session_token_trace"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "message_id",
+      "entityType": "columns",
+      "table": "session_token_trace"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "channel",
+      "entityType": "columns",
+      "table": "session_token_trace"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "scores",
+      "entityType": "columns",
+      "table": "session_token_trace"
+    },
+    {
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "at",
+      "entityType": "columns",
+      "table": "session_token_trace"
+    },
+    {
       "type": "text",
       "notNull": false,
       "autoincrement": false,
@@ -1810,116 +1864,6 @@
       "autoincrement": false,
       "default": null,
       "generated": null,
-      "name": "id",
-      "entityType": "columns",
-      "table": "train_memory"
-    },
-    {
-      "type": "text",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "name": "agent",
-      "entityType": "columns",
-      "table": "train_memory"
-    },
-    {
-      "type": "text",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "name": "run",
-      "entityType": "columns",
-      "table": "train_memory"
-    },
-    {
-      "type": "text",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "name": "kind",
-      "entityType": "columns",
-      "table": "train_memory"
-    },
-    {
-      "type": "text",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "name": "from_day",
-      "entityType": "columns",
-      "table": "train_memory"
-    },
-    {
-      "type": "text",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "name": "to_day",
-      "entityType": "columns",
-      "table": "train_memory"
-    },
-    {
-      "type": "text",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "name": "path",
-      "entityType": "columns",
-      "table": "train_memory"
-    },
-    {
-      "type": "integer",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "name": "examples",
-      "entityType": "columns",
-      "table": "train_memory"
-    },
-    {
-      "type": "text",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "name": "edits",
-      "entityType": "columns",
-      "table": "train_memory"
-    },
-    {
-      "type": "text",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "name": "folded_into",
-      "entityType": "columns",
-      "table": "train_memory"
-    },
-    {
-      "type": "integer",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "name": "created",
-      "entityType": "columns",
-      "table": "train_memory"
-    },
-    {
-      "type": "text",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
       "name": "model",
       "entityType": "columns",
       "table": "train_pipeline"
@@ -2040,47 +1984,7 @@
       "autoincrement": false,
       "default": null,
       "generated": null,
-      "name": "trained_through",
-      "entityType": "columns",
-      "table": "train_plan"
-    },
-    {
-      "type": "text",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
       "name": "last_sleep_day",
-      "entityType": "columns",
-      "table": "train_plan"
-    },
-    {
-      "type": "integer",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "name": "experienced_until",
-      "entityType": "columns",
-      "table": "train_plan"
-    },
-    {
-      "type": "text",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "name": "identity",
-      "entityType": "columns",
-      "table": "train_plan"
-    },
-    {
-      "type": "integer",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "name": "memory_budget",
       "entityType": "columns",
       "table": "train_plan"
     },
@@ -2130,17 +2034,7 @@
       "autoincrement": false,
       "default": null,
       "generated": null,
-      "name": "persona_file",
-      "entityType": "columns",
-      "table": "train_plan"
-    },
-    {
-      "type": "integer",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "name": "persona_at",
+      "name": "genome_file",
       "entityType": "columns",
       "table": "train_plan"
     },
@@ -2150,77 +2044,7 @@
       "autoincrement": false,
       "default": null,
       "generated": null,
-      "name": "dataset_file",
-      "entityType": "columns",
-      "table": "train_plan"
-    },
-    {
-      "type": "text",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "name": "dataset_hash",
-      "entityType": "columns",
-      "table": "train_plan"
-    },
-    {
-      "type": "integer",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "name": "no_think_share",
-      "entityType": "columns",
-      "table": "train_plan"
-    },
-    {
-      "type": "integer",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "name": "epochs",
-      "entityType": "columns",
-      "table": "train_plan"
-    },
-    {
-      "type": "integer",
-      "notNull": true,
-      "autoincrement": false,
-      "default": "false",
-      "generated": null,
-      "name": "erase_identity",
-      "entityType": "columns",
-      "table": "train_plan"
-    },
-    {
-      "type": "integer",
-      "notNull": true,
-      "autoincrement": false,
-      "default": "false",
-      "generated": null,
-      "name": "test_after",
-      "entityType": "columns",
-      "table": "train_plan"
-    },
-    {
-      "type": "integer",
-      "notNull": true,
-      "autoincrement": false,
-      "default": "false",
-      "generated": null,
-      "name": "unlearn",
-      "entityType": "columns",
-      "table": "train_plan"
-    },
-    {
-      "type": "text",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "name": "unlearn_phrases",
+      "name": "genome_hash",
       "entityType": "columns",
       "table": "train_plan"
     },
@@ -2360,7 +2184,7 @@
       "autoincrement": false,
       "default": null,
       "generated": null,
-      "name": "dataset",
+      "name": "epoch",
       "entityType": "columns",
       "table": "train_run"
     },
@@ -2406,51 +2230,11 @@
     },
     {
       "type": "text",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "name": "covers_from",
-      "entityType": "columns",
-      "table": "train_run"
-    },
-    {
-      "type": "text",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "name": "covers_to",
-      "entityType": "columns",
-      "table": "train_run"
-    },
-    {
-      "type": "text",
       "notNull": true,
       "autoincrement": false,
       "default": "''",
       "generated": null,
       "name": "log",
-      "entityType": "columns",
-      "table": "train_run"
-    },
-    {
-      "type": "text",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "name": "materials",
-      "entityType": "columns",
-      "table": "train_run"
-    },
-    {
-      "type": "text",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "name": "probe",
       "entityType": "columns",
       "table": "train_run"
     },
@@ -4505,6 +4289,96 @@
       "table": "messenger_initiation"
     },
     {
+      "type": "integer",
+      "notNull": false,
+      "autoincrement": true,
+      "default": null,
+      "generated": null,
+      "name": "id",
+      "entityType": "columns",
+      "table": "messenger_message"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "account_id",
+      "entityType": "columns",
+      "table": "messenger_message"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "chat_id",
+      "entityType": "columns",
+      "table": "messenger_message"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "message_id",
+      "entityType": "columns",
+      "table": "messenger_message"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "sender_id",
+      "entityType": "columns",
+      "table": "messenger_message"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "author",
+      "entityType": "columns",
+      "table": "messenger_message"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "direction",
+      "entityType": "columns",
+      "table": "messenger_message"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "text",
+      "entityType": "columns",
+      "table": "messenger_message"
+    },
+    {
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "at",
+      "entityType": "columns",
+      "table": "messenger_message"
+    },
+    {
       "type": "text",
       "notNull": false,
       "autoincrement": false,
@@ -5531,16 +5405,6 @@
       "default": null,
       "generated": null,
       "name": "metadata",
-      "entityType": "columns",
-      "table": "session"
-    },
-    {
-      "type": "real",
-      "notNull": true,
-      "autoincrement": false,
-      "default": "0",
-      "generated": null,
-      "name": "cost",
       "entityType": "columns",
       "table": "session"
     },
@@ -6817,6 +6681,15 @@
         "id"
       ],
       "nameExplicit": false,
+      "name": "session_token_trace_pk",
+      "table": "session_token_trace",
+      "entityType": "pks"
+    },
+    {
+      "columns": [
+        "id"
+      ],
+      "nameExplicit": false,
       "name": "session_policy_decision_pk",
       "table": "session_policy_decision",
       "entityType": "pks"
@@ -6828,15 +6701,6 @@
       "nameExplicit": false,
       "name": "bash_job_pk",
       "table": "bash_job",
-      "entityType": "pks"
-    },
-    {
-      "columns": [
-        "id"
-      ],
-      "nameExplicit": false,
-      "name": "train_memory_pk",
-      "table": "train_memory",
       "entityType": "pks"
     },
     {
@@ -7120,6 +6984,15 @@
     },
     {
       "columns": [
+        "id"
+      ],
+      "nameExplicit": false,
+      "name": "messenger_message_pk",
+      "table": "messenger_message",
+      "entityType": "pks"
+    },
+    {
+      "columns": [
         "name"
       ],
       "nameExplicit": false,
@@ -7380,6 +7253,34 @@
         {
           "value": "session_id",
           "isExpression": false
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "origin": "manual",
+      "name": "session_token_trace_session_idx",
+      "entityType": "indexes",
+      "table": "session_token_trace"
+    },
+    {
+      "columns": [
+        {
+          "value": "message_id",
+          "isExpression": false
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "origin": "manual",
+      "name": "session_token_trace_message_idx",
+      "entityType": "indexes",
+      "table": "session_token_trace"
+    },
+    {
+      "columns": [
+        {
+          "value": "session_id",
+          "isExpression": false
         },
         {
           "value": "time_created",
@@ -7448,24 +7349,6 @@
       "name": "bash_job_time_started_idx",
       "entityType": "indexes",
       "table": "bash_job"
-    },
-    {
-      "columns": [
-        {
-          "value": "agent",
-          "isExpression": false
-        },
-        {
-          "value": "from_day",
-          "isExpression": false
-        }
-      ],
-      "isUnique": false,
-      "where": null,
-      "origin": "manual",
-      "name": "train_memory_agent_idx",
-      "entityType": "indexes",
-      "table": "train_memory"
     },
     {
       "columns": [
@@ -7662,6 +7545,68 @@
       "name": "messenger_inbound_routed_idx",
       "entityType": "indexes",
       "table": "messenger_inbound"
+    },
+    {
+      "columns": [
+        {
+          "value": "account_id",
+          "isExpression": false
+        },
+        {
+          "value": "chat_id",
+          "isExpression": false
+        },
+        {
+          "value": "message_id",
+          "isExpression": false
+        }
+      ],
+      "isUnique": true,
+      "where": null,
+      "origin": "manual",
+      "name": "messenger_message_delivery_idx",
+      "entityType": "indexes",
+      "table": "messenger_message"
+    },
+    {
+      "columns": [
+        {
+          "value": "account_id",
+          "isExpression": false
+        },
+        {
+          "value": "chat_id",
+          "isExpression": false
+        },
+        {
+          "value": "at",
+          "isExpression": false
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "origin": "manual",
+      "name": "messenger_message_chat_idx",
+      "entityType": "indexes",
+      "table": "messenger_message"
+    },
+    {
+      "columns": [
+        {
+          "value": "account_id",
+          "isExpression": false
+        },
+        {
+          "value": "sender_id",
+          "isExpression": false
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "origin": "manual",
+      "name": "messenger_message_sender_idx",
+      "entityType": "indexes",
+      "table": "messenger_message"
     },
     {
       "columns": [

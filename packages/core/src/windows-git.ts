@@ -27,20 +27,3 @@ export function commandDirectory(): string | undefined {
   const executable = binary()
   return executable ? path.dirname(executable) : undefined
 }
-
-export function pathPrepend(): string[] {
-  if (process.platform !== "win32") return []
-  const root = portableGitRoot()
-  binary()
-  bash()
-  return ["mingw64/bin", "usr/bin", "cmd"].map((relative) => path.join(root, relative))
-}
-
-export function bash(): string | undefined {
-  if (process.platform !== "win32") return
-  const root = portableGitRoot()
-  const executable = path.join(root, "usr", "bin", "bash.exe")
-  if (!statSync(executable, { throwIfNoEntry: false })?.isFile())
-    throw new Error(`The embedded Bash installation is incomplete: ${executable}`)
-  return executable
-}

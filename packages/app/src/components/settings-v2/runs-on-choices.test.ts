@@ -37,11 +37,11 @@ describe("a colleague runs on the base model unless someone picks a LoRA for it"
   })
 })
 
-test("Configure opens the settings of the model the colleague runs on, and comes back to the Train tab", () => {
-  const href = configureHref("192.168.1.105:8010/elara", "/officer/agt_1?tab=train")
+test("Configure opens the settings of the model the colleague runs on, and comes back to the Genome tab", () => {
+  const href = configureHref("192.168.1.105:8010/elara", "/officer/agt_1?tab=genome")
   const query = new URLSearchParams(href.slice(href.indexOf("?") + 1))
   expect(href.startsWith("/models/configure?")).toBe(true)
   expect(query.get("providerID")).toBe("192.168.1.105:8010")
   expect(query.get("modelID")).toBe("elara")
-  expect(query.get("returnTo")).toBe("/officer/agt_1?tab=train")
+  expect(query.get("returnTo")).toBe("/officer/agt_1?tab=genome")
 })

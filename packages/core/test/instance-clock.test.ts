@@ -34,7 +34,7 @@ describe("the time colleagues live by", () => {
       for (const day of [0, 1, 45]) {
         yield* InstanceClock.set(db, first + day * DAY)
         const clock = InstanceClock.clockOf(yield* InstanceClock.offset(db))
-        yield* Diary.book({ store, agent: "agt_t", caps: Diary.DEFAULT_CAPS, clock }).remember(`lesson ${day}`)
+        yield* store.lay("agt_t", `lesson ${day}`, clock())
       }
       expect((yield* store.list("agt_t")).map((page) => page.day)).toEqual(["2027-02-01", "2027-02-02", "2027-03-18"])
       yield* InstanceClock.set(db, undefined)

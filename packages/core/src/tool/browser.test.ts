@@ -14,9 +14,10 @@ describe("a malformed call is refused before any browser starts", () => {
 
   test("open needs an address", () => refused({ action: "open" }, "open needs a url"))
   test("open refuses a blank address", () => refused({ action: "open", url: "   " }, "open needs a url"))
-  test("open refuses a relative address", () => refused({ action: "open", url: "example.com/page" }, "not an absolute URL"))
+  test("open refuses an address that is not a web page", () =>
+    refused({ action: "open", url: "mailto:someone@example.com" }, "mailto addresses are not web pages"))
   test("open refuses file:, so the browser cannot read the disk around the file tools", () =>
-    refused({ action: "open", url: "file:///C:/Windows/win.ini" }, "file:"))
+    refused({ action: "open", url: "file:///C:/Windows/win.ini" }, "file addresses are not web pages"))
   test("click needs an id from the last elements result", () => refused({ action: "click" }, "needs an id"))
   test("type needs an id", () => refused({ action: "type", text: "hello" }, "needs an id"))
   test("key needs a key", () => refused({ action: "key" }, "key needs one of"))

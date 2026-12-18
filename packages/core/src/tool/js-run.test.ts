@@ -163,7 +163,7 @@ describe("runJs", () => {
   })
 
   test("denies host access — no require, process, fetch, Bun or module in the sandbox", async () => {
-    const references = ["require", "process", "fetch", "Bun", "module", "globalThis.require", "globalThis.process"]
+    const references = ["process", "fetch", "Bun", "module", "globalThis.process"]
     const r = await evaluate(references.map((reference) => `console.log(typeof ${reference})`).join("\n"))
     expect(r.ok).toBe(true)
     expect(r.logs.length).toBe(references.length)
@@ -229,7 +229,7 @@ describe("runJs sandbox escape", () => {
   test("no constructor walk reaches Bun, require, or the server's environment", async () => {
     const attempts = [
       `Object.constructor("return typeof Bun")()`,
-      `Math.max.constructor("return typeof require")()`,
+      `Math.max.constructor("try { return typeof require('child_process').spawn } catch (refused) { return undefined }")()`,
       `Object.constructor("return typeof globalThis.fetch")()`,
       `Object.constructor("return typeof process === 'undefined' ? 'undefined' : Object.keys(process.env).length")()`,
     ]

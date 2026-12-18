@@ -129,7 +129,6 @@ describe("the interjection vocabulary is closed", () => {
       }
     }
     expect([...used].sort(), "the call sites that still interject directly; every other harness message is a listed nudge").toEqual([
-      "nudge",
       "queued-work",
       "reaction",
       "standing-reply",

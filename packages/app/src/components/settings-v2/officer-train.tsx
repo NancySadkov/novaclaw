@@ -1,7 +1,6 @@
 import { type Component, Index, Show, createEffect, createMemo, createSignal, onCleanup, onMount } from "solid-js"
 import { ButtonV2 } from "@novaclaw/ui/v2/button-v2"
 import { SelectV2 } from "@novaclaw/ui/v2/select-v2"
-import { Switch } from "@novaclaw/ui/v2/switch-v2"
 import { TextInputV2 } from "@novaclaw/ui/v2/text-input-v2"
 import type { V2TrainGetResponse, V2TrainRunGetResponse, V2TrainRunsGetResponse } from "@novaclaw/sdk/v2/client"
 import { useDialog } from "@novaclaw/ui/context/dialog"
@@ -12,15 +11,18 @@ import { RequiresLevel } from "@/context/expertise"
 import { useGlobal } from "@/context/global"
 import { useLanguage, type TranslationKey } from "@/context/language"
 import { useServer } from "@/context/server"
+import { instanceFetchResponse } from "@/utils/instance-fetch"
 import { createSettledResource } from "@/utils/settled-resource"
-import { JSON_FILE, saveFile } from "@/utils/save-file"
+import { JSON_FILE, PLAIN_TEXT, saveFile } from "@/utils/save-file"
 import { showToast } from "@/utils/toast"
-import { DialogDataset, type DatasetClient, type DatasetDocument } from "./dialog-dataset"
+import { DialogGenome, type GenomeClient, type GenomeDocument } from "./dialog-genome"
 import { LoraLevers } from "./dialog-lora"
 import { RunsOnRow } from "./runs-on"
+import { Switch } from "@novaclaw/ui/v2/switch-v2"
+import { GeneStatistics } from "@novaclaw/core/gene-statistics/gene-statistics"
+import { usePersist } from "./officer-delivery"
 import { canContinue, finishedRuns, lossText, runDetailParts } from "./train-runs"
 import { SettingsListV2 } from "./parts/list"
-import { SettingsNumberFieldV2 } from "./parts/number-field"
 import { SettingsRowV2 } from "./parts/row"
 
 type TrainStatus = V2TrainGetResponse
@@ -31,6 +33,7 @@ type Pipeline = TrainStatus["pipelines"][number]
 const ACTIVE_POLL_MS = 3_000
 const IDLE_POLL_MS = 30_000
 const LOG_TAIL_CHARS = 6_000
+const GENOME_ZIP_MS = 5 * 60_000
 export const LAUNCH_GRACE_MS = 30_000
 
 export const RUN_STATE_KEY: Record<TrainRun["state"], TranslationKey> = {
@@ -55,7 +58,6 @@ export const RUN_KIND_KEY: Record<TrainRun["kind"], TranslationKey> = {
   continue: "settings.train.kind.continue",
   restore: "settings.train.kind.restore",
   bake: "settings.train.kind.bake",
-  write: "settings.train.kind.write",
   test: "settings.train.kind.test",
   import: "settings.train.kind.import",
 }
@@ -72,9 +74,11 @@ export const OfficerTrain: Component<{
   agentID: string
   name: () => string | undefined
   model: () => string | undefined
+  config?: () => Record<string, unknown> | undefined
   onChanged?: () => void
 }> = (props) => {
   const language = useLanguage()
+  const persistSetting = usePersist(() => props.agentID, props.onChanged)
   const global = useGlobal()
   const server = useServer()
   const confirm = useConfirm()
@@ -124,6 +128,7 @@ export const OfficerTrain: Component<{
   const [launching, setLaunching] = createSignal(false)
   const inFlight = () => launching() || active() !== undefined || ownRunOpen()
   const cannotStart = () => inFlight() || busy() || busyElsewhere() || status() === undefined
+  const noGenome = () => plan()?.genomeFile === undefined
   const [clock, setClock] = createSignal(Date.now())
   onMount(() => {
     const ticker = setInterval(() => setClock(Date.now()), 1_000)
@@ -219,10 +224,35 @@ export const OfficerTrain: Component<{
     if (yes) await askNova(model)
   }
 
+  const genomeDescription = async (): Promise<string | undefined> => {
+    const current = ctx()
+    if (current === undefined) return undefined
+    const response = await current.sdk.client.v2.train.genome.description({ agentID: props.agentID }).catch(() => undefined)
+    const description = response?.data?.ok ? response.data.description?.trim() : undefined
+    return description === "" ? undefined : description
+  }
+
+  const agreedToDescription = async (): Promise<"agreed" | "declined" | "none"> => {
+    const description = await genomeDescription()
+    if (description === undefined) return "none"
+    const yes = await confirm({
+      title: language.t("officer.train.description.title", { name: agentName() }),
+      description: (
+        <span data-slot="officer-train-description" class="block max-h-[50vh] overflow-y-auto whitespace-pre-line select-text">
+          {description}
+        </span>
+      ),
+      confirmLabel: language.t("officer.train.now.action"),
+    })
+    return yes ? "agreed" : "declined"
+  }
+
   const train = async () => {
-    if (inFlight()) return
+    if (inFlight() || noGenome()) return
     const replacing = plan()?.adapter
-    if (replacing !== undefined) {
+    const agreement = await agreedToDescription()
+    if (agreement === "declined") return
+    if (agreement === "none" && replacing !== undefined) {
       const yes = await confirm({
         title: language.t("officer.train.again.title", { name: agentName() }),
         description: language.t("officer.train.again.description", { name: agentName(), adapter: replacing }),
@@ -335,6 +365,7 @@ export const OfficerTrain: Component<{
   const continueRun = async (from: { readonly adapter?: string }, epochs: number) => {
     const current = ctx()
     if (current === undefined || from.adapter === undefined) return
+    if ((await agreedToDescription()) === "declined") return
     setBusy(true)
     try {
       const begun = await current.sdk.client.v2.train.run.start({ agent: props.agentID, kind: "continue", adapter: from.adapter, epochs })
@@ -350,9 +381,8 @@ export const OfficerTrain: Component<{
     }
   }
 
-  const pipelineEpochs = () => status()?.pipelines.find((item) => item.model === plan()?.model)?.values["EPOCHS"] ?? "2"
 
-  const savePlan = (change: { sleepAt?: string | null; memoryBudget?: number | null; noThinkShare?: number | null; epochs?: number | null; eraseIdentity?: boolean; testAfter?: boolean; unlearn?: boolean; unlearnPhrases?: string[]; identity?: { reasoningStyle?: string; answerStyle?: string } }) =>
+  const savePlan = (change: { sleepAt?: string | null }) =>
     void ctx()
       ?.sdk.client.v2.train.plan.set({ agentID: props.agentID, ...change })
       .then((response) => {
@@ -365,7 +395,7 @@ export const OfficerTrain: Component<{
   const cancel = async (run: TrainRun) => {
     const yes = await confirm({
       title: language.t("settings.train.active.cancel.title", { name: agentName() }),
-      description: language.t(run.kind === "write" ? "settings.train.active.cancel.write" : "settings.train.active.cancel.description", { name: agentName() }),
+      description: language.t("settings.train.active.cancel.description", { name: agentName() }),
       confirmLabel: language.t("settings.train.active.cancel"),
       destructive: true,
     })
@@ -424,68 +454,97 @@ export const OfficerTrain: Component<{
       .catch(failed)
   }
 
-  const chooseDataset = async () => {
-    const server = sdk()?.server
-    if (server === undefined) return
-    pickDirectory({
-      server,
-      title: language.t("settings.train.dataset"),
-      mode: "file",
-      multiple: false,
-      onSelect: (picked) => {
-        if (typeof picked !== "string") return
-        void ctx()
-          ?.sdk.client.v2.train.dataset.choose({ agentID: props.agentID, file: picked })
-          .then((response) => {
-            if (response.error !== undefined || response.data === undefined) throw new Error(refusalOf(response.error))
-            if (!response.data.ok) return refused(response.data.error ?? "")
-            showToast({
-              variant: "success",
-              icon: "circle-check",
-              title: language.t("settings.train.persona.imported", {
-                name: agentName(),
-                conversations: response.data.examples ?? 0,
-                memories: 0,
-              }),
-              description: response.data.file,
-            })
-            refresh()
-          })
-          .catch(failed)
-      },
+  const pickGenome = () =>
+    new Promise<string | undefined>((resolve) => {
+      const server = sdk()?.server
+      if (server === undefined) return resolve(undefined)
+      pickDirectory({
+        server,
+        title: language.t("settings.train.genome.pick"),
+        mode: "directory",
+        files: [".zip"],
+        multiple: false,
+        onSelect: (picked) => resolve(typeof picked === "string" ? picked : undefined),
+      })
     })
+
+  const chooseGenome = async () => {
+    const picked = await pickGenome()
+    if (picked === undefined) return
+    void ctx()
+      ?.sdk.client.v2.train.genome.choose({ agentID: props.agentID, file: picked })
+      .then((response) => {
+        if (response.error !== undefined || response.data === undefined) throw new Error(refusalOf(response.error))
+        if (!response.data.ok)
+          return showToast({ variant: "error", title: language.t("settings.train.genome.notChosen"), description: response.data.error ?? "" })
+        showToast({
+          variant: "success",
+          icon: "circle-check",
+          title: language.t("settings.train.genome.chosen", { name: agentName(), conversations: response.data.examples ?? 0 }),
+          description: response.data.file,
+        })
+        refresh()
+      })
+      .catch(failed)
   }
 
-  const editDataset = () => {
+  const editGenome = () => {
     const current = ctx()
     if (current === undefined) return
     const train = current.sdk.client.v2.train
-    const client: DatasetClient = {
+    const opened = (data: { ok: boolean; document?: unknown; file?: string; convertedFrom?: string; error?: string } | undefined, error: unknown) => {
+      if (error !== undefined || data === undefined) throw new Error(refusalOf(error))
+      if (!data.ok || data.document === undefined) throw new Error(data.error ?? "")
+      return {
+        document: data.document as GenomeDocument,
+        ...(data.file === undefined ? {} : { file: data.file }),
+        ...(data.convertedFrom === undefined ? {} : { convertedFrom: data.convertedFrom }),
+      }
+    }
+    const client: GenomeClient = {
       open: async () => {
-        const response = await train.dataset.document({ agentID: props.agentID })
-        if (response.error !== undefined || response.data === undefined) throw new Error(refusalOf(response.error))
-        const opened = response.data
-        if (!opened.ok || opened.document === undefined) throw new Error(opened.error ?? "")
-        return {
-          document: opened.document as DatasetDocument,
-          agentName: opened.agentName ?? agentName(),
-          userName: opened.userName ?? "",
-          ...(opened.file === undefined ? {} : { file: opened.file }),
-          ...(opened.convertedFrom === undefined ? {} : { convertedFrom: opened.convertedFrom }),
-        }
+        const response = await train.genome.document({ agentID: props.agentID })
+        return opened(response.data, response.error)
       },
       save: async (document) => {
-        const response = await train.dataset.save({ agentID: props.agentID, document })
+        const response = await train.genome.save({ agentID: props.agentID, document })
         if (response.error !== undefined || response.data === undefined) throw new Error(refusalOf(response.error))
         return response.data
       },
+      saveParts: async (parts) => {
+        const response = await train.genome.parts({ agentID: props.agentID, ...parts })
+        if (response.error !== undefined || response.data === undefined) throw new Error(refusalOf(response.error))
+        return response.data
+      },
+      downloadZip: async () => {
+        const http = server.current?.http
+        if (http === undefined) return
+        const zip = await instanceFetchResponse(http, { route: `api/train/genome/${encodeURIComponent(props.agentID)}/zip`, timeoutMs: GENOME_ZIP_MS }, (response) => response.blob())
+        saveFile(`${agentName().replace(/[^\p{L}\p{N}]+/gu, "-").toLowerCase() || "genome"}.genome.zip`, zip, "application/zip")
+      },
+      read: async (file) => {
+        const response = await train.genome.open({ agentID: props.agentID, file })
+        return opened(response.data, response.error)
+      },
+      pickGenome,
+      epoch: async (input) => {
+        const response = await train.genome.epoch({ agentID: props.agentID, ...input })
+        if (response.error !== undefined || response.data === undefined) throw new Error(refusalOf(response.error))
+        return response.data
+      },
+      recombine: async (input) => {
+        const response = await train.genome.recombine({ agentID: props.agentID, ...input })
+        if (response.error !== undefined || response.data === undefined) throw new Error(refusalOf(response.error))
+        return response.data
+      },
+      download: (name, text) => saveFile(name, text, PLAIN_TEXT),
     }
-    dialog.push(() => <DialogDataset agentName={agentName()} client={client} onSaved={() => refresh()} />)
+    dialog.push(() => <DialogGenome agentName={agentName()} client={client} onSaved={() => refresh()} />)
   }
 
   const saveExample = () =>
     void ctx()
-      ?.sdk.client.v2.train.dataset.example({ agentID: props.agentID })
+      ?.sdk.client.v2.train.genome.example({ agentID: props.agentID })
       .then((response) => {
         if (response.error !== undefined || response.data === undefined) throw new Error(refusalOf(response.error))
         if (!response.data.ok) return refused(response.data.error ?? "")
@@ -607,6 +666,17 @@ export const OfficerTrain: Component<{
               </div>
             </SettingsRowV2>
           </Show>
+          <SettingsRowV2
+            title={language.t("officer.genome.statistics.title")}
+            description={language.t("officer.genome.statistics.description")}
+            info={language.t("officer.genome.statistics.more")}
+          >
+            <Switch
+              data-action="officer-gene-statistics"
+              checked={GeneStatistics.on(props.config?.() as GeneStatistics.Officer | undefined)}
+              onChange={(checked) => void persistSetting({ geneStatistics: checked })}
+            />
+          </SettingsRowV2>
         </SettingsListV2>
       </div>
 
@@ -629,7 +699,7 @@ export const OfficerTrain: Component<{
                       </div>
                       <Show when={run().message}>
                         {(message) => (
-                          <span data-slot="officer-train-active-failure" class="select-text text-[13px] text-v2-state-fg-danger">
+                          <span data-slot="officer-train-active-failure" class="select-text whitespace-pre-line text-[13px] text-v2-state-fg-danger">
                             {language.t("settings.train.active.failed", { message: message() })}
                           </span>
                         )}
@@ -675,213 +745,71 @@ export const OfficerTrain: Component<{
       </Show>
 
       <Show when={active() === undefined}>
-        <div class="settings-v2-section" data-slot="officer-train-dataset">
+        <div class="settings-v2-section" data-slot="officer-train-genome">
           <h3 class="settings-v2-section-title">{language.t("officer.train.more")}</h3>
           <SettingsListV2>
-            <Show when={plan()}>
-              {(current) => (
-                <>
-                  <SettingsRowV2
-                    title={language.t("settings.train.dataset")}
-                    description={
-                      <span class="flex flex-col gap-0.5">
-                        <span>{language.t("settings.train.dataset.detail")}</span>
-                        <Show when={current().datasetFile}>
-                          {(file) => <span data-slot="officer-train-dataset-file" class="select-text break-all text-v2-text-text-base">{file()}</span>}
-                        </Show>
-                        <Show when={current().datasetCheck}>{(check) => <DatasetCheckView check={check()} />}</Show>
-                        <Show when={current().persona}>
-                          {(source) => (
-                            <span data-slot="officer-train-persona-source" class="text-v2-text-text-base">
-                              {language.t("settings.train.persona.source", { file: source().file, time: timeOf(source().at) })}
-                            </span>
-                          )}
-                        </Show>
-                      </span>
-                    }
-                    info={<p>{language.t("settings.train.dataset.more")}</p>}
-                  >
-                    <div class="flex flex-wrap items-center justify-end gap-2">
-                      <ButtonV2 data-action="officer-train-dataset-edit" variant="neutral" size="small" onClick={editDataset}>
-                        {language.t("settings.train.dataset.edit")}
-                      </ButtonV2>
-                      <ButtonV2
-                        data-action="officer-train-dataset-choose"
-                        variant="neutral"
-                        size="small"
-                        disabled={active() !== undefined}
-                        onClick={() => void chooseDataset()}
-                      >
-                        {language.t("settings.train.dataset.use")}
-                      </ButtonV2>
-                      <ButtonV2
-                        data-action="officer-train-dataset-example"
-                        variant="neutral"
-                        size="small"
-                        disabled={active() !== undefined}
-                        onClick={() => void saveExample()}
-                      >
-                        {language.t("settings.train.dataset.example")}
-                      </ButtonV2>
-                    </div>
-                  </SettingsRowV2>
-                  <SettingsRowV2
-                    title={language.t("settings.train.epochs")}
-                    description={language.t("settings.train.epochs.detail")}
-                    info={<p>{language.t("settings.train.epochs.more")}</p>}
-                  >
-                    <SettingsNumberFieldV2
-                      class="w-[140px]"
-                      value={() => current().epochs}
-                      onCommit={(next) => savePlan({ epochs: next })}
-                      onClear={() => savePlan({ epochs: null })}
-                      min={1}
-                      max={50}
-                      placeholder={pipelineEpochs()}
-                      ariaLabel={language.t("settings.train.epochs")}
-                    />
-                  </SettingsRowV2>
-                  <Show when={testable()}>
-                    <SettingsRowV2
-                      title={language.t("settings.train.testAfter")}
-                      description={language.t("settings.train.testAfter.detail")}
-                    >
-                      <Switch
-                        data-action="officer-train-test-after"
-                        checked={current().testAfter === true}
-                        onChange={(checked) => savePlan({ testAfter: checked })}
-                        aria-label={language.t("settings.train.testAfter")}
-                      />
-                    </SettingsRowV2>
+            <SettingsRowV2
+              title={language.t("settings.train.genome")}
+              description={
+                <span class="flex flex-col gap-0.5">
+                  <span>{language.t("settings.train.genome.detail")}</span>
+                  <Show when={plan()?.genomeFile}>
+                    {(file) => <span data-slot="officer-train-genome-file" class="select-text break-all text-v2-text-text-base">{file()}</span>}
                   </Show>
-                  <RequiresLevel min="advanced">
-                    <SettingsRowV2
-                      title={language.t("settings.train.unlearn")}
-                      description={language.t("settings.train.unlearn.detail")}
-                      info={<p>{language.t("settings.train.unlearn.more")}</p>}
-                    >
-                      <div class="flex w-full max-w-[420px] flex-col items-end gap-2">
-                        <Switch
-                          data-action="officer-train-unlearn"
-                          checked={current().unlearn === true}
-                          onChange={(checked) => savePlan({ unlearn: checked })}
-                          aria-label={language.t("settings.train.unlearn")}
-                        />
-                        <Show when={current().unlearn === true}>
-                          <textarea
-                            data-action="officer-train-unlearn-phrases"
-                            rows="3"
-                            class="w-full rounded-md border border-v2-border-border-base bg-v2-background-bg-layer-01 px-2 py-1 text-[12px] text-v2-text-text-base"
-                            placeholder={language.t("settings.train.unlearn.placeholder")}
-                            aria-label={language.t("settings.train.unlearn.phrases")}
-                            value={(current().unlearnPhrases ?? []).join("\n")}
-                            onChange={(event) =>
-                              savePlan({ unlearnPhrases: event.currentTarget.value.split("\n").map((line) => line.trim()).filter((line) => line !== "") })
-                            }
-                          />
-                        </Show>
-                      </div>
-                    </SettingsRowV2>
-                  </RequiresLevel>
-                </>
-              )}
-            </Show>
+                  <Show when={plan()?.genomeCheck}>{(check) => <GenomeCheckView check={check()} />}</Show>
+                </span>
+              }
+              info={<p>{language.t("settings.train.genome.more")}</p>}
+            >
+              <div class="flex flex-wrap items-center justify-end gap-2">
+                <ButtonV2 data-action="officer-train-genome-edit" variant="neutral" size="small" onClick={editGenome}>
+                  {language.t("settings.train.genome.edit")}
+                </ButtonV2>
+                <ButtonV2
+                  data-action="officer-train-genome-choose"
+                  variant="neutral"
+                  size="small"
+                  disabled={active() !== undefined}
+                  onClick={() => void chooseGenome()}
+                >
+                  {language.t("settings.train.genome.use")}
+                </ButtonV2>
+                <ButtonV2
+                  data-action="officer-train-genome-example"
+                  variant="neutral"
+                  size="small"
+                  disabled={active() !== undefined}
+                  onClick={() => void saveExample()}
+                >
+                  {language.t("settings.train.genome.example")}
+                </ButtonV2>
+              </div>
+            </SettingsRowV2>
               <SettingsRowV2
                 title={language.t("officer.train.now")}
                 description={
                   busyElsewhere()
                     ? language.t("officer.train.now.busy")
-                    : plan()?.adapter === undefined
+                    : noGenome()
+                      ? language.t("officer.train.now.noGenome", { name: agentName() })
+                      : plan()?.adapter === undefined
                       ? language.t("officer.train.now.first", { name: agentName() })
                       : language.t("officer.train.now.next", { name: agentName(), adapter: plan()?.adapter ?? "" })
                 }
                 info={language.t("settings.train.plan.trainNow.more")}
               >
-                <ButtonV2 data-action="officer-train-now" variant="gold" disabled={cannotStart()} aria-busy={launching()} onClick={() => void train()}>
+                <ButtonV2 data-action="officer-train-now" variant="gold" disabled={cannotStart() || noGenome()} aria-busy={launching()} onClick={() => void train()}>
                   {language.t(launching() ? "officer.train.now.starting" : "officer.train.now.action")}
                 </ButtonV2>
               </SettingsRowV2>
             <Show when={plan()}>
-              {(current) => (
-                <>
-                  <RequiresLevel min="advanced">
-                    <SettingsRowV2
-                      title={language.t("settings.train.eraseIdentity")}
-                      description={language.t("settings.train.eraseIdentity.detail")}
-                      info={<p>{language.t("settings.train.eraseIdentity.more")}</p>}
-                    >
-                      <Switch
-                        data-action="officer-train-erase-identity"
-                        checked={current().eraseIdentity === true}
-                        onChange={(checked) => savePlan({ eraseIdentity: checked })}
-                        aria-label={language.t("settings.train.eraseIdentity")}
-                      />
-                    </SettingsRowV2>
-                  </RequiresLevel>
-                  <RequiresLevel min="advanced">
-                    <SettingsRowV2
-                      title={language.t("settings.train.plan.memory")}
-                      description={language.t("settings.train.plan.memory.detail")}
-                      info={
-                        <>
-                          <p>{language.t("settings.train.plan.memory.more")}</p>
-                          <p>{language.t("settings.train.plan.style.more")}</p>
-                        </>
-                      }
-                    >
-                      <div class="flex w-full max-w-[420px] flex-col gap-2">
-                        <SettingsNumberFieldV2
-                          class="w-[140px]"
-                          value={() => current().memoryBudget}
-                          onCommit={(next) => savePlan({ memoryBudget: next })}
-                          onClear={() => savePlan({ memoryBudget: null })}
-                          min={50}
-                          max={100000}
-                          placeholder="2000"
-                          ariaLabel={language.t("settings.train.plan.memory.budget")}
-                        />
-                        <TextInputV2
-                          appearance="base"
-                          maxLength={1000}
-                          placeholder={language.t("settings.train.plan.style.reasoning.placeholder")}
-                          value={current().identity?.reasoningStyle ?? ""}
-                          aria-label={language.t("settings.train.plan.style.reasoning")}
-                          onChange={(event) => savePlan({ identity: { reasoningStyle: event.currentTarget.value.trim() } })}
-                        />
-                        <TextInputV2
-                          appearance="base"
-                          maxLength={1000}
-                          placeholder={language.t("settings.train.plan.style.answer.placeholder")}
-                          value={current().identity?.answerStyle ?? ""}
-                          aria-label={language.t("settings.train.plan.style.answer")}
-                          onChange={(event) => savePlan({ identity: { answerStyle: event.currentTarget.value.trim() } })}
-                        />
-                      </div>
-                    </SettingsRowV2>
-                    <SettingsRowV2
-                      title={language.t("settings.train.plan.noThink")}
-                      description={language.t("settings.train.plan.noThink.detail")}
-                      info={<p>{language.t("settings.train.plan.noThink.more")}</p>}
-                    >
-                      <SettingsNumberFieldV2
-                        class="w-[140px]"
-                        value={() => current().noThinkShare}
-                        onCommit={(next) => savePlan({ noThinkShare: next })}
-                        onClear={() => savePlan({ noThinkShare: null })}
-                        min={0}
-                        max={50}
-                        placeholder="20"
-                        ariaLabel={language.t("settings.train.plan.noThink")}
-                      />
-                    </SettingsRowV2>
-                    <SettingsRowV2 title={language.t("officer.train.stop")} description={language.t("officer.train.stop.detail")}>
-                      <ButtonV2 data-action="officer-train-stop" variant="neutral" size="small" disabled={active() !== undefined} onClick={() => void stopTraining()}>
-                        {language.t("officer.train.stop.action")}
-                      </ButtonV2>
-                    </SettingsRowV2>
-                  </RequiresLevel>
-                </>
-              )}
+              <RequiresLevel min="advanced">
+                <SettingsRowV2 title={language.t("officer.train.stop")} description={language.t("officer.train.stop.detail")}>
+                  <ButtonV2 data-action="officer-train-stop" variant="neutral" size="small" disabled={active() !== undefined} onClick={() => void stopTraining()}>
+                    {language.t("officer.train.stop.action")}
+                  </ButtonV2>
+                </SettingsRowV2>
+              </RequiresLevel>
             </Show>
           </SettingsListV2>
         </div>
@@ -924,7 +852,7 @@ export const OfficerTrain: Component<{
                         </span>
                       </Show>
                       <Show when={entry().message}>
-                        <span class={`select-text ${entry().state === "failed" ? "text-v2-state-fg-danger" : ""}`}>{entry().message}</span>
+                        <span class={`select-text whitespace-pre-line ${entry().state === "failed" ? "text-v2-state-fg-danger" : ""}`}>{entry().message}</span>
                       </Show>
                     </span>
                   }
@@ -980,12 +908,12 @@ const CHECK_TONE: Record<"info" | "weak" | "strong", string> = {
   strong: "text-v2-state-fg-danger",
 }
 
-type DatasetCheck = NonNullable<V2TrainGetResponse["plans"][number]["datasetCheck"]>
+type GenomeCheck = NonNullable<V2TrainGetResponse["plans"][number]["genomeCheck"]>
 
-const DatasetCheckView: Component<{ readonly check: DatasetCheck }> = (props) => {
+const GenomeCheckView: Component<{ readonly check: GenomeCheck }> = (props) => {
   const language = useLanguage()
   return (
-    <span data-slot="officer-train-dataset-check" class="flex flex-col gap-0.5">
+    <span data-slot="officer-train-genome-check" class="flex flex-col gap-0.5">
       <Show
         when={"conversations" in props.check ? props.check : undefined}
         fallback={<span class={CHECK_TONE.strong}>{"error" in props.check ? props.check.error : ""}</span>}

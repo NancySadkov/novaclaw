@@ -1,5 +1,6 @@
 export * as GrepTool from "./grep"
 
+import { FailureCause } from "./failure-cause"
 import { ToolFailure } from "@novaclaw/llm"
 import { Effect, Layer, Schema } from "effect"
 import path from "path"
@@ -124,7 +125,7 @@ export const layer = Layer.effectDiscard(
               Effect.mapError((error) => {
                 const denial = Access.denialMessage(error)
                 if (denial) return new ToolFailure({ message: denial })
-                return new ToolFailure({ message: `Unable to grep for ${input.pattern}` })
+                return new ToolFailure({ message: FailureCause.sentence(`Unable to grep for ${input.pattern}`, error) })
               }),
             ),
         }),

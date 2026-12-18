@@ -14,6 +14,8 @@ import { Tools } from "./tools"
 import { WebGovernor } from "../web/governor"
 import { CalloutPolicy } from "../callout-policy"
 import { DEFAULT_TIMEOUT_SECONDS, MAX_TIMEOUT_SECONDS } from "../webfetch-deadline"
+import { WebAddress } from "../web/address"
+import { FailureCause } from "./failure-cause"
 
 export const name = "webfetch"
 export const MAX_RESPONSE_BYTES = 5 * 1024 * 1024
@@ -23,14 +25,17 @@ export const description =
   "Fetch URL. Static HTML only, no JavaScript: chat platforms (Telegram, Discord, VK) return empty shell, not missing content; use `messenger`. " +
   "Site refusing: record inaccessible, no retry. Large result may be preview, full output stored"
 
-const Timeout = Schema.Number.check(Schema.isGreaterThan(0), Schema.isLessThanOrEqualTo(MAX_TIMEOUT_SECONDS))
+export const timeoutSeconds = (requested: number | undefined): number =>
+  requested === undefined || !Number.isFinite(requested) || requested <= 0
+    ? DEFAULT_TIMEOUT_SECONDS
+    : Math.min(requested, MAX_TIMEOUT_SECONDS)
 
 export const Input = Schema.Struct({
-  url: Schema.String.annotate({ description: "HTTP(S) URL" }),
+  url: Schema.String.annotate({ description: "Web address" }),
   format: Schema.Literals(["text", "markdown", "html"])
     .annotate({ description: "Default markdown" })
     .pipe(Schema.withDecodingDefault(Effect.succeed("markdown" as const))),
-  timeout: Timeout.pipe(Schema.optional).annotate({
+  timeout: Schema.Number.pipe(Schema.optional).annotate({
     description: `Seconds, max ${MAX_TIMEOUT_SECONDS}`,
   }),
 })
@@ -83,10 +88,6 @@ const isCloudflareChallenge = (error: unknown) => {
 const request = (url: string, format: Format, userAgent = browserUserAgent) =>
   HttpClientRequest.get(url).pipe(HttpClientRequest.setHeaders(headers(format, userAgent)))
 
-const assertHttpUrl = (url: URL) => {
-  if (url.protocol !== "http:" && url.protocol !== "https:") throw new Error("URL must use http:// or https://")
-}
-
 const execute = (http: HttpClient.HttpClient, url: string, format: Format, userAgent = browserUserAgent) =>
   http.execute(request(url, format, userAgent)).pipe(Effect.flatMap(HttpClientResponse.filterStatusOk))
 
@@ -94,7 +95,7 @@ const collectBody = (response: HttpClientResponse.HttpClientResponse) =>
   collectBoundedResponseBody(
     response,
     MAX_RESPONSE_BYTES,
-    () => new Error(`Response too large (exceeds ${MAX_RESPONSE_BYTES} byte limit)`),
+    () => new Error(`the page is larger than the ${MAX_RESPONSE_BYTES / 1024 / 1024} MB limit`),
   )
 
 const mimeFrom = (contentType: string) => contentType.split(";", 1)[0]?.trim().toLowerCase() ?? ""
@@ -151,52 +152,48 @@ export const layer = Layer.effectDiscard(
           input: Input,
           output: Output,
           toModelOutput: ({ output }) => [{ type: "text", text: toModelOutput(output) }],
-          execute: (input, context) =>
-            Effect.gen(function* () {
-              yield* Effect.try({
-                try: () => assertHttpUrl(new URL(input.url)),
-                catch: (error) => error,
-              })
-
-
-              const policy = CalloutPolicy.webfetch((input.timeout ?? DEFAULT_TIMEOUT_SECONDS) * 1_000)
+          execute: (input, context) => {
+            const address = WebAddress.parse(input.url)
+            if (!address.ok)
+              return Effect.fail(new ToolFailure({ message: `Nothing was fetched: ${address.reason}.` }))
+            const url = address.href
+            const policy = CalloutPolicy.webfetch(timeoutSeconds(input.timeout) * 1_000)
+            return Effect.gen(function* () {
               const { body, contentType } = yield* governor.guard({
-                url: input.url,
+                url,
                 sessionID: context.sessionID,
                 fetch: Effect.gen(function* () {
-                  const response = yield* execute(http, input.url, input.format).pipe(
-                    Effect.catchIf(isCloudflareChallenge, () => execute(http, input.url, input.format, "novaclaw")),
+                  const response = yield* execute(http, url, input.format).pipe(
+                    Effect.catchIf(isCloudflareChallenge, () => execute(http, url, input.format, "novaclaw")),
                   )
                   const contentType = response.headers["content-type"] || ""
                   const mime = mimeFrom(contentType)
                   if (isImageAttachment(mime))
-                    return yield* Effect.fail(new Error(`Unsupported fetched image content type: ${mime}`))
+                    return yield* Effect.fail(new Error(`it is an image (${mime}), which webfetch cannot return`))
                   if (!isTextualMime(mime))
-                    return yield* Effect.fail(new Error(`Unsupported fetched file content type: ${mime}`))
+                    return yield* Effect.fail(new Error(`it is not a text page (${mime})`))
                   return { body: yield* collectBody(response), contentType }
                 }).pipe(
                   Effect.timeoutOrElse({
                     duration: Duration.millis(policy.timeoutMs),
-                    orElse: () => Effect.fail(new Error("Request timed out")),
+                    orElse: () =>
+                      Effect.fail(new Error(`the site did not answer within ${Math.ceil(policy.timeoutMs / 1_000)}s`)),
                   }),
                 ),
               })
               const content = new TextDecoder().decode(body)
               const output = yield* Effect.tryPromise({
                 try: () => convert(content, contentType, input.format),
-                catch: (error) => error,
+                catch: (error) => new Error(`the page arrived but could not be converted (${FailureCause.of(error)})`),
               })
               return {
-                url: input.url,
+                url,
                 contentType,
                 format: input.format,
                 output,
               }
-            }).pipe(
-              Effect.mapError((error) => {
-                return new ToolFailure({ message: `Unable to fetch ${input.url}` })
-              }),
-            ),
+            }).pipe(Effect.mapError((error) => new ToolFailure({ message: FailureCause.sentence(`Unable to fetch ${url}`, error) })))
+          },
         }),
       })
       .pipe(Effect.orDie)

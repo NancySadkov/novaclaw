@@ -24,7 +24,6 @@ export interface MockServerConfig {
 
 function sessionForWire(session: Record<string, unknown>, directory: string) {
   return {
-    cost: 0,
     tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
     ...session,
     location: session.location ?? { directory: (session.directory as string | undefined) ?? directory },
@@ -54,7 +53,6 @@ function providerCatalogForWire(input: unknown) {
         body: {},
       })),
       time: { released: 0 },
-      cost: [],
       status: "active",
       enabled: true,
       limit: { context: (model.limit as { context?: number } | undefined)?.context ?? 200_000, output: 8_192 },

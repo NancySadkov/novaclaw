@@ -4,10 +4,8 @@ import os from "node:os"
 import path from "node:path"
 import { Effect } from "effect"
 import { Database } from "@novaclaw/core/database/database"
-import * as Dataset from "@novaclaw/core/train/dataset"
-import * as DatasetCheck from "@novaclaw/core/train/dataset-check"
+import { Genome, GenomeCheck, GenomeFiles, GenomeConversation, GenomeLink, GenomeSegment } from "@novaclaw/core/genome"
 import * as Pipeline from "@novaclaw/core/train/pipeline"
-import * as TrainPersona from "@novaclaw/core/train/persona"
 import * as TrainRun from "@novaclaw/core/train/run"
 import * as TrainStore from "@novaclaw/core/train/store"
 import * as TrainService from "@novaclaw/core/train/service"
@@ -23,29 +21,21 @@ import { SessionRunnerModel } from "@novaclaw/core/session/runner/model"
 import { VisceralScan } from "@novaclaw/core/visceral/scan"
 import { testEffect } from "./lib/effect"
 import { stripComments } from "@novaclaw/core/test/source-scan"
+import { complete } from "./genome-fixture"
 
 const it = testEffect(Database.layerFromPath(":memory:"))
 const at = (month: number, date: number, hour = 0, minute = 0) => new Date(2026, month - 1, date, hour, minute).getTime()
 
-const pages: Dataset.Page[] = [
-  { day: "2026-11-21", text: "09:00:00 - Mom showed me the Terra Incognita map pass. 14:30:00 - I wrote my first Symta loop." },
-  { day: "2026-11-20", text: "08:15:00 - I was brought into the house. 20:00:00 - Mom said goodnight." },
-]
-
-
-
-
-
-const slip: Dataset.Page = {
-  day: "2026-11-20",
-  text:
-    "10:07:00 - Dad's automated system told me exit is unavailable. 13:40:00 - Made mom a shopping list. " +
-    "21:50:00 - Correction: the 10:07 notice came from mom's system, not a dad. " +
-    "22:02:00 - Sketched the fog-of-war reveal and wrote it to my folder as fog-of-war.s.",
-}
-
-
-
+const genomeOf = (stories: readonly { readonly messages: readonly unknown[] }[], { train, ...extra }: Record<string, unknown> = {}) =>
+  JSON.stringify(
+    complete({
+      format: Genome.FORMAT,
+      name: "Elara",
+      sections: [{ id: "talk", segments: stories.map((story) => GenomeSegment.segmentOf(story.messages as never, { sharedSystem: true })) }],
+      train: { ...Genome.DEFAULT_TRAIN, ...(train as object | undefined) },
+      ...extra,
+    }),
+  )
 
 describe("a run trains on the file the operator chose, and on nothing else", () => {
   const story = (question: string, answer: string) => ({
@@ -55,7 +45,7 @@ describe("a run trains on the file the operator chose, and on nothing else", () 
     ],
   })
 
-  it.effect("a run with no dataset file chosen is refused before anything is queued", () =>
+  it.effect("a run with no genome chosen is refused before anything is queued", () =>
     Effect.gen(function* () {
       const { db } = yield* Database.Service
       const folder = mkdtempSync(path.join(os.tmpdir(), "train-test-"))
@@ -63,34 +53,49 @@ describe("a run trains on the file the operator chose, and on nothing else", () 
         yield* setUp(db)
         const fake = hostFor(db, folder, {})
         const begun = yield* TrainRun.begin(fake.host, { agent: "amelia", kind: "nightly" })
-        expect(begun).toEqual({ refused: expect.stringContaining("has no dataset file chosen") })
+        expect(begun).toEqual({ refused: expect.stringContaining("has no genome chosen") })
       } finally {
         rmSync(folder, { recursive: true, force: true })
       }
     }),
   )
 
-  it.effect("🔴 a dataset too long for GPU_GB reaches the trainer with MAX_TOKENS lowered to what fits", () =>
+  it.effect("choosing a genome needs no plan first: one is made on the colleague's own trainable model, else the first, and kept after", () =>
+    Effect.gen(function* () {
+      const { db } = yield* Database.Service
+      expect(yield* TrainStore.planFor(db, "bram", "spark/fake", 1)).toBeUndefined()
+      yield* setUp(db)
+      const other = Pipeline.parse("spark/other", { steps: { train: "train #<EPOCH_FILE_NAME>" }, values: {}, servedModel: "spark/#<ADAPTER>" })
+      if (!other.ok) throw new Error(other.error)
+      yield* TrainStore.savePipeline(db, other.pipeline, 0)
+      expect(yield* TrainStore.planFor(db, "bram", "spark/other", 1)).toEqual({ agent: "bram", model: "spark/other", enabled: true })
+      expect((yield* TrainStore.planFor(db, "cora", "provider/untrainable", 1))?.model).toBe((yield* TrainStore.pipelines(db))[0]!.model)
+      expect(yield* TrainStore.planFor(db, "amelia", "spark/other", 1)).toEqual(yield* TrainStore.plan(db, "amelia"))
+      expect((yield* TrainStore.plan(db, "bram"))?.model).toBe("spark/other")
+    }),
+  )
+
+  it.effect("🔴 an epoch too long for GPU_GB reaches the trainer with MAX_TOKENS lowered to what fits", () =>
     Effect.gen(function* () {
       const { db } = yield* Database.Service
       const folder = mkdtempSync(path.join(os.tmpdir(), "train-test-"))
       try {
         yield* setUp(db)
         const parsed = Pipeline.parse("spark/fake", {
-          steps: { prepare: "prepare #<RUN_KIND>", train: "train #<DATASET_NAME> max=#<MAX_TOKENS> outcome=#<OUTCOME>", wake: "wake #<ADAPTER>", rollback: "rollback #<PREVIOUS_ADAPTER>" },
+          steps: { prepare: "prepare #<RUN_KIND>", train: "train #<EPOCH_FILE_NAME> max=#<MAX_TOKENS> outcome=#<OUTCOME>", wake: "wake #<ADAPTER>", rollback: "rollback #<PREVIOUS_ADAPTER>" },
           values: { PRIMING_EXAMPLES: "20", GPU_GB: "24", MAX_TOKENS: "8192" },
           servedModel: "spark/#<ADAPTER>",
         })
         if (!parsed.ok) throw new Error(parsed.error)
         yield* TrainStore.savePipeline(db, parsed.pipeline, 1)
-        const chosen = path.join(folder, "long.persona.json")
+        const chosen = path.join(folder, "long.genome.json")
         writeFileSync(
           chosen,
-          JSON.stringify({ format: TrainPersona.FORMAT, name: "Elara", exported: 1, conversations: [story("Who are you?", "I'm Elara."), story("Tell me everything.", "y".repeat(30_000))] }),
+          genomeOf([story("Who are you?", "I'm Elara."), story("Tell me everything.", "y".repeat(30_000))]),
           "utf8",
         )
         const plan = (yield* TrainStore.plan(db, "amelia"))!
-        yield* TrainStore.savePlan(db, { ...plan, datasetFile: chosen }, 1)
+        yield* TrainStore.savePlan(db, { ...plan, genomeFile: chosen }, 1)
         const fake = hostFor(db, folder, {})
         const begun = yield* TrainRun.begin(fake.host, { agent: "amelia", kind: "nightly" })
         if (!("run" in begun)) throw new Error(begun.refused)
@@ -102,25 +107,50 @@ describe("a run trains on the file the operator chose, and on nothing else", () 
     }),
   )
 
-  it.effect("the chosen file is what trains, and no memory set is written", () =>
+  it.effect("a step that names a value nobody set runs nothing on the box and says which name", () =>
+    Effect.gen(function* () {
+      const { db } = yield* Database.Service
+      const folder = mkdtempSync(path.join(os.tmpdir(), "train-test-"))
+      try {
+        const parsed = Pipeline.parse("spark/fake", {
+          steps: { prepare: "prepare #<RUN_KIND>", train: "train #<EPOCH_FILE_NAME> outcome=#<OUTCOME> port=#<TRAIN_PORT>", wake: "wake #<ADAPTER>", rollback: "rollback #<PREVIOUS_ADAPTER>" },
+          values: { PRIMING_EXAMPLES: "20" },
+          servedModel: "spark/#<ADAPTER>",
+        })
+        if (!parsed.ok) throw new Error(parsed.error)
+        yield* TrainStore.savePipeline(db, parsed.pipeline, 0)
+        yield* TrainStore.savePlan(db, { agent: "amelia", model: "spark/fake", enabled: true, sleepAt: "23:30" }, 0)
+        const chosen = path.join(folder, "elara.genome.json")
+        writeFileSync(chosen, genomeOf([story("Who are you?", "I'm Elara.")]), "utf8")
+        const plan = (yield* TrainStore.plan(db, "amelia"))!
+        yield* TrainStore.savePlan(db, { ...plan, genomeFile: chosen }, 1)
+        const fake = hostFor(db, folder, {})
+        const begun = yield* TrainRun.begin(fake.host, { agent: "amelia", kind: "nightly" })
+        if (!("run" in begun)) throw new Error(begun.refused)
+        const done = (yield* TrainRun.perform(fake.host, begun.run.id))!
+        expect(done.state).toBe("failed")
+        expect(done.log).toContain("[train] its template did not render: no value is set for TRAIN_PORT")
+        expect(fake.commands.some((command) => command.startsWith("train "))).toBe(false)
+      } finally {
+        rmSync(folder, { recursive: true, force: true })
+      }
+    }),
+  )
+
+  it.effect("the chosen genome is what trains", () =>
     Effect.gen(function* () {
       const { db } = yield* Database.Service
       const folder = mkdtempSync(path.join(os.tmpdir(), "train-test-"))
       try {
         yield* setUp(db)
-        const chosen = path.join(folder, "elara.persona.json")
+        const chosen = path.join(folder, "elara.genome.json")
         writeFileSync(
           chosen,
-          JSON.stringify({
-            format: TrainPersona.FORMAT,
-            name: "Elara",
-            exported: 1,
-            conversations: [story("Who are you?", "I'm Elara."), story("Who is Nancy?", "My priestess.")],
-          }),
+          genomeOf([story("Who are you?", "I'm Elara."), story("Who is Nancy?", "My priestess.")]),
           "utf8",
         )
         const plan = (yield* TrainStore.plan(db, "amelia"))!
-        yield* TrainStore.savePlan(db, { ...plan, datasetFile: chosen }, 1)
+        yield* TrainStore.savePlan(db, { ...plan, genomeFile: chosen }, 1)
 
         const fake = hostFor(db, folder, {})
         const begun = yield* TrainRun.begin(fake.host, { agent: "amelia", kind: "nightly" })
@@ -130,17 +160,17 @@ describe("a run trains on the file the operator chose, and on nothing else", () 
         expect(done.examples).toBe(2)
         expect(done.message).toContain(chosen)
 
-        const sent = readFileSync(done.dataset!, "utf8")
+        const sent = readFileSync(done.epoch!, "utf8")
           .trim()
           .split("\n")
           .map((line) => JSON.parse(line))
-        expect(sent).toEqual([story("Who are you?", "I'm Elara."), story("Who is Nancy?", "My priestess.")])
+        expect(sent).toHaveLength(2)
+        expect(sent).toEqual(expect.arrayContaining([story("Who are you?", "I'm Elara."), story("Who is Nancy?", "My priestess.")]))
 
         expect(fake.commands[0]).toBe("prepare nightly")
         expect(fake.commands.some((command) => command.startsWith("train "))).toBe(true)
         expect(fake.commands.some((command) => command.startsWith("wake "))).toBe(true)
-        expect(yield* TrainStore.memories(db, "amelia")).toEqual([])
-        expect((yield* TrainStore.plan(db, "amelia"))?.datasetHash).toMatch(/^[0-9a-f]{64}$/)
+        expect((yield* TrainStore.plan(db, "amelia"))?.genomeHash).toMatch(/^[0-9a-f]{64}$/)
         expect(fake.commands.find((command) => command.startsWith("train "))).toContain("init= epochs=2")
         expect({ loss: done.loss, validationLoss: done.validationLoss, epochs: done.epochs }).toEqual({ loss: 0.31, validationLoss: 0.58, epochs: 2 })
       } finally {
@@ -149,16 +179,16 @@ describe("a run trains on the file the operator chose, and on nothing else", () 
     }),
   )
 
-  it.effect("a trained adapter trains more epochs from where it stopped, and the plan's epochs reach the trainer", () =>
+  it.effect("a trained adapter trains more epochs from where it stopped, and the genome's epochs reach the trainer", () =>
     Effect.gen(function* () {
       const { db } = yield* Database.Service
       const folder = mkdtempSync(path.join(os.tmpdir(), "train-test-"))
       try {
         yield* setUp(db)
-        const chosen = path.join(folder, "set.jsonl")
-        writeFileSync(chosen, `${JSON.stringify(story("Who are you?", "I'm Elara."))}\n`)
+        const chosen = path.join(folder, "set.genome.json")
+        writeFileSync(chosen, genomeOf([story("Who are you?", "I'm Elara.")], { train: { epochs: 7 } }))
         const plan = (yield* TrainStore.plan(db, "amelia"))!
-        yield* TrainStore.savePlan(db, { ...plan, datasetFile: chosen, epochs: 7 }, 1)
+        yield* TrainStore.savePlan(db, { ...plan, genomeFile: chosen }, 1)
         const fake = hostFor(db, folder, {})
         const first = yield* TrainRun.begin(fake.host, { agent: "amelia", kind: "nightly" })
         if (!("run" in first)) throw new Error(first.refused)
@@ -194,11 +224,10 @@ describe("a run trains on the file the operator chose, and on nothing else", () 
       const folder = mkdtempSync(path.join(os.tmpdir(), "train-test-"))
       try {
         yield* setUp(db)
-        const chosen = path.join(folder, "set.jsonl")
-        writeFileSync(chosen, `${JSON.stringify(story("Who are you?", "I'm Elara."))}
-`)
+        const chosen = path.join(folder, "set.genome.json")
+        writeFileSync(chosen, genomeOf([story("Who are you?", "I'm Elara.")]))
         const plan = (yield* TrainStore.plan(db, "amelia"))!
-        yield* TrainStore.savePlan(db, { ...plan, datasetFile: chosen }, 1)
+        yield* TrainStore.savePlan(db, { ...plan, genomeFile: chosen }, 1)
         const fake = hostFor(db, folder, {})
         const fresh = yield* TrainRun.begin(fake.host, { agent: "amelia", kind: "continue" })
         if (!("run" in fresh)) throw new Error(fresh.refused)
@@ -207,8 +236,7 @@ describe("a run trains on the file the operator chose, and on nothing else", () 
         expect(first.state).toBe("succeeded")
         expect(fake.commands.find((command) => command.startsWith("train "))).toContain("init= epochs=2 erase=0")
 
-        yield* TrainStore.savePlan(db, { ...(yield* TrainStore.plan(db, "amelia"))!, eraseIdentity: true }, 2)
-        expect((yield* TrainStore.plan(db, "amelia"))?.eraseIdentity).toBe(true)
+        writeFileSync(chosen, genomeOf([story("Who are you?", "I'm Elara.")], { train: { erase_identity: true } }))
         const onward = yield* TrainRun.begin(fake.host, { agent: "amelia", kind: "continue", epochs: 4 })
         if (!("run" in onward)) throw new Error(onward.refused)
         expect({ kind: onward.run.kind, continues: onward.run.continues }).toEqual({ kind: "continue", continues: first.adapter })
@@ -217,7 +245,7 @@ describe("a run trains on the file the operator chose, and on nothing else", () 
         expect(passing.commands.find((command) => command.startsWith("train "))).toContain(`init=${first.adapter} epochs=4 erase=1`)
 
         const pipeline = (yield* TrainStore.pipeline(db, plan.model))!
-        yield* TrainStore.savePipeline(db, { ...pipeline, steps: { ...pipeline.steps, train: "train #<DATASET_NAME> outcome=#<OUTCOME>" } }, 3)
+        yield* TrainStore.savePipeline(db, { ...pipeline, steps: { ...pipeline.steps, train: "train #<EPOCH_FILE_NAME> outcome=#<OUTCOME>" } }, 3)
         expect(yield* TrainRun.begin(fake.host, { agent: "amelia", kind: "continue" })).toEqual({
           refused: expect.stringContaining("does not pass #<ERASE_IDENTITY> to the GPU box"),
         })
@@ -227,25 +255,21 @@ describe("a run trains on the file the operator chose, and on nothing else", () 
     }),
   )
 
-  it.effect("Unlearn phrases sends the listed phrases to the trainer, and refuses an empty list or a train step that cannot pass them", () =>
+  it.effect("Unlearn phrases sends the genome's phrases to the trainer, and refuses a train step that cannot pass them", () =>
     Effect.gen(function* () {
       const { db } = yield* Database.Service
       const folder = mkdtempSync(path.join(os.tmpdir(), "train-test-"))
       try {
         yield* setUp(db)
-        const chosen = path.join(folder, "set.jsonl")
-        writeFileSync(chosen, `${JSON.stringify(story("Who are you?", "I'm Elara."))}\n`)
-        const pipeline = (yield* TrainStore.pipeline(db, "spark/fake"))!
-        yield* TrainStore.savePipeline(db, { ...pipeline, steps: { ...pipeline.steps, train: "train #<DATASET_NAME> unlearn=#<UNLEARN> outcome=#<OUTCOME>" } }, 1)
-        const plan = (yield* TrainStore.plan(db, "amelia"))!
-        yield* TrainStore.savePlan(db, { ...plan, datasetFile: chosen, unlearn: true }, 1)
-        const fake = hostFor(db, folder, {})
-        expect(yield* TrainRun.begin(fake.host, { agent: "amelia", kind: "nightly" })).toEqual({ refused: expect.stringContaining("lists no phrase") })
-
-        const phrases = TrainStore.unlearnPhrasesOf([" Success. ", "Success.", "", "Ну всё", 7])
+        const chosen = path.join(folder, "set.genome.json")
+        const phrases = Genome.unlearnPhrasesOf([" Success. ", "Success.", "", "Ну всё", 7])
         expect(phrases).toEqual(["Success.", "Ну всё"])
-        yield* TrainStore.savePlan(db, { ...(yield* TrainStore.plan(db, "amelia"))!, unlearnPhrases: phrases }, 2)
-        expect((yield* TrainStore.plan(db, "amelia"))?.unlearnPhrases).toEqual(phrases)
+        writeFileSync(chosen, genomeOf([story("Who are you?", "I'm Elara.")], { train: { unlearn: [" Success. ", "Success.", "Ну всё"] } }))
+        const pipeline = (yield* TrainStore.pipeline(db, "spark/fake"))!
+        yield* TrainStore.savePipeline(db, { ...pipeline, steps: { ...pipeline.steps, train: "train #<EPOCH_FILE_NAME> unlearn=#<UNLEARN> outcome=#<OUTCOME>" } }, 1)
+        const plan = (yield* TrainStore.plan(db, "amelia"))!
+        yield* TrainStore.savePlan(db, { ...plan, genomeFile: chosen }, 1)
+        const fake = hostFor(db, folder, {})
         const begun = yield* TrainRun.begin(fake.host, { agent: "amelia", kind: "nightly" })
         if (!("run" in begun)) throw new Error(begun.refused)
         expect((yield* TrainRun.perform(fake.host, begun.run.id))!.state).toBe("succeeded")
@@ -253,16 +277,15 @@ describe("a run trains on the file the operator chose, and on nothing else", () 
         expect(sent).toMatch(/^[A-Za-z0-9_-]+$/)
         expect(JSON.parse(Buffer.from(sent, "base64url").toString("utf8"))).toEqual(phrases)
 
-        yield* TrainStore.savePlan(db, { ...(yield* TrainStore.plan(db, "amelia"))!, unlearn: false }, 3)
-        expect((yield* TrainStore.plan(db, "amelia"))?.unlearnPhrases).toEqual(phrases)
+        writeFileSync(chosen, genomeOf([story("Who are you?", "I'm Elara.")], { train: { unlearn: [] } }))
         const off = yield* TrainRun.begin(fake.host, { agent: "amelia", kind: "nightly" })
         if (!("run" in off)) throw new Error(off.refused)
         const quiet = hostFor(db, folder, {})
         expect((yield* TrainRun.perform(quiet.host, off.run.id))!.state).toBe("succeeded")
         expect(quiet.commands.find((command) => command.startsWith("train "))).toContain(" unlearn= ")
 
-        yield* TrainStore.savePlan(db, { ...(yield* TrainStore.plan(db, "amelia"))!, unlearn: true }, 4)
-        yield* TrainStore.savePipeline(db, { ...pipeline, steps: { ...pipeline.steps, train: "train #<DATASET_NAME> outcome=#<OUTCOME>" } }, 4)
+        writeFileSync(chosen, genomeOf([story("Who are you?", "I'm Elara.")], { train: { unlearn: ["Success."] } }))
+        yield* TrainStore.savePipeline(db, { ...pipeline, steps: { ...pipeline.steps, train: "train #<EPOCH_FILE_NAME> outcome=#<OUTCOME>" } }, 4)
         expect(yield* TrainRun.begin(fake.host, { agent: "amelia", kind: "nightly" })).toEqual({
           refused: expect.stringContaining("does not pass #<UNLEARN> to the GPU box, so the chosen phrases cannot be unlearned"),
         })
@@ -283,7 +306,7 @@ describe("a run trains on the file the operator chose, and on nothing else", () 
         const chosen = path.join(folder, "set.jsonl")
         writeFileSync(chosen, `${JSON.stringify(story("Who are you?", "I'm Elara."))}
 `)
-        yield* TrainStore.savePlan(db, { ...(yield* TrainStore.plan(db, "amelia"))!, datasetFile: chosen }, 1)
+        yield* TrainStore.savePlan(db, { ...(yield* TrainStore.plan(db, "amelia"))!, genomeFile: chosen }, 1)
 
         const fresh = hostFor(db, folder, {})
         const begun = yield* TrainRun.begin(fresh.host, { agent: "amelia", kind: "nightly" })
@@ -314,7 +337,7 @@ describe("a run trains on the file the operator chose, and on nothing else", () 
         const chosen = path.join(folder, "set.jsonl")
         writeFileSync(chosen, `${JSON.stringify(story("Who are you?", "I'm Elara."))}
 `)
-        yield* TrainStore.savePlan(db, { ...(yield* TrainStore.plan(db, "amelia"))!, datasetFile: chosen }, 1)
+        yield* TrainStore.savePlan(db, { ...(yield* TrainStore.plan(db, "amelia"))!, genomeFile: chosen }, 1)
         const fake = hostFor(db, folder, { train: 1 })
         const begun = yield* TrainRun.begin(fake.host, { agent: "amelia", kind: "continue" })
         if (!("run" in begun)) throw new Error(begun.refused)
@@ -336,7 +359,7 @@ describe("a run trains on the file the operator chose, and on nothing else", () 
         const chosen = path.join(folder, "set.jsonl")
         writeFileSync(chosen, `${JSON.stringify(story("Who are you?", "I'm Elara."))}
 `)
-        yield* TrainStore.savePlan(db, { ...(yield* TrainStore.plan(db, "amelia"))!, datasetFile: chosen }, 1)
+        yield* TrainStore.savePlan(db, { ...(yield* TrainStore.plan(db, "amelia"))!, genomeFile: chosen }, 1)
         const first = yield* TrainRun.begin(hostFor(db, folder, {}).host, { agent: "amelia", kind: "continue" })
         if (!("run" in first)) throw new Error(first.refused)
         const live = (yield* TrainRun.perform(hostFor(db, folder, {}).host, first.run.id))!
@@ -364,13 +387,13 @@ describe("a run trains on the file the operator chose, and on nothing else", () 
       const folder = mkdtempSync(path.join(os.tmpdir(), "train-test-"))
       try {
         yield* setUp(db)
-        const gone = path.join(folder, "deleted.persona.json")
+        const gone = path.join(folder, "deleted.genome.json")
         const plan = (yield* TrainStore.plan(db, "amelia"))!
-        yield* TrainStore.savePlan(db, { ...plan, datasetFile: gone }, 1)
+        yield* TrainStore.savePlan(db, { ...plan, genomeFile: gone }, 1)
 
         const fake = hostFor(db, folder, {})
         const refused = yield* TrainRun.begin(fake.host, { agent: "amelia", kind: "nightly" })
-        expect(refused).toEqual({ refused: `the dataset needs fixing before training: ${gone} cannot be read on this machine` })
+        expect(refused).toEqual({ refused: `the genome needs fixing before training: ${gone} cannot be read on this machine` })
 
         writeFileSync(gone, `${JSON.stringify({ messages: [{ role: "user", content: "q" }, { role: "assistant", content: "a" }] })}\n`)
         const begun = yield* TrainRun.begin(fake.host, { agent: "amelia", kind: "nightly" })
@@ -398,7 +421,9 @@ describe("a run trains on the file the operator chose, and on nothing else", () 
         writeFileSync(file, good)
         const host = { db, now: () => 1 }
         const plan = (yield* TrainStore.plan(db, "amelia"))!
-        yield* TrainStore.savePlan(db, { ...plan, datasetFile: file, datasetHash: TrainRun.hashOf(good) }, 1)
+        const trained = yield* Effect.promise(() => GenomeLink.linkFile(file, { now: 1, noThink: GenomeConversation.NO_THINK_SHARE }))
+        if (!trained.ok) throw new Error(trained.error)
+        yield* TrainStore.savePlan(db, { ...plan, genomeFile: file, genomeHash: GenomeLink.fingerprintOf(trained) }, 1)
 
         const unchanged = yield* TrainRun.scheduleNight(host, (yield* TrainStore.plan(db, "amelia"))!, "2026-11-24")
         expect(unchanged).toEqual({ kind: "unchanged" })
@@ -410,14 +435,46 @@ describe("a run trains on the file the operator chose, and on nothing else", () 
         if (refused.kind !== "refused") throw new Error(refused.kind)
         expect(refused.run.state).toBe("failed")
         expect(refused.run.message).toBe(
-          `the night of 2026-11-25 did not train: the dataset needs fixing before training: ${file}: line 2: this conversation has no assistant answer to learn from`,
+          `the night of 2026-11-25 did not train: the genome needs fixing before training: ${file}: line 2: this conversation has no assistant answer to learn from`,
         )
         expect(yield* TrainStore.queued(db)).toEqual([])
 
-        writeFileSync(file, `${good}${good}`)
+        writeFileSync(file, `${good}${good.replaceAll('"a"', '"another"')}`)
         const begun = yield* TrainRun.scheduleNight(host, (yield* TrainStore.plan(db, "amelia"))!, "2026-11-26")
         expect(begun.kind).toBe("begun")
         expect((yield* TrainStore.queued(db)).map((run) => run.kind)).toEqual(["priming"])
+      } finally {
+        rmSync(folder, { recursive: true, force: true })
+      }
+    }),
+  )
+})
+
+describe("a dated genome", () => {
+  it.effect("a scheduled night retrains when only the training day changed what the genome says", () =>
+    Effect.gen(function* () {
+      const { db } = yield* Database.Service
+      const folder = mkdtempSync(path.join(os.tmpdir(), "train-test-"))
+      try {
+        yield* setUp(db)
+        const file = path.join(folder, "dated.genome.json")
+        writeFileSync(
+          file,
+          genomeOf([{ messages: [{ role: "user", content: "How old are you?" }, { role: "assistant", content: "#<AGE>, as of #<DATE>." }] }], {
+            name: "dated",
+            variables: [{ name: "BIRTHDAY", value: "2000-01-01" }],
+          }),
+        )
+        const monday = new Date(2026, 10, 23, 3).getTime()
+        const trained = yield* Effect.promise(() => GenomeLink.linkFile(file, { now: monday, noThink: GenomeConversation.NO_THINK_SHARE }))
+        if (!trained.ok) throw new Error(trained.error)
+        const plan = (yield* TrainStore.plan(db, "amelia"))!
+        yield* TrainStore.savePlan(db, { ...plan, genomeFile: file, genomeHash: GenomeLink.fingerprintOf(trained) }, 1)
+
+        const sameDay = yield* TrainRun.scheduleNight({ db, now: () => monday }, (yield* TrainStore.plan(db, "amelia"))!, "2026-11-23")
+        expect(sameDay).toEqual({ kind: "unchanged" })
+        const nextDay = yield* TrainRun.scheduleNight({ db, now: () => monday + 86_400_000 }, (yield* TrainStore.plan(db, "amelia"))!, "2026-11-24")
+        expect(nextDay.kind).toBe("begun")
       } finally {
         rmSync(folder, { recursive: true, force: true })
       }
@@ -469,7 +526,7 @@ const hostFor = (
   db: Parameters<typeof TrainStore.plans>[0],
   folder: string,
   exits: Record<string, number>,
-  extra: { readonly experience?: TrainRun.Experience; readonly scores?: Readonly<Record<string, number>> } = {},
+  extra: { readonly scores?: Readonly<Record<string, number>> } = {},
 ) => {
   const commands: string[] = []
   const switched: string[] = []
@@ -480,9 +537,6 @@ const hostFor = (
     realNow: () => at(11, 24, 23, 45),
     who: () =>
       Effect.succeed({ name: "Amelia Sakdov", operatorName: "Nancy", relation: "daughter", addressOperatorAs: "mom", slug: "amelia-sakdov" }),
-    pages: (_agent, from, to) => Effect.succeed(pages.filter((page) => (from === undefined || page.day >= from) && page.day <= to)),
-    experiences: () => Effect.succeed(extra.experience ?? { chunks: [] }),
-    write: () => Effect.succeed({ text: '{"user": "Who are you?", "assistant": "I am Amelia, mom."}' }),
     switchModel: (_agent, served) => Effect.sync(() => void switched.push(served)),
     install: (pipeline) =>
       Effect.sync(() => {
@@ -509,7 +563,7 @@ const hostFor = (
 const setUp = (db: Parameters<typeof TrainStore.plans>[0]) =>
   Effect.gen(function* () {
     const parsed = Pipeline.parse("spark/fake", {
-      steps: { prepare: "prepare #<RUN_KIND>", train: "train #<DATASET_NAME> init=#<INIT_ADAPTER> epochs=#<EPOCHS> erase=#<ERASE_IDENTITY> outcome=#<OUTCOME>", wake: "wake #<ADAPTER>", rollback: "rollback #<PREVIOUS_ADAPTER>" },
+      steps: { prepare: "prepare #<RUN_KIND>", train: "train #<EPOCH_FILE_NAME> init=#<INIT_ADAPTER> epochs=#<EPOCHS> erase=#<ERASE_IDENTITY> outcome=#<OUTCOME>", wake: "wake #<ADAPTER>", rollback: "rollback #<PREVIOUS_ADAPTER>" },
       values: { PRIMING_EXAMPLES: "20" },
       servedModel: "spark/#<ADAPTER>",
     })
@@ -521,7 +575,7 @@ const setUp = (db: Parameters<typeof TrainStore.plans>[0]) =>
 const withTest = (db: Parameters<typeof TrainStore.plans>[0], plan: Partial<TrainStore.Plan> = {}) =>
   Effect.gen(function* () {
     const parsed = Pipeline.parse("spark/fake", {
-      steps: { train: "train #<DATASET_NAME>", wake: "wake #<ADAPTER>", rollback: "rollback #<PREVIOUS_ADAPTER>", test: "test #<TEST_MODEL> #<TEST_TARGET>" },
+      steps: { train: "train #<EPOCH_FILE_NAME>", wake: "wake #<ADAPTER>", rollback: "rollback #<PREVIOUS_ADAPTER>", test: "test #<TEST_MODEL> #<TEST_TARGET>" },
       values: {},
       servedModel: "spark/#<AGENT_SLUG>",
     })
@@ -620,141 +674,123 @@ describe("Test scores an adapter against its base model, on the GPU box's own be
   })
 })
 
-describe("a persona travels as its training set, not as an adapter", () => {
+describe("a genome's conversations are read whole, and every problem says where it is", () => {
   const example = (question: string, answer: string, thinking?: string) => ({
     messages: [
       { role: "user" as const, content: question },
       { role: "assistant" as const, content: answer, ...(thinking === undefined ? {} : { reasoning_content: thinking }) },
     ],
   })
-
-  test("a persona file is read with its conversations, memories and styles; anything else is refused", () => {
-    const read = TrainPersona.read({
-      format: TrainPersona.FORMAT,
-      name: "Amelia Sakdov",
-      exported: 1,
-      identity: { relation: "daughter", reasoningStyle: "Check the diary.", unknown: "x" },
-      memoryBudget: 1500,
-      conversations: [example("Who are you?", "Amelia.", "Easy.")],
-      memories: [
-        { kind: "night", fromDay: "2026-11-20", toDay: "2026-11-21", examples: [example("What happened?", "I was born.")], edits: [{ key: "k", drop: true }] },
-      ],
+  const said = (question: string, answer: string, ...meta: string[]) => [...meta, `mate:${question}`, `you:${answer}`]
+  const genome = (segments: readonly unknown[], extra: Record<string, unknown> = {}) =>
+    complete({
+      format: Genome.FORMAT,
+      name: "Elara",
+      sections: [{ id: "talk", segments }],
+      ...extra,
     })
+  const examplesOf = (document: Record<string, unknown>) => {
+    const read = Genome.sectionsRead(document, "Nancy")
     if (!read.ok) throw new Error(read.error)
-    expect(read.persona.conversations).toEqual([example("Who are you?", "Amelia.", "Easy.")])
-    expect(read.persona.memories).toHaveLength(1)
-    expect(read.persona.memories[0]!.edits).toEqual([{ key: "k", drop: true }])
-    expect(read.persona.identity).toEqual({ relation: "daughter", reasoningStyle: "Check the diary." })
-    expect(read.persona.memoryBudget).toBe(1500)
+    return read.value.sections[0]!.examples.map((each) => each.example)
+  }
+  const parsed = (source: string) => {
+    const opened = Genome.parse(source)
+    return opened.ok ? { ok: true } : opened
+  }
 
-    for (const retired of TrainPersona.RETIRED_SECTIONS) {
-      expect(TrainPersona.withCurrentSections({ format: TrainPersona.FORMAT, name: "Elara", [retired]: [example("q", "a")] })).toEqual({
-        format: TrainPersona.FORMAT,
-        name: "Elara",
-        conversations: [example("q", "a")],
-      })
-      expect(TrainPersona.read({ format: TrainPersona.FORMAT, [retired]: [example("q", "a")] })).toEqual({
-        ok: false,
-        error: `${retired} is now conversations: rename the key, the list inside stays as it is`,
-        at: [retired],
-      })
-    }
-    expect(TrainPersona.read({ format: "something/1" })).toEqual({ ok: false, error: expect.stringContaining("not a NovaClaw persona file"), at: ["format"] })
-    expect(TrainPersona.read({ format: TrainPersona.FORMAT, conversations: [], memories: [] })).toEqual({ ok: false, error: "the file holds no training examples" })
+  test("a key a genome does not know is refused where it is, naming the keys it knows", () => {
+    for (const key of ["conversations", "memories", "identity", "memoryBudget", "personalityText", "agent_name"])
+      expect(Genome.documentOf({ ...genome([said("q", "a")]), [key]: "x" })).toMatchObject({ ok: false, at: [key], error: expect.stringContaining(`${key} is not a setting here`) })
+    expect(Genome.documentOf({ format: "something/1" })).toEqual({ ok: false, error: expect.stringContaining("not a NovaClaw genome"), at: ["format"] })
   })
 
-  test("a persona's system prompt trains with every conversation unless one opts out or brings its own; description is only a note", () => {
-    const read = TrainPersona.read({
-      format: TrainPersona.FORMAT,
-      name: "Elara",
-      description: "Nancy's companion",
-      system_prompt: "# Viscerals\n~calc <expression>~ computes arithmetic exactly.",
-      conversations: [example("q1", "a1"), { ...example("Who are you?", "Elara."), system_prompt: false }, { ...example("q3", "a3"), system_prompt: "Be brief." }],
-      memories: [],
-    })
-    if (!read.ok) throw new Error(read.error)
-    expect(read.persona.description).toBe("Nancy's companion")
-    expect(read.persona.conversations.map((conversation) => conversation.system)).toEqual([
-      "# Viscerals\n~calc <expression>~ computes arithmetic exactly.",
-      undefined,
-      "Be brief.",
-    ])
-    expect(JSON.parse(Dataset.jsonl(read.persona.conversations).split("\n")[0]!).system).toContain("# Viscerals")
-    expect(TrainPersona.read({ format: TrainPersona.FORMAT, personalityText: "old", conversations: [example("a", "b")] })).toEqual({
+  test("the system prompt trains with every segment that holds the system_prompt flag, and a segment may bring its own", () => {
+    const system = "# Viscerals\n~calc <expression>~ computes arithmetic exactly."
+    const examples = examplesOf(
+      genome(
+        [said("q1", "a1", "system_prompt"), said("Who are you?", "Elara."), said("q3", "a3", "system:Be brief."), said("q4", "a4", "note:plain", "system_prompt")],
+        { system_prompt: system, description: "Nancy's companion" },
+      ),
+    )
+    expect(examples.map((conversation) => conversation.system)).toEqual([system, undefined, "Be brief.", system])
+    expect(JSON.parse(GenomeConversation.jsonl(examples).split("\n")[0]!).system).toContain("# Viscerals")
+    expect(Genome.sectionsRead(genome([said("a", "b", "system_prompt", "system:own")]), "Nancy")).toMatchObject({
       ok: false,
-      at: ["personalityText"],
-      error: "personalityText is now description: it is only a note about the persona, never trained or applied",
+      at: ["sections", 0, "segments", 0],
+      error: expect.stringContaining("not both"),
     })
-    expect(TrainPersona.read({ format: TrainPersona.FORMAT, conversations: [{ ...example("a", "b"), system_prompt: 3 }] })).toMatchObject({ ok: false, at: ["conversations", 0, "system_prompt"] })
-    const lines = Dataset.readLines(`${JSON.stringify({ ...example("a", "b"), system_prompt: "Line prompt." })}\n`)
+    const lines = GenomeConversation.readLines(`${JSON.stringify({ ...example("a", "b"), system_prompt: "Line prompt." })}\n`)
     expect(lines.ok && lines.examples[0]!.system).toBe("Line prompt.")
   })
 
-  test("nothing in a dataset is dropped quietly: every problem is refused with where it is", () => {
-    const system = TrainPersona.read({ format: TrainPersona.FORMAT, conversations: [example("a", "b"), { messages: [{ role: "system", content: "no" }] }] })
-    expect(system).toEqual({
+  test("nothing is dropped quietly: every problem is refused with its line in the file", async () => {
+    expect(Genome.sectionsRead(genome([said("a", "b"), ["mate:q", "assistant:no"]]), "Nancy")).toMatchObject({
       ok: false,
-      at: ["conversations", 1, "messages", 0, "role"],
-      error: "conversation 2: message 1 is a system message; give the system prompt as system_prompt next to messages, or once for the whole file",
+      at: ["sections", 0, "segments", 1, 1],
+      error: expect.stringContaining('section talk: segment 2 element 2 "assistant:no" has no known tag'),
     })
-    const badDay = TrainPersona.read({ format: TrainPersona.FORMAT, conversations: [example("a", "b")], memories: [{ fromDay: "yesterday", toDay: "2026-11-21", examples: [example("a", "b")] }] })
-    expect(badDay).toEqual({ ok: false, at: ["memories", 0], error: "memory 1 needs fromDay and toDay as YYYY-MM-DD" })
-    expect(TrainPersona.examplesIn(JSON.stringify([{ messages: [{ role: "user", content: "q" }] }]))).toEqual({
+    expect(Genome.sectionsRead(genome([["mate:q", "reason:dangling", "mate:again", "you:a"]]), "Nancy")).toMatchObject({
+      ok: false,
+      at: ["sections", 0, "segments", 0, 1],
+      error: "section talk: segment 1: element 2: a reason comes right before the you: or call: it thinks toward",
+    })
+    expect(parsed(JSON.stringify([{ messages: [{ role: "user", content: "q" }] }]))).toEqual({
       ok: false,
       error: "line 1: conversation 1: this conversation has no assistant answer to learn from",
     })
 
-    const persona = JSON.stringify(
-      { format: TrainPersona.FORMAT, conversations: [example("a", "b"), { messages: [{ role: "user", content: "q" }, { role: "assistant", content: 5 }] }] },
-      null,
-      2,
-    )
-    const line = persona.split("\n").findIndex((text) => text.includes('"content": 5')) + 1
-    expect(TrainPersona.examplesIn(persona)).toEqual({ ok: false, error: `line ${line}: conversation 2: message 2 has no text content` })
-
-    expect(TrainPersona.examplesIn('{\n  "format": "novaclaw.persona/1",\n  "conversations": [\n    {"messages": []}\n    {"messages": []}\n  ]\n}')).toEqual({
-      ok: false,
-      error: "line 5: expected , or ] but found {",
-    })
-    expect(TrainPersona.examplesIn('{\n  "format": "x",\n  "name": "a\nb"\n}')).toEqual({ ok: false, error: "line 3: a line break inside a string; write it as \\n" })
-    expect(TrainPersona.examplesIn(`${JSON.stringify(example("a", "b"))}\n{broken\n`)).toEqual({ ok: false, error: "line 2 is not valid JSON" })
-    expect(TrainPersona.examplesIn(`${JSON.stringify(example("a", "b"))}\n${JSON.stringify({ messages: [{ role: "tool", content: "x" }] })}\n`)).toEqual({
-      ok: false,
-      error: "line 2: this conversation has no assistant answer to learn from",
-    })
-
-    const folder = mkdtempSync(path.join(os.tmpdir(), "dataset-"))
+    const folder = mkdtempSync(path.join(os.tmpdir(), "genome-"))
     try {
-      expect(TrainPersona.readDataset(path.join(folder, "gone.json"))).toEqual({ ok: false, error: `${path.join(folder, "gone.json")} cannot be read on this machine` })
-      const file = path.join(folder, "set.jsonl")
-      writeFileSync(file, `${JSON.stringify(example("a", "b"))}\n`)
-      expect(TrainPersona.readDataset(file)).toEqual({
-        ok: true,
-        examples: [example("a", "b")],
-        source: `${JSON.stringify(example("a", "b"))}\n`,
-        words: Visceral.DEFAULT_WORDS,
+      const file = path.join(folder, "bad.genome.json")
+      const source = JSON.stringify(genome([said("a", "b"), ["mate:q", "call:"]]), null, 2)
+      writeFileSync(file, source)
+      const line = source.split("\n").findIndex((text) => text.includes('"call:"')) + 1
+      expect(await GenomeLink.linkFile(file)).toEqual({
+        ok: false,
+        error: `${file}: line ${line}: section talk: segment 2: element 2: a call names its tool, like call:websearch {"query": "news"}`,
       })
     } finally {
       rmSync(folder, { recursive: true, force: true })
     }
+
+    expect(parsed('{\n  "format": "novaclaw.genome/2",\n  "sections": [\n    {"id": "a"}\n    {"id": "b"}\n  ]\n}')).toEqual({
+      ok: false,
+      error:
+        "line 3: in the list sections, which begins on this line: found { on line 5 where , (another item follows) or ] (the list ends) was expected; a comma is probably missing at the end of line 4",
+    })
+    expect(parsed('{\n  "format": "x",\n  "name": "a\nb"\n}')).toEqual({
+      ok: false,
+      error: `line 1: in the file's top-level object, which begins on this line: the text that opens with " on line 3 reaches the end of that line; close it with ", or write a line break inside it as \\n`,
+    })
+    expect(parsed('{\n  "sections": [\n    {\n      "conversations": [\n        {"id": "a"},\n      ]\n    }\n  ]\n}')).toEqual({
+      ok: false,
+      error: "line 4: in the list sections[1].conversations, which begins on this line: line 5 has a comma right before the closing ] on line 6, and JSON allows none there; delete that comma",
+    })
+    expect(parsed('{\n  "a" 1\n}')).toEqual({
+      ok: false,
+      error: `line 1: in the file's top-level object, which begins on this line: found 1 on line 2 where : was expected after the name "a"`,
+    })
+    expect(parsed(`${JSON.stringify(example("a", "b"))}\n{broken\n`)).toEqual({
+      ok: false,
+      error: `line 2 is not valid JSON: in the file's top-level object, which begins on this line: found b on line 2 where a "quoted name" was expected`,
+    })
+    expect(parsed(`${JSON.stringify(example("a", "b"))}\n${JSON.stringify({ messages: [{ role: "tool", content: "x" }] })}\n`)).toEqual({
+      ok: false,
+      error: "line 2: this conversation has no assistant answer to learn from",
+    })
+
+    const gone = path.join(folder, "gone.json")
+    expect(GenomeFiles.open(gone)).toEqual({ ok: false, error: `${gone} cannot be read on this machine` })
   })
 
-  test("a conversation teaches real tool calls: the file's tools reach every conversation that calls one", () => {
+  test("a conversation teaches real tool calls: the genome's tools reach every conversation that calls one", () => {
     const websearch = {
       type: "function" as const,
       function: { name: "websearch", description: "Search the web.", parameters: { type: "object", properties: { query: { type: "string" }, numResults: { type: "integer" } } } },
     }
-    const calling = {
-      messages: [
-        { role: "user", content: "News?" },
-        { role: "assistant", content: null, reasoning_content: "Look it up.", tool_calls: [{ type: "function", function: { name: "websearch", arguments: "{\"query\": \"news\", \"numResults\": 3}" } }] },
-        { role: "tool", content: "1. Headline" },
-        { role: "assistant", content: "The headline." },
-      ],
-    }
-    const read = TrainPersona.read({ format: TrainPersona.FORMAT, tools: [websearch], conversations: [calling, example("Hi", "Hello")] })
-    if (!read.ok) throw new Error(read.error)
-    const [called, plain] = read.persona.conversations
+    const segment = ["system_prompt", "mate:News?", "reason:Look it up.", 'call:websearch {"query":"news","numResults":3}', "tool:1. Headline", "you:The headline."]
+    const [called, plain] = examplesOf(genome([segment, said("Hi", "Hello")], { tools: [websearch] }))
     expect(called!.tools).toEqual([websearch])
     expect(called!.messages[1]).toEqual({
       role: "assistant",
@@ -763,42 +799,56 @@ describe("a persona travels as its training set, not as an adapter", () => {
       tool_calls: [{ type: "function", function: { name: "websearch", arguments: { query: "news", numResults: 3 } } }],
     })
     expect(plain!.tools).toBeUndefined()
-    expect(JSON.parse(Dataset.jsonl([called!]).trim()).tools[0].function.name).toBe("websearch")
+    expect(JSON.parse(GenomeConversation.jsonl([called!]).trim()).tools[0].function.name).toBe("websearch")
 
-    const undefinedTool = { format: TrainPersona.FORMAT, tools: [{ ...websearch, function: { ...websearch.function, name: "webfetch" } }], conversations: [calling] }
-    expect(TrainPersona.read(undefinedTool)).toEqual({
+    expect(Genome.sectionsRead(genome([segment], { tools: [{ ...websearch, function: { ...websearch.function, name: "webfetch" } }] }), "Nancy")).toEqual({
       ok: false,
-      at: ["conversations", 0, "messages", 1, "tool_calls", 0],
-      error: "conversation 1: it calls websearch, which its tools list does not define",
+      at: ["sections", 0, "segments", 0, 3],
+      error: "section talk: segment 1: it calls websearch, which its tools do not define",
     })
-    expect(TrainPersona.read({ format: TrainPersona.FORMAT, conversations: [calling] })).toEqual({
+    expect(Genome.sectionsRead(genome([segment]), "Nancy")).toEqual({
       ok: false,
-      at: ["conversations", 0, "messages", 1, "tool_calls", 0],
-      error: "conversation 1: it calls websearch, but no tools list defines it; add the tool's definition under tools",
+      at: ["sections", 0, "segments", 0, 3],
+      error: "section talk: segment 1: it calls websearch, but no tools list defines it; add the tool's definition to the genome's tools, or a tooldef: to this segment",
     })
+    const own = examplesOf(genome([["tooldef:" + JSON.stringify(websearch), ...segment.slice(1)]]))
+    expect(own[0]!.tools).toEqual([websearch])
+    expect(own[0]!.system).toBeUndefined()
+    const muted = examplesOf(genome([["mate:q", "nolearn", 'call:websearch {"query":"x"}', "tool:r", "you:a"]]))
+    expect(muted[0]!.messages[1]).toEqual({
+      role: "assistant",
+      content: "",
+      learn: false,
+      tool_calls: [{ type: "function", function: { name: "websearch", arguments: { query: "x" } } }],
+    })
+    expect(muted[0]!.tools).toBeUndefined()
+    expect(GenomeSegment.segmentOf(called!.messages)).toEqual(segment.slice(1))
+    const twice = [{ role: "user" as const, content: "q" }, { role: "assistant" as const, content: "", tool_calls: called!.messages[1]!.tool_calls }, { role: "assistant" as const, content: "", tool_calls: called!.messages[1]!.tool_calls }]
+    const split = GenomeSegment.examplesOf([[...GenomeSegment.segmentOf(twice), "tool:r", "you:a"]], [websearch])
+    expect(split.ok && split.examples[0]!.messages.slice(0, 3)).toEqual(twice)
     const unlearned = { messages: [{ role: "user", content: "q" }, { role: "assistant", content: "", learn: false, tool_calls: [{ function: { name: "visceral", arguments: { written: "~date~" } } }] }, { role: "tool", content: "r" }, { role: "assistant", content: "a" }] }
-    expect(TrainPersona.examplesIn(JSON.stringify([unlearned])).ok).toBe(true)
+    expect(parsed(JSON.stringify([unlearned])).ok).toBe(true)
     const nameless = { messages: [{ role: "user", content: "q" }, { role: "assistant", content: "", tool_calls: [{ function: { arguments: {} } }] }] }
-    expect(TrainPersona.examplesIn(JSON.stringify([example("a", "b"), nameless]))).toEqual({ ok: false, error: "line 1: conversation 2: message 2: tool call 1 has no function name" })
+    expect(parsed(JSON.stringify([example("a", "b"), nameless]))).toEqual({ ok: false, error: "line 1: conversation 2: message 2: tool call 1 has no function name" })
     const notJson = { messages: [{ role: "user", content: "q" }, { role: "assistant", content: "", tool_calls: [{ function: { name: "websearch", arguments: "query=news" } }] }] }
-    expect(TrainPersona.examplesIn(JSON.stringify({ tools: [websearch], messages: notJson.messages }) + "\n")).toEqual({
+    expect(parsed(JSON.stringify({ tools: [websearch], messages: notJson.messages }) + "\n")).toEqual({
       ok: false,
       error: expect.stringContaining("line 1: message 2: tool call 1 (websearch): its arguments are a string that is not JSON"),
     })
   })
 
-  test("a dataset is measured against the usual sizes, and a strong narrow dose asks for rehearsal", () => {
+  test("an epoch is measured against the usual sizes, and a strong narrow dose asks for rehearsal", () => {
     const talk = (index: number) => example(`q${index}`, `a${index}`, `t${index}`)
     const many = (count: number) => Array.from({ length: count }, (_, index) => talk(index))
-    const levels = (check: ReturnType<typeof DatasetCheck.checked>) => check.warnings.map((warning) => warning.level)
+    const levels = (check: ReturnType<typeof GenomeCheck.checked>) => check.warnings.map((warning) => warning.level)
 
-    const tiny = DatasetCheck.checked(many(13), 2)
+    const tiny = GenomeCheck.checked(many(13), 2)
     expect({ conversations: tiny.conversations, thinking: tiny.thinking, passes: tiny.passes }).toEqual({ conversations: 13, thinking: 13, passes: 26 })
     expect(levels(tiny)).toEqual(["weak"])
-    expect(levels(DatasetCheck.checked(many(120), 3))).toEqual(["info", "info"])
-    expect(levels(DatasetCheck.checked(many(500), 3))).toEqual(["info"])
-    expect(levels(DatasetCheck.checked(many(500), 6))).toEqual(["info", "strong"])
-    expect(levels(DatasetCheck.checked(many(1200), 1))).toEqual(["strong"])
+    expect(levels(GenomeCheck.checked(many(120), 3))).toEqual(["info", "info"])
+    expect(levels(GenomeCheck.checked(many(500), 3))).toEqual(["info"])
+    expect(levels(GenomeCheck.checked(many(500), 6))).toEqual(["info", "strong"])
+    expect(levels(GenomeCheck.checked(many(1200), 1))).toEqual(["strong"])
 
     const work = (index: number) => ({
       messages: [
@@ -808,12 +858,12 @@ describe("a persona travels as its training set, not as an adapter", () => {
         { role: "assistant" as const, content: `${index} * 7 = ${index * 7}` },
       ],
     })
-    const rehearsed = DatasetCheck.checked([...many(900), ...Array.from({ length: 300 }, (_, index) => work(index))], 3)
+    const rehearsed = GenomeCheck.checked([...many(900), ...Array.from({ length: 300 }, (_, index) => work(index))], 3)
     expect({ toolCalls: rehearsed.toolCalls, math: rehearsed.math }).toEqual({ toolCalls: 300, math: 300 })
     expect(levels(rehearsed)).toEqual([])
-    expect(DatasetCheck.checked(many(1200), 1).warnings[0]!.text).toContain("0% call a tool, 0% have code and 0% have math")
+    expect(GenomeCheck.checked(many(1200), 1).warnings[0]!.text).toContain("0% call a tool, 0% have code and 0% have math")
     const dated = example("What happened on 2026-11-30 at 10:30?", "I searched news 2026-11-30.")
-    expect(DatasetCheck.checked([dated, example("And 12 - 5?", "7.")], 1).math).toBe(1)
+    expect(GenomeCheck.checked([dated, example("And 12 - 5?", "7.")], 1).math).toBe(1)
   })
 
   test("an ending most replies share is named as a habit in the making; one the harness writes is not, since training never learns it", () => {
@@ -821,16 +871,68 @@ describe("a persona travels as its training set, not as an adapter", () => {
     const varied = (index: number) => example(`v${index}`, `Reply number ${index}.`)
     const harness = (index: number) => example(`h${index}`, `Sending it now ~message whatsapp Bob \`hi ${index}\`~ Success.`)
     const set = [...Array.from({ length: 12 }, (_, index) => signed(index)), ...Array.from({ length: 60 }, (_, index) => varied(index)), ...Array.from({ length: 30 }, (_, index) => harness(index))]
-    expect(DatasetCheck.repeatedEndings(set)).toEqual([{ ending: "Talk soon!", count: 12, of: 102 }])
-    expect(DatasetCheck.checked(set, 1).warnings.find((warning) => warning.text.includes("Talk soon!"))?.text).toContain("ends 12 of 102 replies")
-    expect(DatasetCheck.repeatedEndings(Array.from({ length: 4 }, (_, index) => signed(index)))).toEqual([])
+    expect(GenomeCheck.repeatedEndings(set)).toEqual([{ ending: "Talk soon!", count: 12, of: 102 }])
+    expect(GenomeCheck.checked(set, 1).warnings.find((warning) => warning.text.includes("Talk soon!"))?.text).toContain("ends 12 of 102 replies")
+    expect(GenomeCheck.repeatedEndings(Array.from({ length: 4 }, (_, index) => signed(index)))).toEqual([])
+  })
+
+  test("a visceral handed to the shell is named, in every written form and as a native bash call; real commands and home paths are not", () => {
+    const wrapped = [
+      example("who is my family?", "~shell(~recall family~)~"),
+      example("2^64?", "Checking. ~shell ~calc 2**64~"),
+      example("time?", "~shell `~time~`~"),
+      example("again", "Recall it.", "~shell(~recall family~)~"),
+      {
+        messages: [
+          { role: "user" as const, content: "what is new?" },
+          { role: "assistant" as const, content: "", tool_calls: [{ type: "function" as const, function: { name: "bash", arguments: { command: "~recent~" } } }] },
+          { role: "tool" as const, content: "bash: ~recent: command not found" },
+          { role: "assistant" as const, content: "Nothing new." },
+        ],
+      },
+    ]
+    const honest = [
+      example("disk?", "~shell(du -sh ~/* | sort -h)~"),
+      example("home?", "~shell `ls ~/train`~"),
+      example("family?", "Here.", "~recall family~ Recalled `they live by the sea`."),
+      example("user dir?", "~shell(ls ~nangl)~"),
+    ]
+    expect(GenomeCheck.shellWrappedViscerals(honest)).toEqual([])
+    const found = GenomeCheck.shellWrappedViscerals([...wrapped, ...honest])
+    expect(found).toEqual(["~shell(~recall family", "~shell ~calc 2**64", "~shell `~time", "bash ~recent~"])
+    const warning = GenomeCheck.checked([...wrapped, ...honest], 1).warnings.find((each) => each.text.includes("visceral to bash"))
+    expect(warning?.level).toBe("strong")
+    expect(warning?.text).toContain('4 different shell calls hand a visceral to bash, such as "~shell(~recall family", "~shell ~calc 2**64", "~shell `~time"')
+    expect(GenomeCheck.checked(honest, 1).warnings.some((each) => each.text.includes("visceral to bash"))).toBe(false)
+  })
+
+  test("a contact's message announced as a system note is named; real harness events are not", () => {
+    const announced = [
+      example("~system `a new contact wrote for the first time`~\n\nIt is me, new phone.", "Call me from the old number."),
+      example("~system `a message arrived while you were idle`~", "Reading it."),
+      example("~system `a new contact wrote for the first time`~", "Who?"),
+    ]
+    const harness = [
+      example("~system `no operator activity for 24 h`~", "Quiet day."),
+      example("~system `a background job ended`~", "Done."),
+      example("~messenger signal anon_9931 `hi` first_contact~", "A stranger."),
+    ]
+    expect(GenomeCheck.systemSpokenMessages(harness)).toEqual([])
+    expect(GenomeCheck.systemSpokenMessages([...announced, ...harness])).toEqual([
+      "~system `a new contact wrote for the first time`~",
+      "~system `a message arrived while you were idle`~",
+    ])
+    const warning = GenomeCheck.checked([...announced, ...harness], 1).warnings.find((each) => each.text.includes("system notes announce"))
+    expect(warning?.level).toBe("strong")
+    expect(warning?.text).toContain("first_contact")
+    expect(GenomeCheck.checked(harness, 1).warnings.some((each) => each.text.includes("announce a message"))).toBe(false)
   })
 
   test("copies without thinking are added until the chosen share of the set answers with thinking off", () => {
     const thought = (index: number) => example(`q${index}`, `a${index}`, `t${index}`)
     const plain = (index: number) => example(`p${index}`, `b${index}`)
     const twelve = Array.from({ length: 12 }, (_, index) => thought(index))
-    const mixed = Dataset.mixedWithoutThinking(twelve, 20)
+    const mixed = GenomeConversation.mixedWithoutThinking(twelve, 20)
     expect(mixed.added).toBe(3)
     expect(mixed.examples).toHaveLength(15)
     expect(mixed.examples.slice(0, 12)).toEqual(twelve)
@@ -838,61 +940,14 @@ describe("a persona travels as its training set, not as an adapter", () => {
     const unthinking = mixed.examples.filter((each) => each.messages.every((message) => message.reasoning_content === undefined)).length
     expect(unthinking / mixed.examples.length).toBe(0.2)
 
-    expect(Dataset.mixedWithoutThinking(twelve, 0)).toEqual({ examples: twelve, added: 0 })
-    expect(Dataset.mixedWithoutThinking([...twelve.slice(0, 8), plain(0), plain(1)], 20).added).toBe(0)
-    expect(Dataset.mixedWithoutThinking([...twelve.slice(0, 8), plain(0)], 25).added).toBe(2)
-    expect(Dataset.mixedWithoutThinking(twelve.slice(0, 2), 90).added).toBe(2)
+    expect(GenomeConversation.mixedWithoutThinking(twelve, 0)).toEqual({ examples: twelve, added: 0 })
+    expect(GenomeConversation.mixedWithoutThinking([...twelve.slice(0, 8), plain(0), plain(1)], 20).added).toBe(0)
+    expect(GenomeConversation.mixedWithoutThinking([...twelve.slice(0, 8), plain(0)], 25).added).toBe(2)
+    expect(GenomeConversation.mixedWithoutThinking(twelve.slice(0, 2), 90).added).toBe(2)
     const called = { messages: [{ role: "user" as const, content: "q" }, { role: "assistant" as const, content: "", reasoning_content: "look", tool_calls: [{ type: "function" as const, function: { name: "websearch", arguments: { query: "x" } } }] }, { role: "tool" as const, content: "r" }, { role: "assistant" as const, content: "a" }], tools: [] }
-    expect(Dataset.mixedWithoutThinking([called], 50).examples[1]).toEqual({ ...called, messages: [called.messages[0], { role: "assistant", content: "", tool_calls: called.messages[1]!.tool_calls }, called.messages[2], called.messages[3]] })
+    expect(GenomeConversation.mixedWithoutThinking([called], 50).examples[1]).toEqual({ ...called, messages: [called.messages[0], { role: "assistant", content: "", tool_calls: called.messages[1]!.tool_calls }, called.messages[2], called.messages[3]] })
   })
-
-  test("an export carries a training set only when that set was built from the personality it ships", () => {
-    expect(TrainPersona.belongsToPersonality({ id: "tr_1", started: 100 }, { id: "personality_tr_1", created: 200 })).toBe(true)
-    expect(TrainPersona.belongsToPersonality({ id: "tr_1", started: 300 }, { id: "personality_import_9", created: 100 })).toBe(true)
-    expect(TrainPersona.belongsToPersonality({ id: "tr_1", started: 100 }, { id: "personality_import_9", created: 200 })).toBe(false)
-    expect(TrainPersona.belongsToPersonality({ id: "tr_1", started: 100 }, undefined)).toBe(true)
-  })
-
-  it.effect("an exported persona is the file the operator imported, never a set a night wrote", () =>
-    Effect.gen(function* () {
-      const { db } = yield* Database.Service
-      const folder = mkdtempSync(path.join(os.tmpdir(), "train-test-"))
-      try {
-        yield* setUp(db)
-        const generated = path.join(folder, "personality_generated.jsonl")
-        writeFileSync(generated, Dataset.jsonl([example("Who are you?", "Amelia.")]), "utf8")
-        const memory = (id: string, file: string, created: number): TrainStore.Memory => ({
-          id, agent: "amelia", kind: "personality", fromDay: "2026-11-20", toDay: "2026-11-20", path: file, examples: 1, edits: [], created,
-        })
-
-        yield* TrainStore.saveMemory(db, memory("personality_tr_1", generated, 10))
-        expect(yield* TrainStore.importedPersonality(db, "amelia")).toBeUndefined()
-
-        const imported = path.join(folder, "personality_import_5.jsonl")
-        writeFileSync(imported, Dataset.jsonl([example("Who are you?", "I'm Amelia, Nancy's daughter.")]), "utf8")
-        yield* TrainStore.saveMemory(db, memory("personality_import_5", imported, 20))
-        expect((yield* TrainStore.importedPersonality(db, "amelia"))?.id).toBe("personality_import_5")
-
-        const laterNight = path.join(folder, "personality_tr_2.jsonl")
-        writeFileSync(laterNight, Dataset.jsonl([example("Who are you?", "Amelia, the goddess of this house.")]), "utf8")
-        yield* TrainStore.saveMemory(db, memory("personality_tr_2", laterNight, 30))
-
-        const picked = yield* TrainStore.importedPersonality(db, "amelia")
-        expect(picked?.id).toBe("personality_import_5")
-        expect(readFileSync(picked!.path, "utf8")).toContain("Nancy's daughter")
-        expect((yield* TrainStore.personality(db, "amelia"))?.id).toBe("personality_tr_2")
-      } finally {
-        rmSync(folder, { recursive: true, force: true })
-      }
-    }),
-  )
-
-
-
 })
-
-
-
 
 describe("a LoRA model is the colleague's own, with levers", () => {
   test("a LoRA model is never picked for anyone automatically, and its own fallback comes first when it is out", () => {
@@ -987,7 +1042,6 @@ describe("a trainable model is a model with a pipeline", () => {
       for (const script of command.match(/train\/rig\/([\w.-]+\.sh)/g) ?? []) expect(Object.keys(template.files)).toContain(script.slice("train/rig/".length))
     for (const step of Pipeline.BOX_STEPS) expect(parsed.pipeline.steps[step]).toBeDefined()
     expect(Pipeline.servedModelOf(parsed.pipeline)).toBe("192.168.1.105:8010/#<AGENT_SLUG>")
-    expect(Pipeline.writerModelOf(parsed.pipeline)).toBe("192.168.1.105:8010/qwen3.8-27b-heretic")
     const folder = mkdtempSync(path.join(os.tmpdir(), "train-box-"))
     try {
       const box = TrainBox.writeBox(folder, parsed.pipeline, { name: "qwen" })
@@ -998,6 +1052,35 @@ describe("a trainable model is a model with a pipeline", () => {
       expect(manifest.model).toBe("192.168.1.105:8010/qwen3.8-27b-heretic")
       expect(manifest.entry).toEqual({ name: "qwen" })
       expect(readFileSync(path.join(box, "common.sh"), "utf8")).not.toContain("\r")
+      const mod = path.join(box, "vllm_mod")
+      expect(readdirSync(path.join(mod, "novaclaw_vllm_mod")).sort()).toEqual(["__init__.py", "check.py", "engine.py", "frontend.py", "hooks.py", "shares.py"])
+      expect(readFileSync(path.join(mod, "novaclaw_vllm_mod-1.dist-info", "entry_points.txt"), "utf8")).toBe(
+        "[vllm.general_plugins]\nnovaclaw = novaclaw_vllm_mod:register\n",
+      )
+      const common = readFileSync(path.join(box, "common.sh"), "utf8")
+      expect(common).toContain('MOD="$HOME/.cache/huggingface/novaclaw/vllm-mod"')
+      expect(common.indexOf("  install_mod\n")).toBeGreaterThan(common.indexOf("  stop_llm\n  install_mod"))
+      for (const recipe of ["Qwen3.8-27B-Heretic-ARA-NVFP4-Base.yaml", "Qwen3.8-27B-Heretic-ARA-NVFP4-LoRA.yaml"])
+        expect(readFileSync(path.join(box, recipe), "utf8")).toContain("  PYTHONPATH: /cache/huggingface/novaclaw/vllm-mod\n")
+      const trainer = readFileSync(path.join(box, "train_lora.py"), "utf8")
+      const shares = readFileSync(path.join(mod, "novaclaw_vllm_mod", "shares.py"), "utf8")
+      for (const [written, read] of [
+        ['GENE_PROBE_FORMAT = "novaclaw.geneprobe/1"', 'FORMAT = "novaclaw.geneprobe/1"'],
+        ['GENE_PROBE_FEATURE = "lm_head_input"', 'FEATURE = "lm_head_input"'],
+        ['GENE_PROBE_WEIGHTS = "geneprobe.safetensors"', 'PROBE_WEIGHTS = "geneprobe.safetensors"'],
+        ['GENE_PROBE_FACTS = "geneprobe.json"', 'PROBE_FACTS = "geneprobe.json"'],
+      ] as const) {
+        expect(trainer).toContain(written)
+        expect(shares).toContain(read)
+      }
+      const converter = readFileSync(path.join(box, "serve_adapter.py"), "utf8")
+      for (const kept of ["genemap.json", "geneprobe.json", "geneprobe.safetensors"]) expect(converter).toContain(`"${kept}"`)
+      expect(readFileSync(path.join(box, "train.sh"), "utf8")).toContain('--gene-map "$genemap"')
+      expect(trainer).toContain("import geneprobe_base")
+      const neutral = readFileSync(path.join(box, "geneprobe_base.py"), "utf8")
+      expect(neutral).toContain('BASE_NAME = "_base"')
+      expect(Genome.SECTION_ID.test("_base")).toBe(false)
+      expect(readFileSync(path.join(box, "probe.sh"), "utf8")).toContain("--probe-only")
       const back = Pipeline.fromManifest(manifest)
       expect(back.ok && back.pipeline.template).toBe(template.id)
     } finally {
@@ -1395,6 +1478,7 @@ describe("a trainer that silently poisons an adapter has no one to blame but its
         for (const [name, text] of Object.entries(template.files)) {
           if (!name.endsWith(".py")) continue
           const file = path.join(folder, name)
+          mkdirSync(path.dirname(file), { recursive: true })
           writeFileSync(file, text.replace(/\r\n/g, "\n"))
           const checked = Bun.spawnSync([python, "-m", "py_compile", file], { stderr: "pipe" })
           expect(`${template.id}/${name}: ${new TextDecoder().decode(checked.stderr).trim()}`).toBe(`${template.id}/${name}: `)
@@ -1526,4 +1610,174 @@ describe("DFlash2 with a LoRA adapter needs one vLLM fix, applied by our own pat
       rmSync(root, { recursive: true, force: true })
     }
   })
+})
+
+describe("a run outlives the computer that watches it: the GPU box keeps a step running, and the run picks it up again", () => {
+  const story = (question: string, answer: string) => ({
+    messages: [
+      { role: "user", content: question },
+      { role: "assistant", content: answer },
+    ],
+  })
+
+  const nightly = (db: Parameters<typeof TrainStore.plans>[0], folder: string, steps: Record<string, string> = {}) =>
+    Effect.gen(function* () {
+      const parsed = Pipeline.parse("spark/fake", {
+        steps: { prepare: "prepare #<RUN_KIND>", sleep: "sleep", train: "train #<EPOCH_FILE_NAME> #<ADAPTER> outcome=#<OUTCOME>", wake: "wake #<ADAPTER>", rollback: "rollback #<PREVIOUS_ADAPTER>", ...steps },
+        values: { RELINK_SECONDS: "0", WAKE_RETRY_SECONDS: "0" },
+        servedModel: "spark/#<ADAPTER>",
+      })
+      if (!parsed.ok) throw new Error(parsed.error)
+      yield* TrainStore.savePipeline(db, parsed.pipeline, 0)
+      const chosen = path.join(folder, "elara.genome.json")
+      writeFileSync(chosen, genomeOf([story("Who are you?", "I'm Elara.")]), "utf8")
+      yield* TrainStore.savePlan(db, { agent: "amelia", model: "spark/fake", enabled: true, adapter: "amelia-old", genomeFile: chosen, genomeHash: "before" }, 0)
+      const begun = yield* TrainRun.begin({ db, now: () => at(11, 24, 23, 45) }, { agent: "amelia", kind: "nightly" })
+      if (!("run" in begun)) throw new Error(begun.refused)
+      return begun.run
+    })
+
+  it.effect("🔴 an instance that stopped mid-training picks the same run up at its step: same adapter, same epoch, no second prepare or sleep", () =>
+    Effect.gen(function* () {
+      const { db } = yield* Database.Service
+      const folder = mkdtempSync(path.join(os.tmpdir(), "train-test-"))
+      try {
+        const queued = yield* nightly(db, folder)
+        const crashed = hostFor(db, folder, {})
+        const crashing: TrainRun.Host = {
+          ...crashed.host,
+          exec: async (input) => {
+            if (input.command.startsWith("train")) throw new Error("the laptop restarted")
+            return crashed.host.exec(input)
+          },
+        }
+        yield* TrainRun.perform(crashing, queued.id).pipe(Effect.ignore)
+        yield* TrainStore.update(db, queued.id, { state: "running", step: "train" })
+        const first = (yield* TrainStore.run(db, queued.id))!
+        expect(first.adapter).toBeDefined()
+
+        const resumed = yield* TrainStore.resumeInterrupted(db, at(11, 25, 8, 28))
+        expect(resumed.map((run) => run.id)).toEqual([queued.id])
+        const requeued = (yield* TrainStore.run(db, queued.id))!
+        expect({ state: requeued.state, attempt: requeued.attempt }).toEqual({ state: "queued", attempt: 2 })
+
+        const fake = hostFor(db, folder, {})
+        const done = (yield* TrainRun.perform(fake.host, queued.id))!
+        expect(done.state).toBe("succeeded")
+        expect(done.adapter).toBe(first.adapter)
+        expect(done.epoch).toBe(first.epoch)
+        expect(fake.commands.map((command) => command.split(" ").slice(0, 3).join(" "))).toEqual([`train ${path.basename(first.epoch!)} ${first.adapter}`, `wake ${first.adapter}`])
+        expect(done.log).toContain("[resume] picking")
+        expect((yield* TrainStore.plan(db, "amelia"))?.adapter).toBe(first.adapter)
+        expect((yield* TrainStore.plan(db, "amelia"))?.genomeHash).toBe("before")
+        expect((yield* TrainStore.runs(db, "amelia", 10)).length).toBe(1)
+      } finally {
+        rmSync(folder, { recursive: true, force: true })
+      }
+    }),
+  )
+
+  it.effect("🔴 a run interrupted too often fails with that reason instead of looping", () =>
+    Effect.gen(function* () {
+      const { db } = yield* Database.Service
+      const folder = mkdtempSync(path.join(os.tmpdir(), "train-test-"))
+      try {
+        const queued = yield* nightly(db, folder)
+        yield* TrainStore.update(db, queued.id, { state: "running", step: "train" })
+        for (let attempt = 1; attempt < TrainStore.MAX_ATTEMPTS; attempt++) {
+          yield* TrainStore.resumeInterrupted(db, 1)
+          yield* TrainStore.update(db, queued.id, { state: "running" })
+        }
+        yield* TrainStore.resumeInterrupted(db, 2)
+        const gone = (yield* TrainStore.run(db, queued.id))!
+        expect(gone.state).toBe("failed")
+        expect(gone.message).toContain(`${TrainStore.MAX_ATTEMPTS} times`)
+      } finally {
+        rmSync(folder, { recursive: true, force: true })
+      }
+    }),
+  )
+
+  it.effect("🔴 a lost connection to the GPU box connects again instead of failing the training", () =>
+    Effect.gen(function* () {
+      const { db } = yield* Database.Service
+      const folder = mkdtempSync(path.join(os.tmpdir(), "train-test-"))
+      try {
+        const queued = yield* nightly(db, folder)
+        const fake = hostFor(db, folder, {})
+        let trains = 0
+        const flaky: TrainRun.Host = {
+          ...fake.host,
+          exec: async (input) => {
+            if (input.command.startsWith("train") && ++trains === 1) {
+              fake.commands.push(input.command)
+              input.onLine('{"event":"progress","progress":0.3}')
+              return { exitCode: TrainRun.LINK_LOST_EXIT, timedOut: false }
+            }
+            return fake.host.exec(input)
+          },
+        }
+        const done = (yield* TrainRun.perform(flaky, queued.id))!
+        expect(done.state).toBe("succeeded")
+        expect(trains).toBe(2)
+        expect(done.log).toContain("lost the connection to the GPU box")
+        expect(fake.commands.filter((command) => command.startsWith("rollback"))).toEqual([])
+      } finally {
+        rmSync(folder, { recursive: true, force: true })
+      }
+    }),
+  )
+
+  it.effect("🔴 a training step that stops reporting is stopped on the GPU box too, not left running there", () =>
+    Effect.gen(function* () {
+      const { db } = yield* Database.Service
+      const folder = mkdtempSync(path.join(os.tmpdir(), "train-test-"))
+      try {
+        const queued = yield* nightly(db, folder, { abort: "abort #<RUN_ID> #<ADAPTER>" })
+        const fake = hostFor(db, folder, {})
+        const stuck: TrainRun.Host = {
+          ...fake.host,
+          exec: async (input) => {
+            if (!input.command.startsWith("train")) return fake.host.exec(input)
+            fake.commands.push(input.command)
+            expect(input.stallMs).toBe(TrainRun.STALL_MINUTES * 60_000)
+            expect(input.showsProgress?.('{"event": "progress", "step": 5, "progress": 0.01}')).toBe(true)
+            input.onLine('{"event":"progress","progress":0.3}')
+            return { exitCode: null, timedOut: true }
+          },
+        }
+        const done = (yield* TrainRun.perform(stuck, queued.id))!
+        expect(done.state).toBe("failed")
+        expect(done.message).toContain(`reported no progress for ${TrainRun.STALL_MINUTES} minutes`)
+        expect(fake.commands).toContain(`abort ${queued.id} ${done.adapter}`)
+        expect(fake.commands.at(-1)).toBe("rollback amelia-old")
+      } finally {
+        rmSync(folder, { recursive: true, force: true })
+      }
+    }),
+  )
+
+  test("🔴 a step that keeps reporting progress is not cut off by its wall-clock limit, and one that goes quiet is", async () => {
+    const { exec } = await import("@novaclaw/core/train/exec")
+    const folder = mkdtempSync(path.join(os.tmpdir(), "train-exec-"))
+    try {
+      const run = (command: string) =>
+        exec({
+          command,
+          cwd: folder,
+          timeoutMs: 1500,
+          stallMs: 1500,
+          showsProgress: (line) => TrainRun.progressOf(line)?.progress !== undefined,
+          signal: new AbortController().signal,
+          onLine: () => undefined,
+        })
+      const beat = `printf '{"event":"progress","progress":0.1}\\n'`
+      const steady = await run(`${beat}; sleep 1; ${beat}; sleep 1; ${beat}; sleep 1; ${beat}`)
+      expect(steady).toEqual({ exitCode: 0, timedOut: false })
+      const quiet = await run(`${beat}; sleep 6`)
+      expect(quiet.timedOut).toBe(true)
+    } finally {
+      rmSync(folder, { recursive: true, force: true })
+    }
+  }, 20_000)
 })

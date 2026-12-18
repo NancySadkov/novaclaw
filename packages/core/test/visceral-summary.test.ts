@@ -14,7 +14,7 @@ const host: Visceral.Host = {
   touch: () => Effect.sync(() => void acted++),
   act: () => Effect.sync(() => void acted++),
 }
-const definitions = Visceral.enabled({ emotion: true, react: true, touch: false, calc: true, act: [], diary: false })
+const definitions = Visceral.enabled({ emotion: true, react: true, touch: [], calc: true, act: [], diary: false })
 const write = (name: string, ...args: string[]) => VisceralScan.write(name, args)
 const result = (text: string) => Visceral.render(Visceral.said(text))
 const answer = (text: string) => Effect.runPromise(Visceral.answerQuestions(text, definitions, host))

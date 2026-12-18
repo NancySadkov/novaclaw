@@ -32,7 +32,24 @@ const required = [
   "bin/as.exe",
   "bin/ld.exe",
   "bin/make.exe",
+  "bin/bash.exe",
 ] as const
+
+export const BASH_ALIAS_SOURCE = path.join(import.meta.dir, "bash-alias.c")
+
+export async function buildBashAlias(root: string) {
+  const bin = path.join(root, "bin")
+  const build = Bun.spawn(
+    [path.join(bin, "gcc.exe"), "-std=c99", "-O2", "-s", "-municode", "-Wall", "-Wextra", "-Werror", BASH_ALIAS_SOURCE, "-o", path.join(bin, "bash.exe")],
+    { stdout: "pipe", stderr: "pipe", windowsHide: true, env: { ...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH ?? ""}` } },
+  )
+  const [stdout, stderr, code] = await Promise.all([
+    new Response(build.stdout).text(),
+    new Response(build.stderr).text(),
+    build.exited,
+  ])
+  if (code !== 0) throw new Error(`building w64devkit's bash launcher failed (${code}): ${(stderr || stdout).trim()}`)
+}
 
 export async function prepareW64devkit() {
   if (process.platform !== "win32") return
@@ -51,6 +68,7 @@ export async function prepareW64devkit() {
   if (code !== 0) throw new Error(`w64devkit extractor exited ${code}: ${stderr.trim()}`)
 
   const extracted = path.join(stage, "w64devkit")
+  await buildBashAlias(extracted)
   await validateTree(extracted)
   await Bun.write(
     path.join(extracted, ".novaclaw-w64devkit.json"),

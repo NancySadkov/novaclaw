@@ -1,11 +1,11 @@
 import { describe, expect, test } from "bun:test"
 import type { SessionMessage } from "@novaclaw/sdk/v2/client"
+import { Token } from "@novaclaw/core/util/token"
 import { getSessionContext, getSessionTokenTotal, liveContextMessages } from "./session-context-metrics"
 
 const assistant = (
   id: string,
   tokens: { input: number; output: number; reasoning: number; read: number; write: number },
-  cost: number,
   providerID = "openai",
   modelID = "gpt-4.1",
 ) => {
@@ -14,7 +14,6 @@ const assistant = (
     type: "assistant",
     model: { providerID, id: modelID, variant: "default" },
     content: [],
-    cost,
     tokens: {
       input: tokens.input,
       output: tokens.output,
@@ -24,7 +23,7 @@ const assistant = (
         write: tokens.write,
       },
     },
-    time: { created: 1 },
+    time: { created: 1, completed: 2 },
   } as unknown as SessionMessage
 }
 
@@ -58,8 +57,8 @@ describe("getSessionContext", () => {
   test("computes usage from latest assistant with tokens", () => {
     const messages = [
       user("u1"),
-      assistant("a1", { input: 0, output: 0, reasoning: 0, read: 0, write: 0 }, 0.5),
-      assistant("a2", { input: 300, output: 100, reasoning: 50, read: 25, write: 25 }, 1.25),
+      assistant("a1", { input: 0, output: 0, reasoning: 0, read: 0, write: 0 }),
+      assistant("a2", { input: 300, output: 100, reasoning: 50, read: 25, write: 25 }),
     ]
     const providers = [{ id: "openai", name: "OpenAI" }]
 
@@ -71,7 +70,7 @@ describe("getSessionContext", () => {
   })
 
   test("uses one provider request for context pressure, not aggregated reasoning phases", () => {
-    const message = withContext(assistant("a1", { input: 352_505, output: 515, reasoning: 80, read: 0, write: 0 }, 0), {
+    const message = withContext(assistant("a1", { input: 352_505, output: 515, reasoning: 80, read: 0, write: 0 }), {
       window: 262_144,
       estimatedTokens: 137_539,
       findings: [],
@@ -86,8 +85,30 @@ describe("getSessionContext", () => {
     expect(ctx?.usage).toBe(45)
   })
 
+  test("🔴 a step still generating counts its packed prompt plus everything it has streamed so far", () => {
+    const open = {
+      ...withContext(assistant("a1", { input: 0, output: 0, reasoning: 0, read: 0, write: 0 }), {
+        window: 32_000,
+        estimatedTokens: 1_000,
+        findings: [],
+      }),
+      time: { created: 1 },
+      content: [
+        { type: "reasoning", id: "r", text: "x".repeat(20_000) },
+        { type: "text", id: "t", text: "y".repeat(400) },
+        { type: "tool", id: "c", name: "bash", state: { status: "pending", input: "z".repeat(400) } },
+      ],
+    } as unknown as SessionMessage
+
+    const ctx = getSessionContext([open], [], model)
+
+    expect(ctx?.total).toBe(1_000 + Token.estimateFromChars(20_800))
+    expect(ctx?.total).toBeGreaterThan(1_000)
+    expect(ctx?.limit).toBe(32_000)
+  })
+
   test("falls back to the packed request estimate when provider usage is absent", () => {
-    const message = withContext(assistant("a1", { input: 300_000, output: 40, reasoning: 10, read: 0, write: 0 }, 0), {
+    const message = withContext(assistant("a1", { input: 300_000, output: 40, reasoning: 10, read: 0, write: 0 }), {
       window: 200_000,
       estimatedTokens: 80_000,
       findings: [],
@@ -102,8 +123,8 @@ describe("getSessionContext", () => {
   })
 
   test("keeps the newest context receipt even when its provider usage is wholly absent", () => {
-    const older = assistant("older", { input: 25_000, output: 10, reasoning: 0, read: 0, write: 0 }, 0)
-    const newest = withContext(assistant("newest", { input: 0, output: 0, reasoning: 0, read: 0, write: 0 }, 0), {
+    const older = assistant("older", { input: 25_000, output: 10, reasoning: 0, read: 0, write: 0 })
+    const newest = withContext(assistant("newest", { input: 0, output: 0, reasoning: 0, read: 0, write: 0 }), {
       window: 100_000,
       estimatedTokens: 60_000,
       findings: [],
@@ -116,7 +137,7 @@ describe("getSessionContext", () => {
   })
 
   test("preserves the fallback model label and null usage when model metadata is missing", () => {
-    const messages = [assistant("a1", { input: 40, output: 10, reasoning: 0, read: 0, write: 0 }, 0.1, "p-1", "m-1")]
+    const messages = [assistant("a1", { input: 40, output: 10, reasoning: 0, read: 0, write: 0 }, "p-1", "m-1")]
     const providers = [{ id: "p-1" }]
 
     const ctx = getSessionContext(messages, providers, model)
@@ -127,11 +148,11 @@ describe("getSessionContext", () => {
   })
 
   test("recomputes when message array is mutated in place", () => {
-    const messages = [assistant("a1", { input: 10, output: 10, reasoning: 10, read: 10, write: 10 }, 0.25)]
+    const messages = [assistant("a1", { input: 10, output: 10, reasoning: 10, read: 10, write: 10 })]
     const providers = [{ id: "openai" }]
 
     const one = getSessionContext(messages, providers, model)
-    messages.push(assistant("a2", { input: 100, output: 20, reasoning: 0, read: 0, write: 0 }, 0.75))
+    messages.push(assistant("a2", { input: 100, output: 20, reasoning: 0, read: 0, write: 0 }))
     const two = getSessionContext(messages, providers, model)
 
     expect(one?.message.id).toBe("a1")
@@ -156,7 +177,7 @@ describe("getSessionContext", () => {
   })
 
   test("a compaction supersedes an older receipt instead of leaving the pre-rewrite figure standing", () => {
-    const pre = withContext(assistant("a1", { input: 215_485, output: 518, reasoning: 0, read: 0, write: 0 }, 0), {
+    const pre = withContext(assistant("a1", { input: 215_485, output: 518, reasoning: 0, read: 0, write: 0 }), {
       window: 262_144,
       estimatedTokens: 215_428,
       findings: [],
@@ -174,7 +195,7 @@ describe("getSessionContext", () => {
 
   test("the next assistant receipt takes over from the compaction once the turn lands", () => {
     const rewrite = compaction("c1", { "compaction.after.tokens": 53_151, "compaction.window": 262_144 })
-    const next = withContext(assistant("a2", { input: 74_633, output: 413, reasoning: 0, read: 0, write: 0 }, 0), {
+    const next = withContext(assistant("a2", { input: 74_633, output: 413, reasoning: 0, read: 0, write: 0 }), {
       window: 262_144,
       estimatedTokens: 59_789,
       findings: [],
@@ -187,7 +208,7 @@ describe("getSessionContext", () => {
   })
 
   test("keeps the receipt when a compaction carries no after-token metadata", () => {
-    const pre = withContext(assistant("a1", { input: 300_000, output: 40, reasoning: 10, read: 0, write: 0 }, 0), {
+    const pre = withContext(assistant("a1", { input: 300_000, output: 40, reasoning: 10, read: 0, write: 0 }), {
       window: 200_000,
       estimatedTokens: 80_000,
       findings: [],
@@ -200,9 +221,9 @@ describe("getSessionContext", () => {
   })
 
   test("the live context starts at the newest compaction that actually rewrote it", () => {
-    const folded = [assistant("a1", { input: 10, output: 10, reasoning: 0, read: 0, write: 0 }, 0), user("u1")]
+    const folded = [assistant("a1", { input: 10, output: 10, reasoning: 0, read: 0, write: 0 }), user("u1")]
     const rewrite = compaction("c1", { "compaction.after.tokens": 53_151 })
-    const tail = assistant("a2", { input: 10, output: 10, reasoning: 0, read: 0, write: 0 }, 0)
+    const tail = assistant("a2", { input: 10, output: 10, reasoning: 0, read: 0, write: 0 })
 
     expect(liveContextMessages([...folded, rewrite, tail]).map((message) => message.id)).toEqual(["c1", "a2"])
     expect(liveContextMessages([...folded, compaction("c2", {})])).toHaveLength(3)

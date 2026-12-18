@@ -37,7 +37,6 @@ describe("contract hygiene", () => {
       FileSystem.Submatch,
       Model.Ref,
       Model.Capabilities,
-      Model.Cost,
       Model.Api,
       Pty.Info,
       Session.ListAnchor,

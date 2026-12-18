@@ -83,25 +83,15 @@ describe("waiting for input can be turned off", () => {
     expect(SessionDrive.insteadOfWaiting({ waitForInput: false })).toEqual({
       kind: "reply",
       text: SessionDrive.WAIT_REPLY_DEFAULT,
-      as: "note",
     })
     expect(SessionDrive.insteadOfWaiting({ waitForInput: false, waitReply: "   " })).toEqual({ kind: "silent" })
     expect(SessionDrive.insteadOfWaiting({ waitForInput: false, waitReply: "" })).toEqual({ kind: "silent" })
   })
 
-  test("🔴 the owner may rewrite it, and send it as their own message to keep a role-play in character", () => {
+  test("the owner may rewrite it; it always arrives as a marked note, never as the person's own message", () => {
     expect(SessionDrive.insteadOfWaiting({ waitForInput: false, waitReply: "  Keep going.  " })).toEqual({
       kind: "reply",
       text: "Keep going.",
-      as: "note",
-    })
-    expect(
-      SessionDrive.insteadOfWaiting({ waitForInput: false, waitReplyAs: "user", waitReply: "The party waits for the DM to go on." }),
-    ).toEqual({ kind: "reply", text: "The party waits for the DM to go on.", as: "user" })
-    expect(SessionDrive.insteadOfWaiting({ waitForInput: false, waitReplyAs: "user" })).toEqual({
-      kind: "reply",
-      text: SessionDrive.WAIT_REPLY_DEFAULT,
-      as: "user",
     })
   })
 })

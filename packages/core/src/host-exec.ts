@@ -32,7 +32,7 @@ export type Shape =
 
 export function shellProgram(shell: string, command: string): string {
   const owned = ownedShellCommand(shell, command)
-  return Shell.name(shell) === "bash" ? `set -o pipefail\n${owned}` : owned
+  return Shell.pipefail(shell) ? `set -o pipefail\n${owned}` : owned
 }
 
 export function ownedShellCommand(shell: string, command: string): string {

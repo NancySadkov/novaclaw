@@ -40,7 +40,6 @@ function populatedInfo(): SessionSchema.Info {
       startedAt: NOW,
       toolProtocol: true,
     },
-    cost: 0,
     tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
     time: { created: NOW, updated: NOW },
   })
@@ -93,7 +92,6 @@ describe("sessionRow is fromRow's inverse", () => {
       version: "0.0.0-test",
       title: "New session",
       location: { directory: "C:/tmp/row-inverse" } as SessionSchema.Info["location"],
-      cost: 0,
       tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
       time: { created: NOW, updated: NOW },
     })

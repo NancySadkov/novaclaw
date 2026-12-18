@@ -5,7 +5,7 @@ import path from "path"
 import { Context, Effect, Layer, Schema } from "effect"
 import { FSUtil } from "./fs-util"
 import { Location } from "./location"
-import { fromBashDrive } from "./util/host-path"
+import { hostPath as toHostPath } from "./util/host-path"
 
 export const Kind = Schema.Literals(["file", "directory"])
 export type Kind = typeof Kind.Type
@@ -100,7 +100,7 @@ export const layer = Layer.effect(
     })
 
     const resolve = Effect.fn("LocationMutation.resolve")(function* (input: ResolveInput) {
-      const hostPath = fromBashDrive(input.path)
+      const hostPath = toHostPath(input.path)
       const relative = !path.isAbsolute(hostPath)
       const absolute = path.resolve(location.directory, hostPath)
       const lexicallyInternal = FSUtil.contains(location.directory, absolute)

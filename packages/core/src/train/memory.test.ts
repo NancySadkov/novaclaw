@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import { TrainMemory } from "./memory"
-import * as DatasetCheck from "./dataset-check"
+import * as GenomeCheck from "../genome/check"
 
 const conversation = (chars: number) => ({
   messages: [
@@ -9,7 +9,7 @@ const conversation = (chars: number) => ({
   ],
 })
 
-describe("training memory is measured per box, and a dataset that does not fit says so before Train", () => {
+describe("training memory is measured per box, and an epoch that does not fit says so before Train", () => {
   test("no GPU_GB means no budget; the formula's coefficients default to the measured ones", () => {
     expect(TrainMemory.budgetOf({})).toBeUndefined()
     expect(TrainMemory.budgetOf({ GPU_GB: "56", MAX_TOKENS: "8192" })).toEqual({ gpuGb: 56, baseGb: 18.5, gbPer1k: 1.2, maxTokens: 8192 })
@@ -32,9 +32,9 @@ describe("training memory is measured per box, and a dataset that does not fit s
     expect(TrainMemory.fitTokens(TrainMemory.budgetOf({ GPU_GB: "12" })!)).toBe(0)
   })
 
-  test("🔴 a dataset longer than the budget warns, naming how many are shortened and to what", () => {
+  test("🔴 an epoch longer than the budget warns, naming how many are shortened and to what", () => {
     const budget = TrainMemory.budgetOf({ GPU_GB: "24", MAX_TOKENS: "8192" })!
-    const check = DatasetCheck.checked([conversation(100), conversation(30_000), conversation(40_000)], 2, budget)
+    const check = GenomeCheck.checked([conversation(100), conversation(30_000), conversation(40_000)], 2, budget)
     expect(check.memory?.over).toBe(2)
     expect(check.memory?.fitTokens).toBe(4583)
     expect(check.warnings[0]?.level).toBe("strong")
@@ -42,9 +42,9 @@ describe("training memory is measured per box, and a dataset that does not fit s
     expect(check.warnings[0]?.text).toContain("Raise GPU_GB")
   })
 
-  test("NEGATIVE CONTROL: a dataset that fits carries the numbers but no memory warning", () => {
+  test("NEGATIVE CONTROL: an epoch that fits carries the numbers but no memory warning", () => {
     const budget = TrainMemory.budgetOf({ GPU_GB: "56", MAX_TOKENS: "8192" })!
-    const check = DatasetCheck.checked([conversation(100), conversation(2_000)], 2, budget)
+    const check = GenomeCheck.checked([conversation(100), conversation(2_000)], 2, budget)
     expect(check.memory?.over).toBe(0)
     expect(check.warnings.some((warning) => warning.text.includes("GPU_GB"))).toBe(false)
   })

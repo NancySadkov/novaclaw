@@ -85,7 +85,6 @@ function assistantMessage(sessionID: string, index: number, parentID: string, pa
       mode: "build",
       agent: "build",
       path: { cwd: directory, root: directory },
-      cost: 0.01,
       tokens: { input: 100, output: 200, reasoning: 0, cache: { read: 0, write: 0 } },
       variant: "max",
       finish: "stop",

@@ -530,6 +530,32 @@ describe("SessionProjector", () => {
     }),
   )
 
+  it.effect("🔴 a step carries its context size from the moment it starts, before any token is generated", () =>
+    Effect.gen(function* () {
+      const { db } = yield* Database.Service
+      yield* db
+        .insert(SessionTable)
+        .values({ id: sessionID, slug: "test", directory: "/project", title: "test", version: "test" })
+        .run()
+        .pipe(Effect.orDie)
+      const events = yield* EventV2.Service
+      const id = SessionMessage.ID.make("msg_live_context")
+
+      yield* events.publish(SessionEvent.Step.Started, {
+        sessionID,
+        assistantMessageID: id,
+        timestamp: created,
+        agent: "build",
+        model,
+        contextWindow: 32_000,
+        contextEstimate: 5_936,
+      })
+
+      const row = yield* db.select().from(SessionMessageTable).where(eq(SessionMessageTable.id, id)).get().pipe(Effect.orDie)
+      expect(row?.data).toMatchObject({ context: { window: 32_000, estimatedTokens: 5_936, findings: [] } })
+    }),
+  )
+
   it.effect("backfills a successful pre-audit compaction with its measured start and completion", () =>
     Effect.gen(function* () {
       const { db } = yield* Database.Service
@@ -736,7 +762,6 @@ describe("SessionProjector", () => {
         timestamp: DateTime.makeUnsafe(1),
         assistantMessageID: SessionMessage.ID.make("msg_assistant_2"),
         finish: "stop",
-        cost: 0,
         tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
         context: {
           window: 32_000,
@@ -830,7 +855,6 @@ describe("SessionProjector", () => {
           timestamp: DateTime.makeUnsafe(1),
           assistantMessageID: SessionMessage.ID.make("msg_assistant_1"),
           finish: "stop",
-          cost: 0,
           tokens: { input: 500, output, reasoning, cache: { read: 0, write: 0 } },
           context: { window: 32_000, estimatedTokens: 1, findings: [] },
           timing: { startedAt: 10, completedAt: 40, phases: [], providerAttempts: [] },

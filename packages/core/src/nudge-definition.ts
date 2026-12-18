@@ -6,7 +6,6 @@ import { DEFAULT_PHRASES } from "./announced-tool"
 
 export const LOW_RESOURCE_ID = "builtin-low-resources"
 export const JAVASCRIPT_TIME_ID = "builtin-javascript-time-safety"
-export const NEW_DAY_ID = "builtin-new-day"
 export const BLOATED_TODO_ID = "builtin-bloated-todo"
 export const DOOM_LOOP_ID = "builtin-doom-loop"
 export const FAILURE_STREAK_ID = "builtin-failure-streak"
@@ -38,7 +37,6 @@ const CATEGORY: Readonly<Record<string, ConfigNudge.Category>> = {
   [LOW_RESOURCE_ID]: "notice",
   [JAVASCRIPT_TIME_ID]: "guard",
   [BLOATED_TODO_ID]: "guard",
-  [NEW_DAY_ID]: "notice",
   [STUCK_ID]: "recovery",
   [DOOM_LOOP_ID]: "recovery",
   [FAILURE_STREAK_ID]: "recovery",
@@ -106,14 +104,6 @@ const shipped = (): ReadonlyArray<ConfigNudge.Info> => [
     },
     text: "Bloated - reduce #<ABSOLUTE_FILE_PATH> to 40kb, remove completed items and cruft, use simple direct concise language.",
     spammable: true,
-  },
-  {
-    id: NEW_DAY_ID,
-    name: "A new day begins",
-    enabled: true,
-    default: true,
-    hook: { type: "new-day" },
-    text: "Today is #<DATE>, #<WEEKDAY>.",
   },
   {
     id: STUCK_ID,
@@ -442,7 +432,7 @@ export const refreshStoredDefault = (nudge: ConfigNudge.Info): ConfigNudge.Info 
   return { ...shipped, ...statedFields(refreshed), ...(untouched ? { text: shipped.text } : {}), default: true }
 }
 
-export const RETIRED_HOOKS: ReadonlySet<ConfigNudge.Hook["type"]> = new Set(["introspection", "carry-on"])
+export const RETIRED_HOOKS: ReadonlySet<ConfigNudge.Hook["type"]> = new Set(["introspection", "carry-on", "new-day"])
 
 export const withDefaults = (stored: ReadonlyArray<ConfigNudge.Info> | undefined): ReadonlyArray<ConfigNudge.Info> => {
   if (stored === undefined) return defaults()

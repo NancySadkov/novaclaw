@@ -10,7 +10,6 @@ import { Image } from "../image"
 import { LocationMutation } from "../location-mutation"
 import { Access } from "../access"
 import { AbsolutePath } from "../schema"
-import { SessionSchema } from "../session/schema"
 import { displayPath } from "../util/path"
 import { binaryNote } from "./hex"
 import { ReadGuidance } from "./read-guidance"
@@ -22,7 +21,7 @@ import { Tools } from "./tools"
 export const name = "read"
 
 const SHARED_TAIL =
-  "Prefer over bash cat/head/tail. Page with `offset` until complete; never conclude from partial view. Complete lossless text read returns observation token `write` needs to replace file; pages count only while file unchanged. Binary: use `read-hex`. Readable: project and scratch folders, files #<OPERATOR_NAME> attached; elsewhere needs full access. Observation proves freshness, not write permission"
+  "Prefer over bash cat/head/tail. Page with `offset` until complete; never conclude from partial view. A complete lossless text read lets `write` replace the file in this turn; pages add up while the file is unchanged. Binary: use `read-hex`. Readable: project and scratch folders, files #<OPERATOR_NAME> attached; elsewhere needs full access. Observation proves freshness, not write permission"
 
 export const readFailureMessage = (error: unknown, path: string): string => {
   const shownPath = displayPath(path)
@@ -86,7 +85,6 @@ const LocationInput = Schema.Struct({
 })
 const Input = LocationInput
 const Observation = Schema.Struct({
-  token: Schema.String,
   coverage: Schema.Literals(["partial", "full"]),
 })
 const Output = Schema.Union([
@@ -139,7 +137,7 @@ export const layer = Layer.effectDiscard(
                 offset: input.offset,
                 limit: input.limit,
               })
-              const observation = yield* observeText(observations, context.sessionID, target, content)
+              const observation = yield* observeText(observations, { sessionID: context.sessionID, messageID: context.assistantMessageID, target }, content)
               if ("encoding" in content && content.encoding === "base64" && SUPPORTED_IMAGE_MIMES.has(content.mime)) {
                 const budget = context.imageBudget
                 if (budget !== undefined && budget.held >= budget.limit)
@@ -167,6 +165,8 @@ export const layer = Layer.effectDiscard(
                   truncated: content.truncated,
                   offset: content.offset,
                   ...(content.next === undefined ? {} : { next: content.next }),
+                  size: content.size,
+                  through: content.through,
                 })
                 return {
                   ...content,
@@ -222,11 +222,11 @@ export const node = makeLocationNode({
 
 const observeText = Effect.fn("ReadTool.observeText")(function* (
   observations: FileObservation.Interface,
-  sessionID: SessionSchema.ID,
-  target: FileObservation.Target,
+  seen: FileObservation.Seen,
   content: FileSystem.Content | ReadToolFileSystem.TextPage,
 ) {
   if (!(content instanceof ReadToolFileSystem.TextPage) && content.encoding !== "utf8") return undefined
+  const target = seen.target
   const version = yield* observations.snapshot(target)
   const coverage =
     content instanceof ReadToolFileSystem.TextPage
@@ -236,5 +236,5 @@ const observeText = Effect.fn("ReadTool.observeText")(function* (
         : undefined
   if (!coverage) return yield* new FileObservation.ChangedDuringReadError({ path: target.resource })
   if ("lossless" in coverage && !coverage.lossless) return undefined
-  return yield* observations.record({ sessionID, target, version, coverage })
+  return yield* observations.record({ ...seen, version, coverage })
 })

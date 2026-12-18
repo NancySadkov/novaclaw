@@ -1,6 +1,6 @@
 export * as Senses from "./senses"
 
-import { and, asc, eq, gte, lte, ne, notLike, or } from "drizzle-orm"
+import { and, asc, eq, gte, like, lte, ne, notLike, or } from "drizzle-orm"
 import { Effect } from "effect"
 import type { Database } from "../database/database"
 import { SessionSenseTable } from "./senses.sql"
@@ -16,11 +16,17 @@ export interface Sensation {
 
 export const MAX_FELT = 8
 export const KEPT_SOURCE = "reminder"
+export const NUDGE_PREFIX = "nudge:"
+export const MAX_WHOLE_CHARS = 4_000
+
+export const kept = (source: string): boolean => source === KEPT_SOURCE || source.startsWith(NUDGE_PREFIX)
 export const FRESH_MS = 120_000
 export const MAX_TEXT_CHARS = 400
 export const POLL_MS = 250
 
 export const worded = (text: string): string => text.replace(/\s+/g, " ").trim().slice(0, MAX_TEXT_CHARS)
+
+const keptText = (text: string): string => text.trim().slice(0, MAX_WHOLE_CHARS)
 
 export const feel = (
   db: Db,
@@ -28,7 +34,7 @@ export const feel = (
   sensation: { readonly source: string; readonly text: string; readonly replaces?: boolean },
   now = Date.now(),
 ): Effect.Effect<boolean> => {
-  const text = worded(sensation.text)
+  const text = kept(sensation.source) && sensation.source !== KEPT_SOURCE ? keptText(sensation.text) : worded(sensation.text)
   if (text === "") return Effect.succeed(false)
   const insert = db
     .insert(SessionSenseTable)
@@ -57,7 +63,11 @@ const anyWaiting = (db: Db, sessionID: string, now: number, outsideOnly: boolean
     .where(
       and(
         eq(SessionSenseTable.session_id, sessionID),
-        or(gte(SessionSenseTable.at, now - FRESH_MS), eq(SessionSenseTable.source, KEPT_SOURCE)),
+        or(
+          gte(SessionSenseTable.at, now - FRESH_MS),
+          eq(SessionSenseTable.source, KEPT_SOURCE),
+          like(SessionSenseTable.source, `${NUDGE_PREFIX}%`),
+        ),
         ...(outsideOnly ? fromOutside : []),
       ),
     )
@@ -100,9 +110,9 @@ export const take = (db: Db, sessionID: string, now = Date.now()): Effect.Effect
       .delete(SessionSenseTable)
       .where(and(eq(SessionSenseTable.session_id, sessionID), lte(SessionSenseTable.id, last)))
       .run()
+    const fresh = rows.filter((row) => !kept(row.source) && now - row.at <= FRESH_MS).slice(-MAX_FELT)
     return rows
-      .filter((row) => row.source === KEPT_SOURCE || now - row.at <= FRESH_MS)
-      .slice(-MAX_FELT)
+      .filter((row) => kept(row.source) || fresh.includes(row))
       .map((row) => ({ source: row.source, text: row.text, at: row.at }))
   }).pipe(Effect.orElseSucceed((): readonly Sensation[] => []))
 

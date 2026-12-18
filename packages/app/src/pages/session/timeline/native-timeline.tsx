@@ -190,7 +190,12 @@ export function NativeTimeline(props: {
   }
   const emotional = () => officer()?.config?.["voiceEmotional"] !== false
   onMount(() => onCleanup(voiceStation.showSession(props.sessionID)))
-  const waitLabel = () => harnessWaitLabel(props.executionAttempt, { transcriptReconciliation: reconciling() })
+  const liveWriting = () => {
+    const status = serverSync().session.data.session_status[props.sessionID]
+    return status?.type === "busy" ? status.writing : undefined
+  }
+  const waitLabel = () =>
+    harnessWaitLabel(props.executionAttempt, { transcriptReconciliation: reconciling(), writing: liveWriting() })
 
   const [pending, setPending] = createSignal<readonly PendingPrompt[]>([])
   const updatePending = (rows: readonly PendingPrompt[]) =>

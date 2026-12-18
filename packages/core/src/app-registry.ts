@@ -1,5 +1,6 @@
 export * as AppRegistry from "./app-registry"
 
+import { WebAddress } from "./web/address"
 import { Directory } from "./util/directory"
 import fs from "fs/promises"
 import { randomUUID } from "node:crypto"
@@ -130,8 +131,9 @@ function normalizeOpen(open: SaveInput["open"]): Manifest["open"] {
     return { type: "route", value }
   }
   if (open.type === "url") {
-    if (!/^https?:\/\//.test(value)) throw new Error("open.value for a url app must start with http:// or https://")
-    return { type: "url", value }
+    const address = WebAddress.parse(value)
+    if (!address.ok) throw new Error(`open.value for a url app: ${address.reason}`)
+    return { type: "url", value: address.href }
   }
   return { type: "prompt", value }
 }

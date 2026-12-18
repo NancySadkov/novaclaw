@@ -276,8 +276,8 @@ export function spawn(input: Input): Handle {
   let reaping = false
   child.stderr.setEncoding("utf8")
   child.stderr.on("data", (chunk: string) => {
-    stderrTail.push(chunk)
-    process.stderr.write(chunk)
+    const forwarded = stderrTail.push(chunk)
+    if (forwarded !== "") process.stderr.write(forwarded)
     if (!chunk.includes("[beat-probe]")) return
     lastMarkerAt = Date.now()
     markerSeen = true

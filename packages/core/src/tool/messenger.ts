@@ -1,5 +1,6 @@
 export * as MessengerTool from "./messenger"
 
+import { FailureCause } from "./failure-cause"
 import { Directory } from "../util/directory"
 import fs from "node:fs/promises"
 import path from "node:path"
@@ -631,7 +632,10 @@ export const layer = Layer.effectDiscard(
                       } satisfies Output
                     const data = yield* Effect.tryPromise(() => fs.readFile(filePath)).pipe(
                       Effect.mapError(
-                        () => new ToolFailure({ message: `Could not read ${displayPath(input.path.trim())}.` }),
+                        (error) =>
+                          new ToolFailure({
+                            message: FailureCause.sentence(`Could not read ${displayPath(input.path.trim())}`, error),
+                          }),
                       ),
                     )
                     const outcome = yield* gateway.sendFile({
@@ -685,7 +689,7 @@ export const layer = Layer.effectDiscard(
                       yield* Effect.tryPromise(async () => {
                         await Directory.ensure(path.dirname(target))
                         await fs.writeFile(target, file.data)
-                      }).pipe(Effect.mapError(() => new ToolFailure({ message: `Could not write ${relative}.` })))
+                      }).pipe(Effect.mapError((error) => new ToolFailure({ message: FailureCause.sentence(`Could not write ${relative}`, error) })))
                       written.push(
                         `"${file.name}" (${file.mime}, ${Math.max(1, Math.round(file.data.byteLength / 1024))} KB) to ${relative}`,
                       )

@@ -145,7 +145,6 @@ export async function run(input: Input): Promise<"settled" | "yielded" | "interr
         connectionHeldBy: ConnectionPermit.current(),
         effectBeatAgoMs: TimerGuard.effectBeatAgoMs(),
         rescued: TimerGuard.stats(),
-        heapSnapshot: snapshotHeapOnce(),
       }),
   })
   const abort = new AbortController()

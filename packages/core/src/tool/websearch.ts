@@ -1,23 +1,29 @@
 export * as WebSearchTool from "./websearch"
 
+import { Lenient } from "./lenient"
 import { ToolFailure } from "@novaclaw/llm"
 import { Effect, Layer, Schema } from "effect"
 import { makeLocationNode } from "../effect/app-node"
-import { PositiveInt } from "../schema"
 import { SessionOrigin } from "../session/origin"
 import { WebSearch } from "../websearch/service"
 import { Tool } from "./tool"
 import { Tools } from "./tools"
 import { ToolRegistry } from "./registry"
+import { FailureCause } from "./failure-cause"
 
 
 export const name = "websearch"
 
 export const MAX_NUM_RESULTS = 20
 
+export const DEFAULT_NUM_RESULTS = 8
+
+export const resultCount = (requested: number | undefined): number =>
+  Lenient.clampInt(requested, 1, MAX_NUM_RESULTS, DEFAULT_NUM_RESULTS)
+
 export const Input = Schema.Struct({
   query: Schema.String.annotate({ description: "Query" }),
-  numResults: Schema.optional(PositiveInt.check(Schema.isLessThanOrEqualTo(MAX_NUM_RESULTS))).annotate({
+  numResults: Schema.optional(Schema.Number).annotate({
     description: `Result count, default 8, max ${MAX_NUM_RESULTS}`,
   }),
 })
@@ -62,7 +68,7 @@ export const layer = Layer.effectDiscard(
           execute: (input, context) =>
             Effect.gen(function* () {
               const outcome = yield* search.search(input.query, {
-                limit: input.numResults ?? 8,
+                limit: resultCount(input.numResults),
                 sessionID: context.sessionID,
               })
               if (!outcome.ok) return { ok: false, message: outcome.reason ?? "Search failed." } satisfies Output
@@ -74,9 +80,9 @@ export const layer = Layer.effectDiscard(
                   : `\n\n(Partial: ${outcome.degraded.join(", ")} did not answer.)`
               return { ok: true, message: `${formatResults(outcome.results)}${degraded}` } satisfies Output
             }).pipe(
-              Effect.mapError((error) => {
-                return new ToolFailure({ message: `Unable to search the web for ${input.query}` })
-              }),
+              Effect.mapError(
+                (error) => new ToolFailure({ message: FailureCause.sentence(`Unable to search the web for ${input.query}`, error) }),
+              ),
             ),
         }),
       })

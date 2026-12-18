@@ -1,4 +1,4 @@
-import { describe, expect } from "bun:test"
+import { afterAll, beforeAll, describe, expect } from "bun:test"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
@@ -26,7 +26,17 @@ import { testEffect } from "./lib/effect"
 import { executeTool, toolIdentity } from "./lib/tool"
 
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "novaclaw-computer-tool-"))
-process.env["NOVACLAW_SCRATCH_ROOT"] = scratch
+const scratchRootBefore = process.env["NOVACLAW_SCRATCH_ROOT"]
+
+beforeAll(() => {
+  process.env["NOVACLAW_SCRATCH_ROOT"] = scratch
+})
+
+afterAll(() => {
+  if (scratchRootBefore === undefined) delete process.env["NOVACLAW_SCRATCH_ROOT"]
+  else process.env["NOVACLAW_SCRATCH_ROOT"] = scratchRootBefore
+  fs.rmSync(scratch, { recursive: true, force: true })
+})
 
 const sessionID = SessionV2.ID.make("ses_computer_tool")
 

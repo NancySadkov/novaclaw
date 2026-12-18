@@ -6,6 +6,7 @@ import { Template } from "@novaclaw/core/template"
 import * as TemplateRequest from "@novaclaw/core/template/request"
 import { RUN_VALUES } from "@novaclaw/core/train/pipeline"
 import { TEMPLATES } from "@novaclaw/core/train/templates"
+import { GenomeTemplate } from "@novaclaw/core/genome"
 
 const at = new Date(2026, 2, 14, 18, 40, 5).getTime()
 const context: Template.Context = {
@@ -81,6 +82,16 @@ describe("the template language", () => {
     expect(rendered.text).toBe("ask #<OPERATOR_NAME> #[1+")
   })
 
+  test("a strict render refuses every name that has no value, in text and in conditions, and says which", async () => {
+    const loose = await Template.render("run #<PORT> on #<HOST>", { context, values: { HOST: "spark" } })
+    expect(loose).toEqual({ text: "run #<PORT> on spark" })
+    const strict = await Template.render("run #<PORT> on #<HOST>\n#if VISION\nwith eyes\n#endif\n##<KEPT>", { context, values: { HOST: "spark" }, refuseUnknownNames: true })
+    expect(strict.text).toBe("run #<PORT> on #<HOST>\n#if VISION\nwith eyes\n#endif\n##<KEPT>")
+    expect(strict.failure?.message).toBe("no value is set for PORT, VISION")
+    expect(strict.failure?.row).toBe(1)
+    expect(await Template.render("run on #<HOST> ##<KEPT>", { context, values: { HOST: "spark" }, refuseUnknownNames: true })).toEqual({ text: "run on spark #<KEPT>" })
+  })
+
   test("text written in code is filled with the variable subset, byte-stable for the prompt cache", () => {
     expect(Template.fill("Ask #<OPERATOR_NAME>; #<UNKNOWN> stays.", { OPERATOR_NAME: "Nancy" })).toBe("Ask Nancy; #<UNKNOWN> stays.")
     const tool = new ToolDefinition({
@@ -105,13 +116,21 @@ describe("the template language", () => {
       for (const entry of readdirSync(folder)) {
         const path = join(folder, entry)
         if (statSync(path).isDirectory()) walk(path)
-        else if (path.endsWith(".ts") && !path.includes(".test.") && !path.includes(`${join("src", "ncm")}`)) files.push(path)
+        else if (
+          path.endsWith(".ts") &&
+          !path.includes(".test.") &&
+          !path.includes(`${join("src", "ncm")}`) &&
+          !path.includes(`${join("database", "migration")}`)
+        )
+          files.push(path)
       }
     }
     walk(source)
     const pipelineRoot = join("train", "pipelines")
     const knownIn = (file: string): ReadonlySet<string> => {
       const where = relative(source, file)
+      if (where.startsWith("genome"))
+        return new Set([...Template.NAMES, ...Object.keys(GenomeTemplate.OUTCOME_VARIABLES), GenomeTemplate.YOU, GenomeTemplate.MATE])
       if (!where.startsWith(pipelineRoot)) return Template.NAMES
       const id = relative(pipelineRoot, where).split(/[\\/]/)[0]
       const declared = TEMPLATES.find((item) => item.id === id)?.definition["values"] as Record<string, string> | undefined

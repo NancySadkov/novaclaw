@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test"
+import { Effect } from "effect"
 import { Visceral } from "@novaclaw/core/visceral"
 import { VisceralScan } from "@novaclaw/core/visceral/scan"
 import { VisceralTools } from "@novaclaw/core/visceral/tools"
@@ -38,6 +39,13 @@ const call = (written: string) => {
   return found
 }
 const native = (written: string) => VisceralTools.native(tools, call(written))
+const host: Visceral.Host = {
+  showEmotion: () => Effect.void,
+  react: () => Effect.succeed("reacted" as never),
+  touch: () => Effect.void,
+  act: () => Effect.void,
+  evaluate: () => Effect.succeed({ value: "" }),
+}
 
 describe("tools written as viscerals", () => {
   test("every tool becomes one, the shell is ~shell~, and a built-in visceral keeps its name", () => {
@@ -96,7 +104,79 @@ describe("tools written as viscerals", () => {
     const deadline = VisceralTools.SHELL_SOFT_DEADLINE_MS
     expect(native("~shell(ls ~/notes)~")).toEqual({ name: "bash", input: { command: "ls ~/notes", timeout: deadline } })
     expect(native("~shell(cd ~ && ls)~")).toEqual({ name: "bash", input: { command: "cd ~ && ls", timeout: deadline } })
-    expect(VisceralScan.calls("~shell(echo a~ more words\n", arity)).toEqual([])
+    expect(VisceralScan.calls("~shell(echo a~ more words\n", arity)).toMatchObject([
+      { name: "shell", args: [], problem: "Nothing ran: the call was never closed; end it with )~" },
+    ])
+  })
+
+  test("code in a bracketed call may span lines and keeps every quote mark as written", () => {
+    const js = {
+      name: "js",
+      description: "Run JavaScript.",
+      inputSchema: { type: "object", properties: { code: { type: "string" } }, required: ["code"] },
+    }
+    const withJs = VisceralTools.definitions([js], Visceral.enabled({ ...Visceral.NONE, calc: true }))
+    const jsArity = Visceral.arityOf(withJs)
+    const code = "const d=require('./elara.persona26.json');\nconsole.log(d.personality.length, \"items\");"
+    const intended = [{ name: "js", input: { code } }]
+    for (const written of [
+      `Count it before I answer. ~js(\n${code}\n)~\n`,
+      `\n\n~js(\n${code}\n)~`,
+      `~js( ${code} )~`,
+    ]) {
+      expect(VisceralScan.calls(written, jsArity).map((found) => VisceralTools.native(withJs, found))).toEqual(intended)
+      const streamed = VisceralScan.scanner(jsArity)
+      const calls = [...written].flatMap((char) => streamed.feed(char).call ?? [])
+      const ended = streamed.end().call
+      expect([...calls, ...(ended === undefined ? [] : [ended])].map((found) => VisceralTools.native(withJs, found))).toEqual(intended)
+    }
+    expect(VisceralScan.calls(`~js( console.log(")") )~`, jsArity).map((found) => found.args)).toEqual([[`console.log(")")`]])
+  })
+
+  test("only a message keeps its quote marks out of what it says", () => {
+    const messaging = Visceral.arityOf(Visceral.enabled({ ...Visceral.NONE, calc: true, messenger: true }))
+    expect(VisceralScan.calls(`~message telegram Jason "see you at 8"~`, messaging)[0]?.args).toEqual(["telegram", "Jason", "see you at 8"])
+    expect(VisceralScan.calls(`~calc("a b".length)~`, messaging)[0]?.args).toEqual([`"a b".length`])
+  })
+
+  test("a JSON argument may span lines until its brackets close, as a model naturally writes a list", () => {
+    const todos = [
+      { status: "pending", content: "Write pi.c" },
+      { status: "blocked", content: "Compile with w64devkit gcc" },
+    ]
+    const multiline = `~todowrite [\n  {"status": "pending", "content": "Write pi.c"},\n  {\n    "status": "blocked",\n    "content": "Compile with w64devkit gcc"\n  }\n]~`
+    expect(native(multiline)).toEqual({ name: "todowrite", input: { todos } })
+    expect(call(`~todowrite {\n "a": [1, 2]\n}~`).args).toEqual([`{\n "a": [1, 2]\n}`])
+    const [open] = VisceralScan.calls("~todowrite [\n  {\"status\": \"pending\"\n\nAnd then prose.", arity)
+    expect(open?.problem).toBe("Nothing ran: a bracket in it was never closed")
+    expect(VisceralScan.calls("~glob src/{a,b}/*.ts~", Visceral.arityOf([...tools, ...VisceralTools.definitions([{ name: "glob", description: "Find.", inputSchema: { type: "object", properties: { pattern: { type: "string" } }, required: ["pattern"] } }], [])]))[0]?.args).toEqual(["src/{a,b}/*.ts"])
+  })
+
+  test("a call missing its file path is answered with what it needs and how to write it, never shown as text", () => {
+    const usage = "~~read <filePath> [offset=<integer>] [limit=<number>]~~"
+    for (const written of ["Let me look. ~read ~ then", "Let me look. ~read~ then", "Let me look. ~read ~"]) {
+      expect(VisceralScan.visibleText(written, arity), written).not.toContain("~read")
+      const [refused] = VisceralScan.calls(written, arity)
+      expect(Effect.runSync(Visceral.run(tools, refused!, host)), written).toContain(
+        `read needs an argument, and none was written; write it as ${usage}`,
+      )
+    }
+    const report = "1. The argument-less `~read ~` came back with an error, and `~read` alone too."
+    expect(VisceralScan.calls(report, arity)).toEqual([])
+    expect(VisceralScan.visibleText(report, arity)).toBe(report)
+    expect(VisceralScan.calls("Reading `~read notes.md~` now", arity)).toEqual([])
+    const [unnamed] = VisceralScan.calls("~read offset=10~", arity)
+    expect(Effect.runSync(Visceral.run(tools, unnamed!, host))).toContain(`missing filePath; write it as ${usage}`)
+  })
+
+  test("a bracketed call the harness cannot read is answered with why, never dropped in silence", () => {
+    const [unclosed] = VisceralScan.calls("~shell(\nls -la\n", arity)
+    expect(unclosed).toMatchObject({ name: "shell", args: [], problem: "Nothing ran: the call was never closed; end it with )~" })
+    expect(VisceralTools.native(tools, unclosed!)).toEqual({ problem: "Nothing ran: the call was never closed; end it with )~" })
+    const ran = Effect.runSync(Visceral.run(tools, unclosed!, host))
+    expect(ran).toContain("the call was never closed")
+    const [tooLong] = VisceralScan.calls(`~shell(${"x".repeat(VisceralScan.MAX_ENCLOSED_CHARS)}`, arity)
+    expect(tooLong?.problem).toContain("put long text in a file")
   })
 
   test("a wrong call is not sent to the tool; it fails with the reason", () => {
@@ -162,12 +242,50 @@ describe("tools written as viscerals", () => {
     })
   })
 
-  test("a closing mark after blank lines still closes the call, and prose after a blank line still releases it", () => {
+  test("a call whose backtick quote was never closed still runs, and is never shown to the user as a reply", () => {
+    const dispatcher = {
+      name: "tool_call",
+      description: "Call a deferred tool.",
+      inputSchema: { type: "object", properties: { name: { type: "string" }, input: { type: "object" } }, required: ["name", "input"] },
+    }
+    const withDispatcher = VisceralTools.definitions([dispatcher], [])
+    const dispatcherArity = Visceral.arityOf(withDispatcher)
+    const dispatched = (text: string) => VisceralTools.native(withDispatcher, VisceralScan.calls(text, dispatcherArity)[0]!)
+    const intended = { name: "tool_call", input: { name: "computer", input: { action: "type_submit", text: "news.google.com" } } }
+    const written = '\n\n~tool_call computer `{"action":"type_submit","text":"news.google.com"}~'
+    for (const text of [written, written + "\n", written + "\n\nThen I read it."]) {
+      const found = VisceralScan.calls(text, dispatcherArity)
+      expect(found.map((one) => VisceralTools.native(withDispatcher, one))).toEqual([intended])
+      expect(VisceralScan.visibleText(text, dispatcherArity)).not.toContain("~tool_call")
+      const streamed = VisceralScan.scanner(dispatcherArity)
+      const chunks = [...text].flatMap((char) => streamed.feed(char).call ?? [])
+      const ended = streamed.end().call
+      expect([...chunks, ...(ended === undefined ? [] : [ended])].map((one) => VisceralTools.native(withDispatcher, one))).toEqual([intended])
+    }
+    expect(native("~shell `ls -la~")).toMatchObject({ name: "bash", input: { command: "ls -la" } })
+    expect(native("~shell `cd ~\nls`~")).toMatchObject({ name: "bash", input: { command: "cd ~\nls" } })
+    const [unclosed] = VisceralScan.calls("~edit a.ts `old~", arity)
+    expect(unclosed?.name).toBe("edit")
+    expect(VisceralTools.native(tools, unclosed!)).toHaveProperty("problem")
+    expect(VisceralScan.visibleText("~edit a.ts `old~", arity)).toBe("")
+    expect(dispatched('~tool_call computer `{"action":"key"}')).toEqual({
+      name: "tool_call",
+      input: { name: "computer", input: { action: "key" } },
+    })
+    expect(native("~shell 'ls -la~")).toMatchObject({ name: "bash", input: { command: "'ls -la'" } })
+    const [ambiguous] = VisceralScan.calls("~shell `ls -la~\n\nThat was it.", arity)
+    expect(ambiguous?.problem).toContain("never closed")
+    expect(VisceralScan.visibleText("~shell `ls -la~\n\nThat was it.", arity)).toBe("")
+  })
+
+  test("a closing mark after blank lines still closes the call, and prose after a blank line refuses it as broken", () => {
     expect(native("Re-running.\n\n~shell cd C:/x && node a.mjs\n\n~")).toMatchObject({
       name: "bash",
       input: { command: "cd C:/x && node a.mjs" },
     })
-    expect(VisceralScan.calls("~shell ls\n\nThat was the plan.\n", arity)).toEqual([])
+    expect(VisceralScan.calls("~shell ls\n\nThat was the plan.\n", arity)).toMatchObject([
+      { name: "shell", args: [], problem: expect.stringMatching(/^Nothing ran: the call ran onto a new line/) },
+    ])
   })
 
   test("an escaped double quote inside a double-quoted command does not end it, so the call runs", () => {
@@ -261,9 +379,13 @@ describe("tools written as viscerals", () => {
     expect(native("~shell `echo job_1 wait`~")).toMatchObject({ name: "bash", input: { command: "echo job_1 wait" } })
   })
 
-  test("a name without its required arguments is a mention in prose, not a call", () => {
-    for (const mention of ["Let me confirm how ~shell~ works.", "I will ~read~ it.", "then ~edit a.ts `old`~ later"])
-      expect(VisceralScan.calls(mention, arity)).toEqual([])
+  test("a name without its required arguments is refused with what it needs, never run", () => {
+    for (const mention of ["Let me confirm how ~shell~ works.", "I will ~read~ it.", "then ~edit a.ts `old`~ later"]) {
+      const [refused, ...rest] = VisceralScan.calls(mention, arity)
+      expect(rest).toEqual([])
+      expect(refused?.problem, mention).toMatch(/^Nothing ran: \w+ needs (an argument|\d arguments), and (none was|only \d+ (was|were)) written$/)
+      expect(VisceralTools.native(tools, refused!), mention).toEqual({ problem: refused!.problem! })
+    }
     expect(call("~shell `ls`~").name).toBe("shell")
   })
 

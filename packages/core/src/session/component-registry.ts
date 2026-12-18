@@ -126,6 +126,7 @@ export const PlanStep = Schema.Struct({
   text: Schema.NonEmptyString,
   status: Schema.NonEmptyString,
   priority: Schema.optional(Schema.NonEmptyString),
+  started: Schema.optional(Schema.NonEmptyString),
   verdict: Schema.NullOr(PlanVerdict),
 }).annotate({ identifier: "SessionComponent.PlanStep" })
 export type PlanStep = typeof PlanStep.Type

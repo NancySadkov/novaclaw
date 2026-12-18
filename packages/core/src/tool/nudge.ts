@@ -1,5 +1,6 @@
 export * as NudgeTool from "./nudge"
 
+import { FailureCause } from "./failure-cause"
 import { ToolFailure } from "@novaclaw/llm"
 import { Effect, Layer, Schema } from "effect"
 import { AgentConfigStore } from "../agent-config-store"
@@ -86,7 +87,7 @@ export const layer = Layer.effectDiscard(
                     need: "privileged",
                     subjects: [`the personal nudges of ${AgentV2.nameOf(target, colleagues)}`],
                   })
-                  .pipe(Effect.mapError((error) => failure(Access.denialMessage(error) ?? String(error))))
+                  .pipe(Effect.mapError((error) => failure(Access.denialMessage(error) ?? FailureCause.of(error))))
 
                 const writePersonal = (id: string, patch: { nudges?: readonly ConfigNudge.Info[] }) =>
                   Effect.gen(function* () {

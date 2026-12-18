@@ -191,6 +191,13 @@ import migration_188 from "./migration/20261202150000_visceral_one_syntax"
 import migration_189 from "./migration/20261203105628_visceral_shell_notes"
 import migration_190 from "./migration/20261204102040_train_unlearn"
 import migration_191 from "./migration/20261205025029_session_restraint"
+import migration_192 from "./migration/20261208121954_genome"
+import migration_193 from "./migration/20261208195602_train_retire_auto_dataset"
+import migration_194 from "./migration/20261209080421_messenger_history"
+import migration_195 from "./migration/20261213020702_diary_retire_rewrite"
+import migration_196 from "./migration/20261216012908_session_drop_cost"
+import migration_197 from "./migration/20261216113133_train_plan_settings_to_genome"
+import migration_198 from "./migration/20261217143156_session_token_trace"
 
 export const migrations = [
   migration_0,
@@ -385,4 +392,11 @@ export const migrations = [
   migration_189,
   migration_190,
   migration_191,
+  migration_192,
+  migration_193,
+  migration_194,
+  migration_195,
+  migration_196,
+  migration_197,
+  migration_198,
 ] satisfies DatabaseMigration.Migration[]

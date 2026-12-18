@@ -29,7 +29,6 @@ export function fromRow(
       ? loadProviderRecovery(row.provider_recovery)
       : undefined,
     result: row.result ?? undefined,
-    cost: row.cost,
     tokens: {
       input: row.tokens_input,
       output: row.tokens_output,

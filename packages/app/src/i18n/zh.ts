@@ -77,7 +77,6 @@ export const dict = {
   "dialog.model.empty": "未找到模型",
   "dialog.model.manage": "管理模型",
 
-  "model.tag.free": "免费",
   "model.tag.latest": "最新",
   "model.provider.anthropic": "Anthropic",
   "model.provider.openai": "OpenAI",
@@ -183,9 +182,7 @@ export const dict = {
   "context.stats.messages": "消息数",
   "context.officerStats.noChat": "尚无对话——该长官开始对话后将显示统计。",
   "context.files.title": "更改与文件",
-  "context.usage.tokens": "Token",
   "context.usage.usage": "使用率",
-  "context.usage.cost": "成本",
   "context.usage.view": "查看上下文用量",
 
   "language.en": "English",

@@ -61,7 +61,7 @@ export const identitiesOf = (root: string, home: string = os.homedir()): readonl
 }
 
 export const sshCommand = (root: string, home: string = os.homedir()): string =>
-  ["ssh", ...identitiesOf(root, home).map((key) => `-i "${forward(key)}"`), "-o BatchMode=yes -o StrictHostKeyChecking=accept-new -o ConnectTimeout=15"].join(" ")
+  ["ssh", ...identitiesOf(root, home).map((key) => `-i "${forward(key)}"`), "-o BatchMode=yes -o StrictHostKeyChecking=accept-new -o ConnectTimeout=15 -o ServerAliveInterval=30 -o ServerAliveCountMax=4"].join(" ")
 
 export const hostOf = (user: string | undefined, address: string): string | undefined => {
   const at = address.trim()
@@ -155,7 +155,11 @@ export const folderOf = (root: string, model: string): string => path.join(root,
 export const writeBox = (folder: string, pipeline: Pipeline, entry: unknown): string => {
   const box = path.join(folder, "box")
   Directory.ensureSync(box)
-  for (const [name, text] of Object.entries(template(pipeline.template)?.files ?? {})) writeFileSync(path.join(box, name), text.replace(/\r\n/g, "\n"))
+  for (const [name, text] of Object.entries(template(pipeline.template)?.files ?? {})) {
+    const file = path.join(box, name)
+    Directory.ensureSync(path.dirname(file))
+    writeFileSync(file, text.replace(/\r\n/g, "\n"))
+  }
   writeFileSync(path.join(box, MANIFEST_FILE), JSON.stringify(manifestOf(pipeline, entry), null, 2))
   return box
 }
@@ -186,7 +190,7 @@ export const render = (
       ...input.values,
     }
     const rendered = yield* Effect.promise(() =>
-      Template.render(command, { context: { operatorName: input.operatorName, agentName: "", now: Date.now() }, values }),
+      Template.render(command, { context: { operatorName: input.operatorName, agentName: "", now: Date.now() }, values, refuseUnknownNames: true }),
     )
     if (rendered.failure !== undefined) return { failure: `the ${input.step} step did not render: ${rendered.failure.message}` }
     return { command: rendered.text, folder }
@@ -217,7 +221,7 @@ export const run = (
       ...input.values,
     }
     const rendered = yield* Effect.promise(() =>
-      Template.render(command, { context: { operatorName: input.operatorName, agentName: "", now: Date.now() }, values }),
+      Template.render(command, { context: { operatorName: input.operatorName, agentName: "", now: Date.now() }, values, refuseUnknownNames: true }),
     )
     if (rendered.failure !== undefined) return { ok: false, lines: [`the ${input.step} step did not render: ${rendered.failure.message}`] }
     const lines: string[] = []

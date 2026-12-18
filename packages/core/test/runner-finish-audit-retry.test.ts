@@ -6,7 +6,7 @@ import { SessionEvent } from "@novaclaw/core/session/event"
 import { FinishAudit } from "@novaclaw/core/session/runner/finish-audit"
 import { SessionV2 } from "@novaclaw/core/session"
 import { Prompt } from "@novaclaw/core/session/prompt"
-import { HARNESS_SESSION, completeTurn, drive, makeRunnerHarness } from "./fixture/runner-harness"
+import { HARNESS_SESSION, completeTurn, drive, heard, makeRunnerHarness } from "./fixture/runner-harness"
 import { subscribeNow } from "./fixture/events"
 
 const exitTurn = (result: string): LLMEvent[] => [
@@ -83,7 +83,7 @@ describe("an unusable audit reply is retried, exactly once", () => {
     const { harness, transcript } = await runAudit(["NO", "NO"], 2)
     expect(harness.utilityRequests).toHaveLength(2)
     const verdicts = transcript.filter(
-      (message) => message.type === "user" && message.text?.includes(FinishAudit.CONTINUE_NUDGE),
+      (message) => heard(message) && message.text?.includes(FinishAudit.CONTINUE_NUDGE),
     )
     expect(verdicts).toHaveLength(2)
   })
@@ -93,7 +93,7 @@ describe("an unusable audit reply is retried, exactly once", () => {
     expect(harness.utilityRequests).toHaveLength(2)
     expect(result).toBeUndefined()
     expect(
-      transcript.some((message) => message.type === "user" && message.text?.includes(FinishAudit.UNREVIEWED)),
+      transcript.some((message) => heard(message) && message.text?.includes(FinishAudit.UNREVIEWED)),
     ).toBe(true)
   })
 

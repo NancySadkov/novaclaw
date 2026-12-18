@@ -12,6 +12,7 @@ import { runJs, JS_TIMEOUT_MS } from "./js-run"
 import { Database } from "../database/database"
 import { InstanceClock } from "../instance-clock"
 import { VisceralJavaScript } from "../visceral/javascript"
+import { Access } from "../access"
 
 export const name = "js"
 
@@ -47,14 +48,17 @@ export const layer = Layer.effectDiscard(
     const tools = yield* Tools.Service
     const offline = yield* Offline.Service
     const { db } = yield* Database.Service
+    const access = yield* Access.Service
 
     yield* tools
       .register({
         [name]: Tool.make({
           sideEffect: "external-unknown",
           description:
-            "Sandboxed JavaScript for exact math (BigInt, decimal.js `Decimal`), current time (`new Date()`), small algorithms; never compute in head. " +
-            "No filesystem, network, require, process: use `bash`. Fresh process per call; promises not awaited; 5 s timeout",
+            "JavaScript for exact math (BigInt, decimal.js `Decimal`), current time (`new Date()`), small algorithms and data files; never compute in head. " +
+            "Files: `fs.readFileSync/writeFileSync/appendFileSync/existsSync/readdirSync/mkdirSync` (text, utf8) and `require('./x.json')`, " +
+            "paths relative to your project folder, only where your read and write tools may go. " +
+            "No network, process or other modules: use `bash` (python or node). Fresh process per call; promises not awaited; 5 s timeout",
           input: Input,
           output: Output,
           toModelOutput: ({ output }) => [{ type: "text", text: toModelOutput(output) }],
@@ -62,7 +66,13 @@ export const layer = Layer.effectDiscard(
             Effect.gen(function* () {
               const env = HostExec.childEnv({ consent: "none", egress: offline.egressEnv() }).vars
               const prelude = VisceralJavaScript.clockPrelude(yield* InstanceClock.offset(db))
-              return yield* Effect.promise((signal) => runJs(prelude + input.code, { timeoutMs: JS_TIMEOUT_MS, env, signal }))
+              const files = yield* access.folders(context.sessionID, context.agent).pipe(
+                Effect.map((open) => ({ directory: open.directory, full: open.full, roots: [...open.roots], doors: [...open.doors] })),
+                Effect.catchCause(() => Effect.succeed(undefined)),
+              )
+              return yield* Effect.promise((signal) =>
+                runJs(prelude + input.code, { timeoutMs: JS_TIMEOUT_MS, env, signal, ...(files === undefined ? {} : { files }) }),
+              )
             }).pipe(
               Effect.mapError(Tool.absorb((error) => (error instanceof Error ? error.message : String(error)))),
             ),
@@ -75,5 +85,5 @@ export const layer = Layer.effectDiscard(
 export const node = makeLocationNode({
   name: "tool/js",
   layer,
-  deps: [ToolRegistry.node, Offline.node, Database.node],
+  deps: [ToolRegistry.node, Offline.node, Database.node, Access.node],
 })

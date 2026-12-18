@@ -63,6 +63,15 @@ describe("ReadToolFileSystem", () => {
     }),
   )
 
+  it.effect("a directory page says how many entries the folder holds in all", () =>
+    Effect.gen(function* () {
+      const { fs, files, directory } = yield* fixture
+      for (const name of ["a.txt", "b.txt", "c.txt"]) yield* files.writeFileString(path.join(directory, name), name)
+      expect(yield* ReadToolFileSystem.list(fs, directory, { limit: 2 })).toMatchObject({ truncated: true, next: 3, total: 3 })
+      expect(yield* ReadToolFileSystem.list(fs, directory, { offset: 3 })).toMatchObject({ truncated: false, total: 3 })
+    }),
+  )
+
   it.effect("reports binary and malformed UTF-8 content as typed errors", () =>
     Effect.gen(function* () {
       const { fs, files, directory } = yield* fixture
@@ -106,6 +115,8 @@ describe("ReadToolFileSystem", () => {
         offset: 2,
         truncated: true,
         next: 3,
+        size: 13,
+        through: 8,
       })
       expect(ReadToolFileSystem.pageCoverage("one\ntwo\nthree", page)).toEqual({
         start: 1,
@@ -125,9 +136,26 @@ describe("ReadToolFileSystem", () => {
             mime: "text/plain",
             offset: 1,
             truncated: false,
+            size: 2_048,
+            through: 2_048,
           }),
         ),
       ).toMatchObject({ full: true, lossless: false })
+    }),
+  )
+
+  it.effect("every page knows the file's size and how far into it the page ends", () =>
+    Effect.gen(function* () {
+      const { fs, files, directory } = yield* fixture
+      const file = path.join(directory, "pages.txt")
+      yield* files.writeFileString(file, "alpha\r\nbeta\ngamma\ndelta")
+      const pages = []
+      for (const offset of [1, 3, 4]) pages.push(yield* ReadToolFileSystem.read(fs, file, "pages.txt", { offset, limit: 2 }))
+      expect(pages[0]).toMatchObject({ content: "alpha\nbeta", truncated: true, next: 3, size: 23, through: 12 })
+      expect(pages[1]).toMatchObject({ content: "gamma\ndelta", truncated: false, size: 23, through: 23 })
+      expect(pages[2]).toMatchObject({ content: "delta", truncated: false, size: 23, through: 23 })
+      const midway = yield* ReadToolFileSystem.read(fs, file, "pages.txt", { offset: 2, limit: 1 })
+      expect(midway).toMatchObject({ content: "beta", truncated: true, next: 3, through: 12 })
     }),
   )
 

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import { canContinue, finishedRuns, lossText, runDetailParts } from "./train-runs"
 
-describe("the Train tab's run history", () => {
+describe("the Genome tab's run history", () => {
   test("lists only finished runs; a queued or running one is shown as the active run, not in history", () => {
     const runs = [
       { id: "a", state: "running" },

@@ -49,6 +49,8 @@ const memoryStore = () => {
     isEmpty: () => Effect.sync(() => layers.size === 0),
     accountName: () => Effect.succeed(undefined),
     setAccountName: () => Effect.void,
+    operatorAgent: () => Effect.succeed("owner"),
+    setOperatorAgent: () => Effect.void,
   })
 }
 const decode = Schema.decodeUnknownSync(Config.Info)

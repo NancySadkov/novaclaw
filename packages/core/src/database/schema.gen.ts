@@ -138,7 +138,6 @@ export default {
           \`text\` text NOT NULL,
           \`created\` integer NOT NULL,
           \`updated\` integer NOT NULL,
-          \`rewrite\` integer DEFAULT false NOT NULL,
           CONSTRAINT \`agent_diary_pk\` PRIMARY KEY(\`agent\`, \`day\`)
         );
       `)
@@ -232,6 +231,16 @@ export default {
         );
       `)
       yield* tx.run(`
+        CREATE TABLE \`session_token_trace\` (
+          \`id\` integer PRIMARY KEY AUTOINCREMENT,
+          \`session_id\` text NOT NULL,
+          \`message_id\` text NOT NULL,
+          \`channel\` text NOT NULL,
+          \`scores\` text NOT NULL,
+          \`at\` integer NOT NULL
+        );
+      `)
+      yield* tx.run(`
         CREATE TABLE \`session_policy_decision\` (
           \`id\` text PRIMARY KEY,
           \`session_id\` text NOT NULL,
@@ -262,21 +271,6 @@ export default {
         );
       `)
       yield* tx.run(`
-        CREATE TABLE \`train_memory\` (
-          \`id\` text PRIMARY KEY,
-          \`agent\` text NOT NULL,
-          \`run\` text,
-          \`kind\` text NOT NULL,
-          \`from_day\` text NOT NULL,
-          \`to_day\` text NOT NULL,
-          \`path\` text NOT NULL,
-          \`examples\` integer NOT NULL,
-          \`edits\` text,
-          \`folded_into\` text,
-          \`created\` integer NOT NULL
-        );
-      `)
-      yield* tx.run(`
         CREATE TABLE \`train_pipeline\` (
           \`model\` text PRIMARY KEY,
           \`definition\` text NOT NULL,
@@ -294,25 +288,13 @@ export default {
           \`enabled\` integer DEFAULT true NOT NULL,
           \`adapter\` text,
           \`served_model\` text,
-          \`trained_through\` text,
           \`last_sleep_day\` text,
-          \`experienced_until\` integer,
-          \`identity\` text,
-          \`memory_budget\` integer,
           \`hold\` integer DEFAULT false NOT NULL,
           \`candidate\` text,
           \`self_access\` integer DEFAULT true NOT NULL,
           \`baked\` text,
-          \`persona_file\` text,
-          \`persona_at\` integer,
-          \`dataset_file\` text,
-          \`dataset_hash\` text,
-          \`no_think_share\` integer,
-          \`epochs\` integer,
-          \`erase_identity\` integer DEFAULT false NOT NULL,
-          \`test_after\` integer DEFAULT false NOT NULL,
-          \`unlearn\` integer DEFAULT false NOT NULL,
-          \`unlearn_phrases\` text,
+          \`genome_file\` text,
+          \`genome_hash\` text,
           \`updated\` integer NOT NULL
         );
       `)
@@ -330,16 +312,12 @@ export default {
           \`epochs\` integer,
           \`continues\` text,
           \`message\` text,
-          \`dataset\` text,
+          \`epoch\` text,
           \`examples\` integer,
           \`adapter\` text,
           \`adapter_removed\` integer DEFAULT false NOT NULL,
           \`previous_adapter\` text,
-          \`covers_from\` text,
-          \`covers_to\` text,
           \`log\` text DEFAULT '' NOT NULL,
-          \`materials\` text,
-          \`probe\` text,
           \`test_target\` text,
           \`benchmark\` text,
           \`score\` real,
@@ -692,6 +670,19 @@ export default {
         );
       `)
       yield* tx.run(`
+        CREATE TABLE \`messenger_message\` (
+          \`id\` integer PRIMARY KEY AUTOINCREMENT,
+          \`account_id\` text NOT NULL,
+          \`chat_id\` text NOT NULL,
+          \`message_id\` text,
+          \`sender_id\` text,
+          \`author\` text,
+          \`direction\` text NOT NULL,
+          \`text\` text NOT NULL,
+          \`at\` integer NOT NULL
+        );
+      `)
+      yield* tx.run(`
         CREATE TABLE \`reference_config\` (
           \`name\` text PRIMARY KEY,
           \`layers\` text NOT NULL,
@@ -840,7 +831,6 @@ export default {
           \`summary_to\` text,
           \`summary_complete\` integer,
           \`metadata\` text,
-          \`cost\` real DEFAULT 0 NOT NULL,
           \`tokens_input\` integer DEFAULT 0 NOT NULL,
           \`tokens_output\` integer DEFAULT 0 NOT NULL,
           \`tokens_reasoning\` integer DEFAULT 0 NOT NULL,
@@ -976,6 +966,8 @@ export default {
       yield* tx.run(
         `CREATE INDEX \`session_quality_check_session_idx\` ON \`session_quality_check\` (\`session_id\`,\`time_created\`);`,
       )
+      yield* tx.run(`CREATE INDEX \`session_token_trace_session_idx\` ON \`session_token_trace\` (\`session_id\`);`)
+      yield* tx.run(`CREATE INDEX \`session_token_trace_message_idx\` ON \`session_token_trace\` (\`message_id\`);`)
       yield* tx.run(
         `CREATE INDEX \`session_policy_decision_session_idx\` ON \`session_policy_decision\` (\`session_id\`,\`time_created\`);`,
       )
@@ -985,7 +977,6 @@ export default {
       yield* tx.run(`CREATE INDEX \`bash_job_owner_idx\` ON \`bash_job\` (\`owner\`);`)
       yield* tx.run(`CREATE INDEX \`bash_job_status_idx\` ON \`bash_job\` (\`status\`);`)
       yield* tx.run(`CREATE INDEX \`bash_job_time_started_idx\` ON \`bash_job\` (\`time_started\`);`)
-      yield* tx.run(`CREATE INDEX \`train_memory_agent_idx\` ON \`train_memory\` (\`agent\`,\`from_day\`);`)
       yield* tx.run(`CREATE INDEX \`train_run_agent_idx\` ON \`train_run\` (\`agent\`,\`started\`);`)
       yield* tx.run(`CREATE INDEX \`train_run_state_idx\` ON \`train_run\` (\`state\`);`)
       yield* tx.run(`CREATE INDEX \`session_sense_session_idx\` ON \`session_sense\` (\`session_id\`);`)
@@ -1002,6 +993,15 @@ export default {
       )
       yield* tx.run(`CREATE INDEX \`messenger_binding_session_idx\` ON \`messenger_binding\` (\`session_id\`);`)
       yield* tx.run(`CREATE INDEX \`messenger_inbound_routed_idx\` ON \`messenger_inbound\` (\`time_routed\`);`)
+      yield* tx.run(
+        `CREATE UNIQUE INDEX \`messenger_message_delivery_idx\` ON \`messenger_message\` (\`account_id\`,\`chat_id\`,\`message_id\`);`,
+      )
+      yield* tx.run(
+        `CREATE INDEX \`messenger_message_chat_idx\` ON \`messenger_message\` (\`account_id\`,\`chat_id\`,\`at\`);`,
+      )
+      yield* tx.run(
+        `CREATE INDEX \`messenger_message_sender_idx\` ON \`messenger_message\` (\`account_id\`,\`sender_id\`);`,
+      )
       yield* tx.run(`CREATE INDEX \`agent_schedule_due_idx\` ON \`agent_schedule\` (\`enabled\`,\`next_fire_at\`);`)
       yield* tx.run(`CREATE INDEX \`agent_schedule_agent_idx\` ON \`agent_schedule\` (\`agent\`);`)
       yield* tx.run(

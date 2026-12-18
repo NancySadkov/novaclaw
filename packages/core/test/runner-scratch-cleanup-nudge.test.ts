@@ -11,7 +11,7 @@ import { ScratchTrash } from "@novaclaw/core/scratch/trash"
 import { SessionV2 } from "@novaclaw/core/session"
 import { SessionTable } from "@novaclaw/core/session/sql"
 import { Prompt } from "@novaclaw/core/session/prompt"
-import { HARNESS_SESSION, completeTurn, drive, makeRunnerHarness, resumeUntil } from "./fixture/runner-harness"
+import { HARNESS_SESSION, completeTurn, drive, heard, makeRunnerHarness, resumeUntil } from "./fixture/runner-harness"
 
 const WARNING = Nudge.defaults().find((nudge) => nudge.id === Nudge.SCRATCH_CLEANUP_ID)!.text
 
@@ -50,7 +50,7 @@ const warnings = async (listed: readonly string[]) => {
   } finally {
     await fs.rm(list, { force: true })
   }
-  return transcript.filter((message) => message.type === "user" && (message.text ?? "").includes(WARNING.slice(0, 60)))
+  return transcript.filter((message) => heard(message) && (message.text ?? "").includes(WARNING.slice(0, 60)))
 }
 
 describe("the scratch cleanup warning reaches the officer", () => {

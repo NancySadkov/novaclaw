@@ -1182,7 +1182,7 @@ export const makeSessionGroups = <
               identifier: "v2.session.trainingConversation",
               summary: "Export this chat as a training conversation",
               description:
-                "The whole chat as one conversation of a persona file, in the shape a training set holds: what the colleague saw, as it saw it, with its reasoning apart from its words and each visceral's outcome in the turn the harness wrote it. Tool calls the harness made, such as a sensation, are kept as context and not learned. The file opens in the dataset editor and imports like any persona.",
+                "The whole chat as one conversation of a genome, in the shape an epoch holds: what the colleague saw, as it saw it, with its reasoning apart from its words and each visceral's outcome in the turn the harness wrote it. Tool calls the harness made, such as a sensation, are kept as context and not learned. The file opens in the genome editor and imports into any genome.",
             }),
           ),
       )

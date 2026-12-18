@@ -78,7 +78,8 @@ test("🔴 compaction by tool calls cuts nothing: the whole conversation is summ
         model,
         request: LLM.request({ model, messages, tools: [] }),
         replaceAll: true,
-        answerViscerals: (summary) => Effect.succeed(summary.replace("ship the parser", "ship the parser (answered)")),
+        recalls: (folded) =>
+          Effect.succeed({ ...folded, summary: folded.summary.replace("ship the parser", "ship the parser (answered)") }),
       },
       "auto",
     ),

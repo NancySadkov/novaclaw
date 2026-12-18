@@ -26,21 +26,6 @@ export class Request extends Schema.Class<Request>("ConfigV2.Provider.Request")(
   ),
 }) {}
 
-class Cache extends Schema.Class<Cache>("ConfigV2.Model.Cost.Cache")({
-  read: Schema.Finite.pipe(Schema.optional),
-  write: Schema.Finite.pipe(Schema.optional),
-}) {}
-
-class Cost extends Schema.Class<Cost>("ConfigV2.Model.Cost")({
-  tier: Schema.Struct({
-    type: Schema.Literal("context"),
-    size: Schema.Int,
-  }).pipe(Schema.optional),
-  input: Schema.Finite,
-  output: Schema.Finite,
-  cache: Cache.pipe(Schema.optional),
-}) {}
-
 class Limit extends Schema.Class<Limit>("ConfigV2.Model.Limit")({
   context: Schema.Int.pipe(Schema.optional),
   input: Schema.Int.pipe(Schema.optional),
@@ -79,7 +64,6 @@ class Model extends Schema.Class<Model>("ConfigV2.Model")({
     id: ModelV2.VariantID,
     ...Request.fields,
   }).pipe(Schema.Array, Schema.optional),
-  cost: Schema.Union([Cost, Cost.pipe(Schema.Array)]).pipe(Schema.optional),
   taxonomy: Taxonomy.pipe(Schema.optional),
   prefixCache: ModelV2.PrefixCache.pipe(Schema.optional),
   retry: Retry.pipe(Schema.optional),
@@ -112,7 +96,6 @@ export class ModelEntry extends Schema.Class<ModelEntry>("ConfigV2.ModelEntry")(
     id: ModelV2.VariantID,
     ...Request.fields,
   }).pipe(Schema.Array, Schema.optional),
-  cost: Schema.Union([Cost, Cost.pipe(Schema.Array)]).pipe(Schema.optional),
   taxonomy: Taxonomy.pipe(Schema.optional),
   prefixCache: ModelV2.PrefixCache.pipe(Schema.optional),
   retry: Retry.pipe(Schema.optional),

@@ -1,5 +1,5 @@
 import type { SessionMessage, SessionMessageAssistant, SessionMessageAssistantTool } from "@novaclaw/sdk/v2"
-import { isSteerText, stripAutomatedEcho } from "@novaclaw/core/session/steer-provenance"
+import { isSteerText, readerText } from "@novaclaw/core/session/steer-provenance"
 import {
   FELT_PART_PREFIX,
   VISCERAL_TOOL,
@@ -25,6 +25,7 @@ export const REASON_STEP = "reason"
 export const NUDGE_STEP = "nudge"
 export const FEEL_STEP = "feel"
 export const CONTEXT_STEP = "context"
+export const COMPACTION_STEP = "compaction"
 
 export type RunEntry =
   | { readonly kind: "fragment"; readonly key: string; readonly fragment: AssistantFragment }
@@ -53,13 +54,14 @@ export function partSteps(part: SessionMessageAssistant["content"][number]): str
     const named = typeof written === "string" ? visceralNamesIn(written) : []
     return named.length > 0 ? named : [part.name]
   }
-  if (part.type !== "reasoning" || !stripAutomatedEcho(part.text).trim()) return []
+  if (part.type !== "reasoning" || !readerText(part.text).trim()) return []
   if (isVisceralPart(part.id)) return visceralNamesIn(part.text)
   return [part.id.startsWith(FELT_PART_PREFIX) ? FEEL_STEP : REASON_STEP]
 }
 
 export const messageStep = (message: SessionMessage): string | undefined => {
   if (message.type === "system") return CONTEXT_STEP
+  if (message.type === "compaction" || message.type === "compaction-status") return COMPACTION_STEP
   if (message.type === "user") return isNotice(message.id) || isSteerText(message.text) ? NUDGE_STEP : undefined
   if (message.type !== "synthetic") return undefined
   if (isFelt(message.id)) return FEEL_STEP
@@ -111,7 +113,7 @@ export function groupToolRuns(messages: readonly SessionMessage[], workOnlyID?: 
           0,
           answerStart(
             message.content.map((part) =>
-              part.type === "text" ? { ...part, text: stripAutomatedEcho(part.text) } : part,
+              part.type === "text" ? { ...part, text: readerText(part.text) } : part,
             ),
           ),
         )
@@ -119,7 +121,7 @@ export function groupToolRuns(messages: readonly SessionMessage[], workOnlyID?: 
     const fragments: Array<{ fragment: AssistantFragment; work: boolean }> = []
     for (const part of content) {
       if (part.type === "reasoning" && partSteps(part).length === 0) continue
-      if (part.type === "text" && !stripAutomatedEcho(part.text).trim()) continue
+      if (part.type === "text" && !readerText(part.text).trim()) continue
       const work = part.type !== "text"
       const last = fragments.at(-1)
       if (last?.work === work) {
@@ -200,7 +202,7 @@ export function toolRunLead(run: ToolRun, reveal?: RevealText): string | undefin
     lead.content
       .map((part) => {
         if (part.type !== "text") return ""
-        const written = stripAutomatedEcho(part.text)
+        const written = readerText(part.text)
         return reveal === undefined ? written : reveal(lead.message.id, lead.message.content.indexOf(part), written)
       })
       .filter((text) => text.trim().length > 0)

@@ -26,3 +26,12 @@ export const Denial = Schema.Struct({
   folders: Schema.Array(Schema.String),
 }).annotate({ identifier: "Access.Denial" })
 export type Denial = typeof Denial.Type
+
+export const Folders = Schema.Struct({
+  directory: Schema.String,
+  full: Schema.Boolean,
+  folders: Schema.Array(Schema.String),
+  roots: Schema.Array(Schema.String),
+  doors: Schema.Array(Schema.String),
+}).annotate({ identifier: "Access.Folders" })
+export type Folders = typeof Folders.Type

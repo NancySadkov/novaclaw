@@ -25,7 +25,17 @@ export type JsRun =
   | { readonly ok: true; readonly result: string; readonly logs: readonly string[] }
   | { readonly ok: false; readonly error: string; readonly timedOut: boolean; readonly logs: readonly string[] }
 
+export interface JsFiles {
+  readonly directory: string
+  readonly full: boolean
+  readonly roots: readonly string[]
+  readonly doors: readonly string[]
+}
+
+export const MAX_FILE_BYTES = 32 * 1024 * 1024
+
 export interface JsRunOptions {
+  readonly files?: JsFiles
   readonly timeoutMs?: number
   readonly env?: Record<string, string>
   readonly signal?: AbortSignal
@@ -150,7 +160,35 @@ const GUEST_BOOTSTRAP = `(function () {
   }
   globalThis.structuredClone = function (value) { return cloneValue(value, new _Map()); };
 
+  var NO_MODULE = "require here loads only fs and .json files from the folders you may use. " +
+    "For other modules, the network or processes, run python or node through the shell.";
+  globalThis.require = function () { throw new _Error(NO_MODULE); };
+
+  function openFiles(host) {
+    function call(op, target, data) {
+      var answer = _JSON.parse(host(op, _String(target), data === undefined ? undefined : _String(data)));
+      if (answer.error !== undefined) throw new _Error(answer.error);
+      return answer.ok;
+    }
+    var files = {
+      readFileSync: function (target) { return call("read", target); },
+      writeFileSync: function (target, data) { call("write", target, data); },
+      appendFileSync: function (target, data) { call("append", target, data); },
+      existsSync: function (target) { return call("exists", target); },
+      readdirSync: function (target) { return call("list", target === undefined ? "." : target); },
+      mkdirSync: function (target) { call("mkdir", target); },
+    };
+    globalThis.fs = files;
+    globalThis.require = function (name) {
+      var wanted = _String(name);
+      if (wanted === "fs" || wanted === "node:fs") return files;
+      if (/\.json$/i.test(wanted)) return _JSON.parse(call("read", wanted));
+      throw new _Error(NO_MODULE);
+    };
+  }
+
   return {
+    openFiles: openFiles,
     format: function (value) { return clamp(formatValue(value)); },
     formatThrown: function (thrown) { return clamp(formatThrown(thrown)); },
     logsJson: function () { return _JSON.stringify(logs); },
@@ -174,11 +212,74 @@ function fail(message) { emit({ ok: false, timedOut: false, error: message, logs
 var input;
 try { input = JSON.parse(fs.readFileSync(0, "utf8")); }
 catch (error) { fail("js sandbox: the evaluation request could not be read"); }
+var path = require("node:path");
+function canonical(value) {
+  var absolute = path.resolve(value);
+  var anchor = absolute;
+  var trailing = [];
+  for (;;) {
+    try {
+      var root = fs.realpathSync.native(anchor);
+      return trailing.length === 0 ? root : path.join.apply(path, [root].concat(trailing.reverse()));
+    } catch (error) {
+      if (!error || (error.code !== "ENOENT" && error.code !== "ENOTDIR")) throw error;
+    }
+    var parent = path.dirname(anchor);
+    if (parent === anchor) return absolute;
+    trailing.push(path.basename(anchor));
+    anchor = parent;
+  }
+}
+function contains(parent, child) {
+  var between = path.relative(parent, child);
+  return between === "" || (!path.isAbsolute(between) && between !== ".." && between.indexOf(".." + path.sep) !== 0);
+}
+function inside(roots, subject) {
+  return roots.some(function (root) { return contains(canonical(root), subject); });
+}
+function present(subject) {
+  try { fs.statSync(subject); return true; }
+  catch (error) { if (error && (error.code === "ENOENT" || error.code === "ENOTDIR")) return false; throw error; }
+}
+function ensureFolder(folder) {
+  if (present(folder)) return;
+  var parent = path.dirname(folder);
+  if (parent !== folder) ensureFolder(parent);
+  try { fs.mkdirSync(folder); } catch (error) { if (!error || error.code !== "EEXIST") throw error; }
+}
+function hostFiles(op, target, data) {
+  try {
+    var files = input.files;
+    var writing = op === "write" || op === "append" || op === "mkdir";
+    var subject = canonical(path.resolve(files.directory, target));
+    if (writing && inside(files.doors, subject))
+      throw new Error("Not allowed: " + subject + " holds plugins, and nothing may be written there");
+    if (!files.full && !inside(files.roots, subject))
+      throw new Error("Not allowed: " + subject + " is outside the folders you may " + (writing ? "change" : "read") +
+        " (" + files.roots.join(", ") + ")");
+    if (op === "read") {
+      if (fs.statSync(subject).size > input.maxFileBytes) throw new Error(subject + " is larger than " + input.maxFileBytes + " bytes");
+      return JSON.stringify({ ok: fs.readFileSync(subject, "utf8") });
+    }
+    if (op === "exists") return JSON.stringify({ ok: present(subject) });
+    if (op === "list") return JSON.stringify({ ok: fs.readdirSync(subject) });
+    if (op === "mkdir") { ensureFolder(subject); return JSON.stringify({ ok: null }); }
+    var text = String(data === undefined ? "" : data);
+    if (Buffer.byteLength(text, "utf8") > input.maxFileBytes) throw new Error("the text is larger than " + input.maxFileBytes + " bytes");
+    ensureFolder(path.dirname(subject));
+    if (op === "append") fs.appendFileSync(subject, text, "utf8");
+    else fs.writeFileSync(subject, text, "utf8");
+    return JSON.stringify({ ok: null });
+  } catch (error) {
+    return JSON.stringify({ error: String(error && error.message ? error.message : error) });
+  }
+}
 var context = vm.createContext({});
 var api;
 try {
   vm.runInContext(input.decimal, context, { timeout: input.bootMs, displayErrors: false });
   api = vm.runInContext(input.bootstrap, context, { timeout: input.bootMs, displayErrors: false });
+  if (input.files) api.openFiles(hostFiles);
 } catch (error) {
   fail("js sandbox: failed to initialise (" + (error && error.message ? error.message : error) + ")");
 }
@@ -401,6 +502,8 @@ export async function runJs(code: string, opts?: JsRunOptions): Promise<JsRun> {
       child.stdin?.end(
         JSON.stringify({
           code,
+          files: opts?.files,
+          maxFileBytes: MAX_FILE_BYTES,
           timeoutMs,
           bootMs: BOOT_TIMEOUT_MS,
           decimal: DECIMAL_SOURCE,

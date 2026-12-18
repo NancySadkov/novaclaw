@@ -4,7 +4,6 @@ import { useParams } from "@solidjs/router"
 import { Iterable, pipe } from "effect"
 import type { Accessor } from "solid-js"
 import { selectProviderCatalog } from "./provider-catalog"
-import { modelCost } from "@/utils/model-catalog"
 
 export const popularProviders = ["openai-compatible"]
 const popularProviderSet = new Set(popularProviders)
@@ -43,17 +42,6 @@ export function useProviders(directory?: Accessor<string | undefined>) {
         Iterable.filter((p) => connected.has(p.id)),
         (v) => Array.from(v),
       )
-    },
-    paid: () => {
-      const connected = new Set(providers().connected)
-      return [
-        ...Iterable.filter(
-          providers().all,
-          ([id]) =>
-            connected.has(id) &&
-            (id !== "novaclaw" || (providers().models.get(id) ?? []).some((m) => modelCost(m)?.input)),
-        ),
-      ]
     },
   }
 }

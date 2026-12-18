@@ -263,10 +263,8 @@ describe("one chat per colleague", () => {
       const d = yield* deps
       yield* seedChat(d.db, { id: "ses_build_1", agent: "build" })
 
-      const refused = yield* Effect.exit(
-        createSessionRecord(d, { agent: "build", location: { directory: here() } } as never),
-      )
-      expect(Exit.isFailure(refused), "a second live root was minted for a retired id").toBe(true)
+      const retired = yield* createSessionRecord(d, { agent: "build", location: { directory: here() } } as never)
+      expect(String(retired.id), "a second live root was minted for a retired id").toBe("ses_build_1")
       expect((yield* rootsFor(d.db, "build")).length).toBe(1)
       yield* seedChat(d.db, { id: "ses_theron", agent: "theron" })
       const again = yield* createSessionRecord(d, { agent: "theron", location: { directory: here() } } as never)

@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test"
+import { Senses } from "@novaclaw/core/visceral/senses"
 import { Effect, Fiber } from "effect"
 import { eq } from "drizzle-orm"
 import { AgentV2 } from "@novaclaw/core/agent"
@@ -27,6 +28,8 @@ const identifyHarnessSession = Effect.gen(function* () {
       agent.title = "Reviewer"
       agent.system = "Compaction standing job brief."
       agent.mode = "primary"
+      agent.toolClock = false
+      agent.wakeFeeling = false
     }),
   )
   const { db } = yield* Database.Service
@@ -171,7 +174,7 @@ describe("SessionRunnerLLM — compaction", () => {
         yield* resumeUntil("Second answer")
         for (const pending of yield* SessionInput.listPending((yield* Database.Service).db, HARNESS_SESSION))
           yield* SessionInput.cancel((yield* Database.Service).db, (yield* EventV2.Service), HARNESS_SESSION, pending.id)
-        harness.controls.currentModel = harness.makeModel("compact", { context: 3_000, output: 50 })
+        harness.controls.currentModel = harness.makeModel("compact", { context: 3_200, output: 50 })
         harness.requests.length = 0
         yield* session.prompt({
           sessionID: HARNESS_SESSION,
@@ -216,7 +219,7 @@ describe("SessionRunnerLLM — compaction", () => {
         for (const pending of yield* SessionInput.listPending((yield* Database.Service).db, HARNESS_SESSION))
           yield* SessionInput.cancel((yield* Database.Service).db, (yield* EventV2.Service), HARNESS_SESSION, pending.id)
 
-        harness.controls.currentModel = harness.makeModel("compact", { context: 3_000, output: 50 })
+        harness.controls.currentModel = harness.makeModel("compact", { context: 3_200, output: 50 })
         harness.requests.length = 0
         yield* session.prompt({
           sessionID: HARNESS_SESSION,
@@ -282,6 +285,7 @@ const primeForOverflow = Effect.fn("primeForOverflow")(function* (harness: Retur
   const events = yield* EventV2.Service
   for (const pending of yield* SessionInput.listPending(db, HARNESS_SESSION))
     yield* SessionInput.cancel(db, events, HARNESS_SESSION, pending.id)
+  yield* Senses.forget(db, HARNESS_SESSION)
   harness.controls.currentModel = harness.makeModel("recovery", { context: 20_000, output: 1_000 })
   harness.requests.length = 0
   return session
@@ -338,7 +342,7 @@ describe("SessionRunnerLLM — overflow recovery", () => {
             resume: false,
           })
         yield* resumeUntil("Second answer")
-        harness.controls.currentModel = harness.makeModel("compact", { context: 3_500, output: 50 })
+        harness.controls.currentModel = harness.makeModel("compact", { context: 3_850, output: 50 })
         yield* session.prompt({
           sessionID: HARNESS_SESSION,
           prompt: Prompt.make({ text: "Recent exact request ".repeat(180) }),
@@ -384,7 +388,7 @@ describe("SessionRunnerLLM — overflow recovery", () => {
             resume: false,
           })
         yield* resumeUntil("Second answer")
-        harness.controls.currentModel = harness.makeModel("compact", { context: 3_500, output: 50 })
+        harness.controls.currentModel = harness.makeModel("compact", { context: 3_850, output: 50 })
         yield* session.prompt({
           sessionID: HARNESS_SESSION,
           prompt: Prompt.make({ text: "Recent exact request ".repeat(180) }),
@@ -437,7 +441,7 @@ describe("SessionRunnerLLM — overflow recovery", () => {
             resume: false,
           })
         yield* resumeUntil("Second answer")
-        harness.controls.currentModel = harness.makeModel("compact", { context: 3_500, output: 50 })
+        harness.controls.currentModel = harness.makeModel("compact", { context: 3_850, output: 50 })
         yield* session.prompt({
           sessionID: HARNESS_SESSION,
           prompt: Prompt.make({ text: "Recent exact request ".repeat(180) }),
@@ -496,6 +500,37 @@ describe("SessionRunnerLLM — overflow recovery", () => {
       { type: "assistant", finish: "stop" },
     ])
     expect(replayed.length, "replay currently returns the uncompacted history — see the note above").toBeGreaterThan(0)
+  })
+
+  test("🔴 the step after a compaction feels the time it finished, like the step after a tool", async () => {
+    const harness = makeRunnerHarness({
+      toolClock: true,
+      turns: [
+        fragmentFixture("text", "text-earlier", ["Earlier answer"]).completeEvents,
+        fragmentFixture("text", "text-second", ["Second answer"]).completeEvents,
+        overflowTurn(),
+        fragmentFixture("text", "text-summary", ["## Goal\n- Recover overflow"]).completeEvents,
+        fragmentFixture("text", "text-final", ["Recovered"]).completeEvents,
+      ],
+    })
+
+    const context = await drive(
+      harness,
+      Effect.gen(function* () {
+        const session = yield* primeForOverflow(harness)
+        yield* session.prompt({ sessionID: HARNESS_SESSION, prompt: Prompt.make({ text: "Continue" }), resume: false })
+        yield* resumeUntil("Recovered")
+        return yield* session.context(HARNESS_SESSION)
+      }),
+      "claim — a finished compaction is felt as the clock",
+    )
+
+    const retried = harness.requests.at(-1)!
+    expect(userTexts(retried)[0]).toContain("<summary>\n## Goal\n- Recover overflow\n</summary>")
+    const felt = JSON.stringify(retried.messages.slice(-2))
+    expect(felt).toContain('"name":"feel"')
+    expect(felt).toMatch(/(It is|Now is|The clock says|Time check:) \d\d:\d\d:\d\d\./)
+    expect(context.map((message) => message.type)).toEqual(["compaction", "synthetic", "assistant"])
   })
 
   test("persists a second context overflow after one recovery", async () => {

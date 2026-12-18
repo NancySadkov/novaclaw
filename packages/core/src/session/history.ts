@@ -1,5 +1,6 @@
 export * as SessionHistory from "./history"
 
+import { TokenTrace } from "../token-trace/token-trace"
 import { and, asc, count, desc, eq, gt, lte, max, ne, notInArray, or, sql } from "drizzle-orm"
 import { Cause, DateTime, Effect, Schema } from "effect"
 import { Database } from "../database/database"
@@ -32,6 +33,7 @@ const CLEAR_BATCH = 500
 
 export const clearMessages = (db: DatabaseService, sessionID: SessionSchema.ID): Effect.Effect<void> =>
   Effect.gen(function* () {
+    yield* TokenTrace.forget(db, sessionID)
     for (;;) {
       const batch = yield* db
         .select({ seq: SessionMessageTable.seq })

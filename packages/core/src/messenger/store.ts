@@ -1,6 +1,6 @@
 export * as MessengerStore from "./store"
 
-import { and, eq, sql } from "drizzle-orm"
+import { and, desc, eq, lt, or, sql } from "drizzle-orm"
 import { Cause, Context, Effect, Layer, Schema } from "effect"
 import { Messenger } from "@novaclaw/schema/messenger"
 import { Database } from "../database/database"
@@ -15,6 +15,7 @@ import {
   MessengerContactTable,
   MessengerCursorTable,
   MessengerInitiationTable,
+  MessengerMessageTable,
 } from "./sql"
 
 type Db = Database.Interface["db"]
@@ -37,6 +38,27 @@ export interface ContactInfo {
   readonly trust: Messenger.ContactTrust
   readonly pairedAt: number | undefined
 }
+
+export interface HistoryLine {
+  readonly accountID: Messenger.AccountID
+  readonly chatID: string
+  readonly messageID?: string
+  readonly senderID?: string
+  readonly author?: string
+  readonly direction: "in" | "out"
+  readonly text: string
+  readonly at: number
+}
+
+export interface Correspondent {
+  readonly accountID: Messenger.AccountID
+  readonly chatID: string
+  readonly senderID: string
+  readonly direct: boolean
+  readonly messageID?: string
+}
+
+export const HISTORY_KEPT = 500
 
 export interface AccountInput {
   readonly agentID: string
@@ -120,6 +142,15 @@ export interface Interface {
     readonly at: number
     readonly cap: number
   }) => Effect.Effect<InitiationCharge, UnavailableError>
+
+  readonly recordMessage: (line: HistoryLine) => Effect.Effect<void, UnavailableError>
+  readonly hasHistory: (correspondent: Correspondent) => Effect.Effect<boolean, UnavailableError>
+  readonly history: (input: {
+    readonly accountID: Messenger.AccountID
+    readonly chatID: string
+    readonly senderID?: string
+    readonly limit: number
+  }) => Effect.Effect<readonly HistoryLine[], UnavailableError>
 }
 
 export type InitiationCharge =
@@ -289,6 +320,7 @@ export const layer = Layer.effect(
           .pipe(Effect.orDie)
       }),
       removeAccount: Effect.fn("MessengerStore.removeAccount")(function* (id) {
+        yield* db.delete(MessengerMessageTable).where(eq(MessengerMessageTable.account_id, id)).run().pipe(Effect.orDie)
         yield* db.delete(MessengerBindingTable).where(eq(MessengerBindingTable.account_id, id)).run().pipe(Effect.orDie)
         yield* db.delete(MessengerContactTable).where(eq(MessengerContactTable.account_id, id)).run().pipe(Effect.orDie)
         yield* db.delete(MessengerInboundTable).where(eq(MessengerInboundTable.account_id, id)).run().pipe(Effect.orDie)
@@ -576,6 +608,102 @@ export const layer = Layer.effect(
         return charged === undefined
           ? ({ kind: "exhausted" } satisfies InitiationCharge)
           : ({ kind: "charged", used: charged.count, day: charged.day } satisfies InitiationCharge)
+      }),
+
+      recordMessage: Effect.fn("MessengerStore.recordMessage")(function* (line) {
+        yield* nameTheFault(
+          db
+            .insert(MessengerMessageTable)
+            .values({
+              account_id: line.accountID,
+              chat_id: line.chatID,
+              message_id: line.messageID ?? null,
+              sender_id: line.senderID ?? null,
+              author: line.author ?? null,
+              direction: line.direction,
+              text: line.text,
+              at: line.at,
+            })
+            .onConflictDoNothing()
+            .run(),
+          `recordMessage(${line.chatID})`,
+        )
+        const kept = db
+          .select({ id: MessengerMessageTable.id })
+          .from(MessengerMessageTable)
+          .where(and(eq(MessengerMessageTable.account_id, line.accountID), eq(MessengerMessageTable.chat_id, line.chatID)))
+          .orderBy(desc(MessengerMessageTable.id))
+          .limit(1)
+          .offset(HISTORY_KEPT - 1)
+        const oldestKept = yield* nameTheFault(kept.get(), `recordMessage.oldest(${line.chatID})`)
+        if (oldestKept === undefined) return
+        yield* nameTheFault(
+          db
+            .delete(MessengerMessageTable)
+            .where(
+              and(
+                eq(MessengerMessageTable.account_id, line.accountID),
+                eq(MessengerMessageTable.chat_id, line.chatID),
+                lt(MessengerMessageTable.id, oldestKept.id),
+              ),
+            )
+            .run(),
+          `recordMessage.trim(${line.chatID})`,
+        )
+      }),
+
+      hasHistory: Effect.fn("MessengerStore.hasHistory")(function* (correspondent) {
+        const bySender = eq(MessengerMessageTable.sender_id, correspondent.senderID)
+        const row = yield* nameTheFault(
+          db
+            .select({ id: MessengerMessageTable.id })
+            .from(MessengerMessageTable)
+            .where(
+              and(
+                eq(MessengerMessageTable.account_id, correspondent.accountID),
+                correspondent.direct ? or(bySender, eq(MessengerMessageTable.chat_id, correspondent.chatID)) : bySender,
+                correspondent.messageID === undefined
+                  ? undefined
+                  : sql`NOT (${MessengerMessageTable.chat_id} = ${correspondent.chatID} AND ${MessengerMessageTable.message_id} IS ${correspondent.messageID})`,
+              ),
+            )
+            .limit(1)
+            .get(),
+          `hasHistory(${correspondent.senderID})`,
+        )
+        return row !== undefined
+      }),
+
+      history: Effect.fn("MessengerStore.history")(function* (input) {
+        const rows = yield* nameTheFault(
+          db
+            .select()
+            .from(MessengerMessageTable)
+            .where(
+              and(
+                eq(MessengerMessageTable.account_id, input.accountID),
+                input.senderID === undefined
+                  ? eq(MessengerMessageTable.chat_id, input.chatID)
+                  : or(eq(MessengerMessageTable.chat_id, input.chatID), eq(MessengerMessageTable.sender_id, input.senderID)),
+              ),
+            )
+            .orderBy(desc(MessengerMessageTable.at), desc(MessengerMessageTable.id))
+            .limit(input.limit)
+            .all(),
+          `history(${input.chatID})`,
+        )
+        return rows.reverse().map(
+          (row): HistoryLine => ({
+            accountID: row.account_id,
+            chatID: row.chat_id,
+            ...(row.message_id === null ? {} : { messageID: row.message_id }),
+            ...(row.sender_id === null ? {} : { senderID: row.sender_id }),
+            ...(row.author === null ? {} : { author: row.author }),
+            direction: row.direction,
+            text: row.text,
+            at: row.at,
+          }),
+        )
       }),
     })
   }),

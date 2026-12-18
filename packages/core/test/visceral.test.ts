@@ -7,6 +7,7 @@ import { ReasoningBudget } from "@novaclaw/core/session/runner/reasoning-budget"
 import { Visceral } from "@novaclaw/core/visceral"
 import { SessionNotice } from "@novaclaw/core/session/notice"
 import { PromptManager } from "@novaclaw/core/session/runner/prompt-manager"
+import { PromptDelta } from "@novaclaw/core/session/runner/prompt-delta"
 import { VisceralCalc } from "@novaclaw/core/visceral/calc"
 import { VisceralScan } from "@novaclaw/core/visceral/scan"
 import { VisceralTools } from "@novaclaw/core/visceral/tools"
@@ -27,6 +28,7 @@ const ARITY: VisceralScan.Arity = new Map([
 ])
 
 const one = (text: string) => VisceralScan.calls(text, ARITY)
+const unreadable = (found: VisceralScan.Call) => [found.name, found.problem !== undefined]
 const TICK = "`"
 
 describe("VisceralScan", () => {
@@ -51,10 +53,15 @@ describe("VisceralScan", () => {
     expect(one("is ~calc 1.5+2.5~? ")[0]?.args).toEqual(["1.5+2.5"])
   })
 
-  test("a call quoted in backticks is a mention, not a call", () => {
+  test("a call between doubled marks is a mention, not a call, and so is one in backticks or a code block", () => {
+    expect(one("I could write ~~calc 1+2~~ here ")).toEqual([])
+    expect(one("~~shell `ls -la`~~ and ~~tool_call computer `{\"a\":1}`~~ ")).toEqual([])
+    expect(one("~~calc 1 and ~emotion happy~ inside~~ ")).toEqual([])
+    expect(one("~~calc 1+2~~ then ~emotion happy~ ").map((call) => call.name)).toEqual(["emotion"])
+    expect(one("~~calc 1 never closed\n~emotion happy~ ").map((call) => call.name)).toEqual(["emotion"])
     expect(one(`I could write ${TICK}~calc 1+2~${TICK} here `)).toEqual([])
+    expect(one(`I could write ${TICK}${TICK}~calc 1+2~${TICK}${TICK} here, then ${TICK}x${TICK} ~emotion happy~ `).map((call) => call.name)).toEqual(["emotion"])
     expect(one("```\n~emotion happy~\n```\n")).toEqual([])
-    expect(one(`${TICK}${TICK}~emotion happy~${TICK}${TICK} `)).toEqual([])
   })
 
   test("a stray backtick stops quoting at the end of its line", () => {
@@ -63,21 +70,40 @@ describe("VisceralScan", () => {
 
   test("ordinary tildes are not calls", () => {
     expect(one("about ~5 minutes, in ~/src, a~calc 1~ and ~unknown 1~ ")).toEqual([])
-    expect(one("the ~calc and ~emotion marks ")).toEqual([])
     expect(one("~~calc 1~~ ")).toEqual([])
   })
 
-  test("a placeholder argument is a mention, not a call", () => {
-    expect(one("write ~calc <expression>~ or ~emotion <state>~ or ~touch <manner> <touch>~ ")).toEqual([])
-    expect(one("then ~touch gently <touch>~ ")).toEqual([])
-    expect(one("cannot write ~calc ...~ here, nor ~calc …~ nor ~emotion .~ ok ")).toEqual([])
-    expect(VisceralScan.visibleText("say ~calc ...~ now", ARITY)).toBe("say ~calc ...~ now")
-    expect(VisceralScan.visibleText("as ~calc <expr>~ shows", ARITY)).toBe("as ~calc <expr>~ shows")
+  test("a known name left open is refused as never closed, never run and never shown", () => {
+    expect(one("the ~calc and ~emotion marks ")).toMatchObject([
+      { name: "calc", args: [], problem: "Nothing ran: the call was never closed; end it with ~" },
+    ])
+    expect(one("~calc 1+2")).toMatchObject([{ name: "calc", problem: "Nothing ran: the call was never closed; end it with ~" }])
   })
 
-  test("a call with too few arguments is text", () => {
-    expect(one("~touch gently~ ")).toEqual([])
-    expect(VisceralScan.visibleText("~touch gently~ ok", ARITY)).toBe("~touch gently~ ok")
+  test("a placeholder argument is refused, naming the placeholder", () => {
+    const refusals = (text: string) => one(text).map((found) => [found.name, found.args, found.problem])
+    expect(refusals("write ~calc <expression>~ or ~emotion <state>~ ")).toEqual([
+      ["calc", [], "Nothing ran: `<expression>` is a placeholder; write the real value in its place"],
+      ["emotion", [], "Nothing ran: `<state>` is a placeholder; write the real value in its place"],
+    ])
+    expect(refusals("then ~touch gently <touch>~ ")).toEqual([
+      ["touch", [], "Nothing ran: `<touch>` is a placeholder; write the real value in its place"],
+    ])
+    expect(refusals("cannot write ~calc ...~ here, nor ~calc …~ nor ~emotion .~ ok ")).toEqual([
+      ["calc", [], "Nothing ran: an argument is empty; write its value"],
+      ["calc", [], "Nothing ran: an argument is empty; write its value"],
+      ["emotion", [], "Nothing ran: an argument is empty; write its value"],
+    ])
+    expect(VisceralScan.visibleText("say ~calc ...~ now", ARITY)).toBe("say  now")
+  })
+
+  test("a call with too few arguments is refused, saying how many it needs", () => {
+    expect(one("~touch gently~ ")).toMatchObject([
+      { name: "touch", args: [], problem: "Nothing ran: touch needs 2 arguments, and only 1 was written" },
+    ])
+    expect(one("~emotion~ ")).toMatchObject([
+      { name: "emotion", args: [], problem: "Nothing ran: emotion needs an argument, and none was written" },
+    ])
   })
 
   test("a result written by the model itself ends the call instead of joining it", () => {
@@ -106,9 +132,7 @@ describe("VisceralScan", () => {
   })
 
   test("visibleText removes calls and keeps mentions", () => {
-    expect(VisceralScan.visibleText(`Hi ~emotion happy~ there, see ${TICK}~calc 1~${TICK}.`, ARITY)).toBe(
-      `Hi  there, see ${TICK}~calc 1~${TICK}.`,
-    )
+    expect(VisceralScan.visibleText("Hi ~emotion happy~ there, see ~~calc 1~~.", ARITY)).toBe("Hi  there, see ~~calc 1~~.")
   })
 
   test("a last argument may run to several words, and parentheses or quotes hold what would close the call", () => {
@@ -120,32 +144,30 @@ describe("VisceralScan", () => {
     expect(one("~calc((1+2)*(3+4))~")[0]?.args).toEqual(["(1+2)*(3+4)"])
     expect(one("~calc((2 * 3) * (4 + 5))~")[0]?.args).toEqual(["(2 * 3) * (4 + 5)"])
     expect(one("~emotion(eye roll)~")[0]?.args).toEqual(["eye roll"])
-    expect(one(`~calc "2*3"~ x`)[0]?.args).toEqual(["2*3"])
-    expect(one("~calc '2*3'~ x")[0]?.args).toEqual(["2*3"])
-    expect(one(`~read 0 10 "my ~ file.txt"~`)[0]?.args).toEqual(["0", "10", "my ~ file.txt"])
+    expect(one(`~calc "2*3"~ x`)[0]?.args).toEqual(['"2*3"'])
+    expect(one("~calc '2*3'~ x")[0]?.args).toEqual(["'2*3'"])
+    expect(one(`~read 0 10 "my ~ file.txt"~`)[0]?.args).toEqual(["0", "10", `"my ~ file.txt"`])
     expect(one("~emotion happy~ isn't it, and ~emotion sad~ too").map((found) => found.args[0])).toEqual(["happy", "sad"])
-    expect(one(`~calc "2*3~ never closed\n~emotion sad~`).map((found) => found.name)).toEqual(["emotion"])
-    expect(one("~touch(0.3 hold_hand)~")).toEqual([])
-    expect(one("~calc(2*(3+4)~ and more")).toEqual([])
-    expect(one("~calc(2*3))~ x")).toEqual([])
+    expect(one(`~calc "2*3~ never closed\n~emotion sad~`).map(unreadable)).toEqual([["calc", true], ["emotion", false]])
+    expect(one("~touch(0.3 hold_hand)~").map(unreadable)).toEqual([["touch", true]])
+    expect(one("~calc(2*(3+4)~ and more").map(unreadable)).toEqual([["calc", true]])
+    expect(one("~calc(2*3))~ x").map(unreadable)).toEqual([["calc", true]])
     expect(one("~calc 2*(3+4)~")[0]?.args).toEqual(["2*(3+4)"])
     expect(one("~emotion happy~, then")[0]?.args).toEqual(["happy"])
     expect(one("~emotion happy~ ~result whatever~ x").map((found) => found.source)).toEqual(["~emotion happy~"])
   })
 
-  test("stage directions, unknown names, short calls and mentions are left alone", () => {
+  test("stage directions, unknown names and mentions are left alone; a known call broken over a line is refused", () => {
     for (const text of [
       "~hugs you tightly~ and ~smiles~",
       "~invalid_visceral~ and ~invalid_visceral arg~",
       "~~emotion happy~~ is doubled",
       "~ emotion happy\n~ touch gently hug\n",
-      `quoted ${TICK}~emotion happy~${TICK} only`,
-      "~emotion~ alone and ~touch gently~ short",
-      "write ~calc <expression>~ or ~calc ...~ ",
-      "~emotion happy\nbroken~",
+      "quoted ~~emotion happy~~ only",
       "~time now~",
     ])
       expect(one(text)).toEqual([])
+    expect(one("~emotion happy\nbroken~").map(unreadable)).toEqual([["emotion", true]])
     expect(VisceralScan.visibleText("~waves~ hi ~emotion happy~ there", ARITY)).toBe("~waves~ hi  there")
   })
 
@@ -204,7 +226,7 @@ const recordingHost = () => {
   return { host, done }
 }
 
-const ALL = Visceral.enabled({ emotion: true, react: true, touch: true, calc: true, act: [] })
+const ALL = Visceral.enabled({ emotion: true, react: true, touch: Touch.PALETTE, calc: true, act: [] })
 const call = (name: string, ...args: string[]): Visceral.Call => ({ name, args, source: "" })
 
 describe("what NovaClaw writes after a visceral", () => {
@@ -315,7 +337,7 @@ describe("Visceral", () => {
 
   test("the prompt section lists exactly the enabled viscerals with their palettes", () => {
     expect(Visceral.promptSection(Visceral.enabled(Visceral.NONE), "Nancy")).toBeUndefined()
-    const expressive = Visceral.promptSection(Visceral.enabled({ ...Visceral.NONE, emotion: true, touch: true }), "Nancy")!
+    const expressive = Visceral.promptSection(Visceral.enabled({ ...Visceral.NONE, emotion: true, touch: Touch.PALETTE }), "Nancy")!
     expect(expressive.startsWith(Visceral.PROMPT_TITLE)).toBe(true)
     expect(expressive).toContain("~emotion <state>~")
     for (const state of Emotion.felt) expect(expressive).toContain(state.name)
@@ -331,10 +353,13 @@ describe("Visceral", () => {
 
   test("the prompt's own examples parse as the calls they show, and its usage lines do not", () => {
     const section = Visceral.promptSection(ALL, "Nancy")!
-    const sources = VisceralScan.calls(section, Visceral.arityOf(ALL)).map((found) => found.source)
+    const found = VisceralScan.calls(section, Visceral.arityOf(ALL))
+    const sources = found.filter((call) => call.problem === undefined).map((call) => call.source)
+    const refused = found.filter((call) => call.problem !== undefined).map((call) => call.source)
     for (const definition of ALL) {
       expect(sources).toContain(Visceral.exampleOf(definition))
       if (definition.params.length > 0) expect(sources).not.toContain(Visceral.usageOf(definition))
+      if (definition.params.length > 0) expect(refused).toContain(Visceral.usageOf(definition))
       expect(section).toContain(`${Visceral.usageOf(definition)} `)
     }
   })
@@ -348,6 +373,21 @@ describe("Visceral", () => {
     expect(Visceral.sectionIn(section)).toBe(section)
     const fewer = Visceral.promptSection(Visceral.enabled({ ...Visceral.NONE, emotion: true, calc: true }), "Nancy")!
     expect(Visceral.sectionIn(`${fewer}\n\nmore`)).not.toBe(section)
+  })
+
+  test("a changed touch list keeps the palette, so it is announced after the history; switching touch itself rewrites it", () => {
+    const patBack: Touch.Kind = { id: "pat_back", emoji: "🤚", label: "Pat back", given: "pats your back", felt: "patted your back", manner: "gently" }
+    const prompt = (touch: readonly Touch.Kind[]) =>
+      `You are an officer.\n\n${Visceral.promptSection(Visceral.enabled({ ...Visceral.NONE, calc: true, touch }), "Nancy")!}`
+    const builtIn = prompt(Touch.PALETTE)
+    const withOwn = prompt([...Touch.PALETTE, patBack])
+    const withoutHoldHand = prompt([patBack])
+    expect(Visceral.sectionIn(withOwn)).not.toBe(Visceral.sectionIn(builtIn))
+    expect(Visceral.paletteIn(withOwn)).toBe(Visceral.paletteIn(builtIn)!)
+    expect(Visceral.paletteIn(withoutHoldHand)).toBe(Visceral.paletteIn(builtIn)!)
+    expect(Visceral.paletteIn(prompt([]))).not.toBe(Visceral.paletteIn(builtIn))
+    expect(PromptDelta.render(builtIn, withOwn)).toContain("+ ")
+    expect(PromptDelta.render(builtIn, withOwn)).toContain("pat_back")
   })
 
   test("the section closes the system prompt: after everything else for an agent, the third block for a chat officer", () => {
@@ -451,9 +491,24 @@ describe("Visceral", () => {
     expect(Visceral.asToolCall(Visceral.enabled({ ...Visceral.NONE, calc: true }), "feel", {}, "Nancy")).toBeUndefined()
   })
 
+  test("the agent is offered the operator's own touches and never a User Only one", async () => {
+    const patBack: Touch.Kind = { id: "pat_back", emoji: "🤚", label: "Pat back", given: "pats your back", felt: "patted your back", manner: "gently" }
+    const secret: Touch.Kind = { id: "secret_handshake", emoji: "🤝", label: "Secret handshake", given: "shakes your hand", felt: "shook your hand", manner: "casually", userOnly: true }
+    const offered = Touch.offeredTo([...Touch.PALETTE, patBack, secret])
+    const definition = Visceral.touch(offered)
+    expect(definition.about).toContain("pat_back")
+    expect(definition.about).not.toContain("secret_handshake")
+    const { host, done } = recordingHost()
+    const given = await Effect.runPromise(definition.run(["gently", "pat back"], host, call("touch")))
+    expect(given).toEqual(Visceral.SUCCESS)
+    const refused = await Effect.runPromise(definition.run(["gently", "secret_handshake"], host, call("touch")))
+    expect(refused).toEqual(Visceral.failed("no such touch"))
+    expect(done).toEqual(["touch:pat_back:gently"])
+  })
+
   test("the touch prompt teaches the five manners and how a touch is felt", () => {
-    expect(Visceral.touch.about).toContain("Manner: gently, casually, sensually, intensely or roughly.")
-    expect(Visceral.touch.about).not.toMatch(/\d\.\d/)
+    expect(Visceral.touch(Touch.PALETTE).about).toContain("Manner: gently, casually, sensually, intensely or roughly.")
+    expect(Visceral.touch(Touch.PALETTE).about).not.toMatch(/\d\.\d/)
     const section = Visceral.promptSection(ALL, "Nancy")!
     expect(section).toContain(
       "Touch to you arrives mid-thought as *Nancy just took your hand gently...*. Words alone touch nobody",
@@ -669,9 +724,9 @@ describe("viscerals in the generation stream", () => {
   })
 
   test("a quoted call and a near miss are left exactly as written", () => {
-    const result = drive([[spoken("Write `~calc 1+2~` or ~calm down, about ~5."), stop]])
+    const result = drive([[spoken("Write ~~calc 1+2~~ or ~calm down, about ~5."), stop]])
     expect(result.ran).toEqual([])
-    expect(result.answer).toBe("Write `~calc 1+2~` or ~calm down, about ~5.")
+    expect(result.answer).toBe("Write ~~calc 1+2~~ or ~calm down, about ~5.")
     expect(result.requests).toHaveLength(1)
   })
 
@@ -825,20 +880,20 @@ describe("viscerals in the generation stream", () => {
   })
 
   test("a result the model writes last of all is never run as a visceral", () => {
-    const result = drive([[thought("careful ~calc <expr>~~result bad_expression~"), spoken("Done ~result ok~"), stop]], {
+    const result = drive([[thought("careful ~~calc 2+~~ ~result bad_expression~"), spoken("Done ~result ok~"), stop]], {
       continues: false,
     })
     expect(result.ran).toEqual([])
     expect(result.requests).toHaveLength(1)
   })
 
-  test("a result the model writes itself stays in its thinking but never reaches the reply, unless quoted in backticks", () => {
+  test("a result the model writes itself stays in its thinking but never reaches the reply, unless escaped", () => {
     const result = drive(
-      [[thought("it comes back as ~result 387~ they say. "), spoken("Like ~result ok~ here, written `~result ok~` so."), stop]],
+      [[thought("it comes back as ~result 387~ they say. "), spoken("Like ~result ok~ here, written ~~result ok~~ so."), stop]],
       { continues: false },
     )
     expect(result.thinking).toBe("it comes back as ~result 387~ they say. ")
-    expect(result.answer).toBe("Like  here, written `~result ok~` so.")
+    expect(result.answer).toBe("Like  here, written ~~result ok~~ so.")
     expect(result.ran).toEqual([])
   })
 

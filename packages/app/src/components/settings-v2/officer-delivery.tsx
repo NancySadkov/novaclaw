@@ -6,7 +6,7 @@ import { Touch } from "@novaclaw/core/visceral/touch"
 import { Act } from "@novaclaw/core/visceral/act"
 import type { Diary } from "@novaclaw/core/diary"
 import * as DiaryWords from "@novaclaw/core/diary/words"
-import { Visceral } from "@novaclaw/core/visceral"
+import * as DiaryExtract from "@novaclaw/core/diary/extract"
 import { useConfirm } from "@/components/dialog-confirm"
 import { SelectV2 } from "@novaclaw/ui/v2/select-v2"
 import { type Component, For, Show, createEffect, createSignal, onCleanup } from "solid-js"
@@ -47,10 +47,21 @@ type Patch = {
   visceralTools?: boolean
   soundAutoplay?: boolean
   diaryPageChars?: number
-  compactionDiaryLines?: number
+  diaryKeywordsMin?: number
+  diaryKeywordsMax?: number
+  emotions?: boolean
+  toolClock?: boolean
+  wakeFeeling?: boolean
+  wakeMinutes?: number
+  wakeClock?: boolean
+  newDayFeeling?: boolean
+  perplexity?: boolean
+  perplexityThreshold?: number
+  perplexitySelfAssess?: boolean
+  geneStatistics?: boolean
 }
 
-const usePersist = (agentID: () => string, onChanged?: () => void) => {
+export const usePersist = (agentID: () => string, onChanged?: () => void) => {
   const serverSync = useServerSync()
   const global = useGlobal()
   const server = useServer()
@@ -433,6 +444,7 @@ export const OfficerDiary: Component<{
   const visceral = () => props.config()?.["visceralMode"] === true
   const on = () => props.config()?.["visceralDiary"] !== false
   const caps = () => DiaryWords.capsOf(props.config() ?? {})
+  const keywords = () => DiaryExtract.keywordsOf(props.config() ?? {})
   let picker: HTMLInputElement | undefined
   const [diary, { refetch }] = createSettledResource(
     () => server.current?.http,
@@ -527,24 +539,6 @@ export const OfficerDiary: Component<{
         </SettingsRowV2>
         <Show when={on()}>
           <SettingsRowV2
-            title={language.t("officer.diary.compaction.title")}
-            description={language.t("officer.diary.compaction.description")}
-            info={language.t("officer.diary.compaction.more")}
-          >
-            <TextInputV2
-              data-action="officer-compaction-diary"
-              aria-label={language.t("officer.diary.compaction.title")}
-              class="w-24"
-              inputmode="numeric"
-              value={String(Visceral.compactionLinesOf(props.config() ?? {}))}
-              onChange={(event: Event & { currentTarget: HTMLInputElement }) => {
-                const chosen = numberOf(event.currentTarget.value, 0)
-                if (chosen !== undefined)
-                  void persist({ compactionDiaryLines: Visceral.compactionLinesOf({ compactionDiaryLines: chosen }) })
-              }}
-            />
-          </SettingsRowV2>
-          <SettingsRowV2
             title={language.t("officer.diary.chars.title")}
             description={language.t("officer.diary.chars.description")}
             info={language.t("officer.diary.chars.more")}
@@ -560,6 +554,41 @@ export const OfficerDiary: Component<{
                 if (chosen !== undefined) void persist({ diaryPageChars: DiaryWords.capsOf({ diaryPageChars: chosen }).chars })
               }}
             />
+          </SettingsRowV2>
+          <SettingsRowV2
+            title={language.t("officer.diary.keywords.title")}
+            description={language.t("officer.diary.keywords.description")}
+            info={language.t("officer.diary.keywords.more")}
+          >
+            <div class="flex items-center gap-2">
+              <TextInputV2
+                data-action="officer-diary-keywords-min"
+                aria-label={language.t("officer.diary.keywords.min")}
+                class="w-16"
+                inputmode="numeric"
+                value={String(keywords().min)}
+                onChange={(event: Event & { currentTarget: HTMLInputElement }) => {
+                  const chosen = numberOf(event.currentTarget.value, 0)
+                  if (chosen === undefined) return
+                  const next = DiaryExtract.keywordsOf({ diaryKeywordsMin: chosen, diaryKeywordsMax: Math.max(chosen, keywords().max) })
+                  void persist({ diaryKeywordsMin: next.min, diaryKeywordsMax: next.max })
+                }}
+              />
+              <span class="text-sm text-v2-text-text-muted">{language.t("officer.diary.keywords.to")}</span>
+              <TextInputV2
+                data-action="officer-diary-keywords-max"
+                aria-label={language.t("officer.diary.keywords.max")}
+                class="w-16"
+                inputmode="numeric"
+                value={String(keywords().max)}
+                onChange={(event: Event & { currentTarget: HTMLInputElement }) => {
+                  const chosen = numberOf(event.currentTarget.value, 0)
+                  if (chosen === undefined) return
+                  const next = DiaryExtract.keywordsOf({ diaryKeywordsMin: Math.min(chosen, keywords().min), diaryKeywordsMax: chosen })
+                  void persist({ diaryKeywordsMin: next.min, diaryKeywordsMax: next.max })
+                }}
+              />
+            </div>
           </SettingsRowV2>
         </Show>
         <SettingsRowV2
@@ -690,23 +719,6 @@ export const OfficerVisceralMode: Component<{
               />
             </SettingsRowV2>
           </Show>
-          <SettingsRowV2
-            title={language.t("officer.viscerals.arrival.title")}
-            description={language.t("officer.viscerals.arrival.description")}
-            info={language.t("officer.viscerals.arrival.more")}
-          >
-            <SelectV2
-              appearance="inline"
-              data-action="officer-touch-arrival"
-              options={[...Touch.ARRIVALS]}
-              current={Touch.arrivalOf(props.config()?.["touchArrival"])}
-              placement="bottom-end"
-              gutter={6}
-              value={(option) => option}
-              label={(option) => language.t(`officer.viscerals.arrival.${option}`)}
-              onSelect={(option) => option && void persist({ touchArrival: option })}
-            />
-          </SettingsRowV2>
           <SettingsRowV2
             title={language.t("officer.viscerals.world.title")}
             description={language.t("officer.viscerals.world.description")}

@@ -11,6 +11,7 @@ type DirectoryPickerInput = {
   title?: string
   multiple?: boolean
   mode?: "directory" | "file"
+  files?: readonly string[]
   filename?: { initial: string; onFilename: (name: string) => void }
   onSelect: (result: string | string[] | null) => void
 }

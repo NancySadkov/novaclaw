@@ -1,5 +1,6 @@
 export * as CoordinationTool from "./coordination"
 
+import { FailureCause } from "./failure-cause"
 import { ToolFailure } from "@novaclaw/llm"
 import { Effect, Layer, Schema } from "effect"
 import { AgentCoordinationEvent } from "@novaclaw/schema/agent-coordination-event"
@@ -282,7 +283,7 @@ export const layer = Layer.effectDiscard(
             }).pipe(
               Effect.mapError((error) => {
                 if (error instanceof ToolFailure) return error
-                return new ToolFailure({ message: "Could not update the coordination board." })
+                return new ToolFailure({ message: FailureCause.sentence("Could not update the coordination board", error) })
               }),
             ),
         }),

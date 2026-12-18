@@ -1,9 +1,12 @@
 import { Effect, Layer } from "effect"
 import { Access } from "@novaclaw/core/access"
 
+export const projectFolders = (full = false): Effect.Effect<Access.Folders> =>
+  Effect.sync(() => ({ directory: process.cwd(), full, folders: [process.cwd()], roots: [process.cwd()], doors: [] }))
+
 export const allowAll = Layer.succeed(
   Access.Service,
-  Access.Service.of({ check: () => Effect.void, fullAccess: () => Effect.succeed(true) }),
+  Access.Service.of({ check: () => Effect.void, fullAccess: () => Effect.succeed(true), folders: () => projectFolders(true) }),
 )
 
 export const recording = () => {
@@ -30,6 +33,7 @@ export const recording = () => {
           ),
         ),
       fullAccess: () => Effect.sync(() => state.fullAccess),
+      folders: () => projectFolders(state.fullAccess),
     }),
   )
   const reset = () => {

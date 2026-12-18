@@ -9,7 +9,7 @@ import { useServerSync } from "@/context/server-sync"
 import { useLanguage } from "@/context/language"
 import { useProviders } from "@/hooks/use-providers"
 import { useSDK } from "@/context/sdk"
-import { getSessionContext, getSessionTokenTotal } from "@/components/session/session-context-metrics"
+import { getSessionContext } from "@/components/session/session-context-metrics"
 import { useSessionLayout } from "@/pages/session/session-layout"
 import { useLocation, useNavigate } from "@solidjs/router"
 import { officerSettingsHref } from "@/apps/officer-settings-href"
@@ -35,19 +35,7 @@ export function SessionContextUsage(props: SessionContextUsageProps) {
   const messages = createMemo(() => (params.id ? (serverSync().nativeMessages.messages(params.id) ?? []) : []))
   const info = createMemo(() => (params.id ? sync().session.get(params.id) : undefined))
 
-  const usd = createMemo(
-    () =>
-      new Intl.NumberFormat(language.intl(), {
-        style: "currency",
-        currency: "USD",
-      }),
-  )
-
   const context = createMemo(() => getSessionContext(messages(), [...providers.all().values()], providers.model))
-  const tokens = createMemo(() => info()?.tokens)
-  const cost = createMemo(() => {
-    return usd().format(info()?.cost ?? 0)
-  })
   const tone = createMemo<"warning" | "danger" | undefined>(() => {
     const usage = context()?.usage ?? 0
     if (usage >= 85) return "danger"
@@ -93,20 +81,6 @@ export function SessionContextUsage(props: SessionContextUsageProps) {
           </div>
         )}
       </Show>
-      <Show when={tokens()}>
-        {(value) => (
-          <div class="flex items-center gap-2">
-            <span class="text-text-invert-strong">
-              {getSessionTokenTotal(value())?.toLocaleString(language.intl())}
-            </span>
-            <span class="text-text-invert-base">{language.t("context.usage.tokens")}</span>
-          </div>
-        )}
-      </Show>
-      <div class="flex items-center gap-2">
-        <span class="text-text-invert-strong">{cost()}</span>
-        <span class="text-text-invert-base">{language.t("context.usage.cost")}</span>
-      </div>
     </div>
   )
 

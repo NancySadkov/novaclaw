@@ -4,7 +4,6 @@ import type { RecipeNudge, RecipeOfficer } from "@novaclaw/schema/recipe-officer
 
 const triggers = [
   { id: "after-compaction", label: "After context is summarized" },
-  { id: "new-day", label: "A new day begins" },
   { id: "interval", label: "Every few minutes" },
   { id: "tool-call", label: "A tool is called" },
   { id: "file-write", label: "After writing a file type" },

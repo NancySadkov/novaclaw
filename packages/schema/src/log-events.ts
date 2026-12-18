@@ -598,23 +598,41 @@ export const EVENTS = {
   },
   "session.compaction.diary": {
     level: "info",
-    message: "wrote the lines a compaction summary named in today's diary page",
+    message: "wrote the memories the pre-compaction extract named in today's diary page",
     attributes: {
       "agent.id": "correlate",
       "compaction.diary.lines": "count",
       "compaction.diary.repeats": "count",
-      "compaction.diary.full": "flag",
-      "compaction.diary.followup": "flag",
+      "compaction.diary.offered": "count",
     },
     content: "correlated",
     file: "packages/core/src/session/runner/llm.ts",
   },
-  "session.compaction.diary.failed": {
-    level: "warn",
-    message: "could not write the lines a compaction summary named in the diary, so the summary is kept as written",
-    attributes: { "agent.id": "correlate", error: "fault" },
+  "session.compaction.extract": {
+    level: "info",
+    message: "asked the model to extract diary memories from the context about to be compacted",
+    attributes: {
+      "session.id": "correlate",
+      "compaction.extract.chars": "count",
+      "compaction.extract.messages": "count",
+      "compaction.extract.failure": "text",
+    },
     content: "user",
-    file: "packages/core/src/session/runner/llm.ts",
+    file: "packages/core/src/session/compaction.ts",
+  },
+  "session.compaction.extract.skipped": {
+    level: "warn",
+    message: "the pre-compaction diary extract was skipped: no message of the context fit beside the extract request",
+    attributes: { "session.id": "correlate", reason: "text" },
+    content: "user",
+    file: "packages/core/src/session/compaction.ts",
+  },
+  "session.compaction.extract.failed": {
+    level: "warn",
+    message: "the pre-compaction diary extract failed; compaction goes on without it",
+    attributes: { "session.id": "correlate", error: "fault" },
+    content: "user",
+    file: "packages/core/src/session/compaction.ts",
   },
   "session.compaction.coordination.failed": {
     level: "warn",
@@ -1621,8 +1639,8 @@ export const EVENTS = {
   },
   "session.drive.nowait": {
     level: "info",
-    message: "self-drive skipped the wait for input and carried on with its standing reply, as a NovaClaw note or as the owner's own message",
-    attributes: { "session.id": "correlate", "reply.mine": "flag" },
+    message: "self-drive skipped the wait for input and carried on with its standing reply, as a marked NovaClaw note",
+    attributes: { "session.id": "correlate" },
     content: "correlated",
     file: "packages/core/src/session/runner/llm.ts",
   },
@@ -1636,7 +1654,7 @@ export const EVENTS = {
   "session.drive.selfpaced": {
     level: "info",
     message: "Wait for input is off and the Carry on nudge is switched off, so the colleague runs its next round with no message, at its own pace",
-    attributes: { "session.id": "correlate", "reply.mine": "flag" },
+    attributes: { "session.id": "correlate" },
     content: "correlated",
     file: "packages/core/src/session/runner/llm.ts",
   },
@@ -1947,6 +1965,18 @@ export const EVENTS = {
     content: "correlated",
     file: "packages/core/src/session/runner/llm.ts",
   },
+  "session.perplexity.sampled": {
+    level: "info",
+    message: "graded how perplexed the colleague is before its next reasoning block, from token probabilities and from asking it",
+    attributes: {
+      "session.id": "correlate",
+      "session.perplexity.grade": "id",
+      "session.perplexity.measured": "id",
+      "session.perplexity.assessed": "id",
+    },
+    content: "correlated",
+    file: "packages/core/src/session/runner/llm.ts",
+  },
   "session.nudge.claim.abandoned": {
     level: "warn",
     message: "a nudge check did not finish within its bound; the turn continued without this event's nudges",
@@ -2078,6 +2108,13 @@ export const EVENTS = {
     },
     content: "user",
     file: "packages/server/src/handlers/session.ts",
+  },
+  "session.reply.abandoned.continue": {
+    level: "info",
+    message: "a reply was left unfinished when the worker writing it stopped; on resuming, the colleague is told its own reply was interrupted and where it stops, so it carries on instead of mistaking it for someone else's words",
+    attributes: { "session.id": "correlate" },
+    content: "correlated",
+    file: "packages/core/src/session/runner/llm.ts",
   },
   "session.reply.cut.continue": {
     level: "info",

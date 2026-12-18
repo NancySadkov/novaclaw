@@ -356,6 +356,8 @@ export namespace Step {
       model: Model.Ref,
       snapshot: Schema.String.pipe(optional),
       prefixCache: SessionMessage.PrefixCacheObservation.pipe(optional),
+      contextWindow: Schema.Int.pipe(optional),
+      contextEstimate: Schema.Int.pipe(optional),
     },
   })
   export type Started = typeof Started.Type
@@ -367,7 +369,6 @@ export namespace Step {
       ...Base,
       assistantMessageID: SessionMessage.ID,
       finish: Schema.String,
-      cost: Schema.Finite,
       tokens: Schema.Struct({
         input: Schema.Finite,
         output: Schema.Finite,

@@ -9,6 +9,7 @@ export interface Kind {
   readonly felt: string
   readonly manner: Manner
   readonly action?: Action
+  readonly userOnly?: boolean
 }
 
 export const ACTIONS = ["hold", "release", "mute", "unmute"] as const
@@ -44,7 +45,9 @@ export const PALETTE: readonly Kind[] = [
 
 const BY_ID: ReadonlyMap<string, Kind> = new Map(PALETTE.map((kind) => [kind.id, kind]))
 
-export const VOCABULARY = PALETTE.map((kind) => kind.id).join(", ")
+export const vocabularyOf = (kinds: readonly Kind[]): string => kinds.map((kind) => kind.id).join(", ")
+
+export const offeredTo = (kinds: readonly Kind[]): readonly Kind[] => kinds.filter((kind) => kind.userOnly !== true)
 
 export const named = (raw: string): Kind | undefined =>
   BY_ID.get(

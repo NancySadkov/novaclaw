@@ -100,7 +100,6 @@ test("Core reuses the canonical shared schemas", async () => {
     [ModelV2.Ref, Model.Ref],
     [ModelV2.Family, Model.Family],
     [ModelV2.Capabilities, Model.Capabilities],
-    [ModelV2.Cost, Model.Cost],
     [ModelV2.Api, Model.Api],
     [ModelV2.Info, Model.Info],
     [ProviderV2.ID, Provider.ID],

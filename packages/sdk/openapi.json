@@ -2045,7 +2045,7 @@
         "security": [],
         "responses": {
           "200": {
-            "description": "Token, cost and tool usage across this instance's sessions, optionally windowed to the last N days",
+            "description": "Token and tool usage across this instance's sessions, optionally windowed to the last N days",
             "content": {
               "application/json": {
                 "schema": {
@@ -2055,9 +2055,6 @@
                       "type": "number"
                     },
                     "totalMessages": {
-                      "type": "number"
-                    },
-                    "totalCost": {
                       "type": "number"
                     },
                     "totalTokens": {
@@ -2132,9 +2129,6 @@
                             "required": ["input", "output", "reasoning", "cache"],
                             "additionalProperties": false
                           },
-                          "cost": {
-                            "type": "number"
-                          },
                           "typical": {
                             "type": "object",
                             "properties": {
@@ -2170,7 +2164,7 @@
                             "additionalProperties": false
                           }
                         },
-                        "required": ["messages", "tokens", "cost", "typical", "prefixCache"],
+                        "required": ["messages", "tokens", "typical", "prefixCache"],
                         "additionalProperties": false
                       }
                     },
@@ -2190,9 +2184,6 @@
                     "days": {
                       "type": "number"
                     },
-                    "costPerDay": {
-                      "type": "number"
-                    },
                     "tokensPerSession": {
                       "type": "number"
                     },
@@ -2203,18 +2194,16 @@
                   "required": [
                     "totalSessions",
                     "totalMessages",
-                    "totalCost",
                     "totalTokens",
                     "toolUsage",
                     "modelUsage",
                     "dateRange",
                     "days",
-                    "costPerDay",
                     "tokensPerSession",
                     "medianTokensPerSession"
                   ],
                   "additionalProperties": false,
-                  "description": "Token, cost and tool usage across this instance's sessions, optionally windowed to the last N days"
+                  "description": "Token and tool usage across this instance's sessions, optionally windowed to the last N days"
                 }
               }
             }
@@ -2233,7 +2222,7 @@
             "description": "Unauthorized"
           }
         },
-        "description": "Roll up sessions, messages, cost, tokens, per-model and per-tool usage. Reads every session's message list, so it is a report rather than a hot path.",
+        "description": "Roll up sessions, messages, tokens, per-model and per-tool usage. Reads every session's message list, so it is a report rather than a hot path.",
         "summary": "Usage summary",
         "x-codeSamples": [
           {
@@ -10427,6 +10416,9 @@
                     "name": {
                       "type": "string"
                     },
+                    "agent": {
+                      "type": "string"
+                    },
                     "birthdate": {
                       "type": "string"
                     },
@@ -10443,7 +10435,7 @@
                       "type": "boolean"
                     }
                   },
-                  "required": ["name", "shared", "hasSecretAnswer"],
+                  "required": ["name", "agent", "shared", "hasSecretAnswer"],
                   "additionalProperties": false
                 }
               }
@@ -10495,6 +10487,9 @@
                     "name": {
                       "type": "string"
                     },
+                    "agent": {
+                      "type": "string"
+                    },
                     "birthdate": {
                       "type": "string"
                     },
@@ -10511,7 +10506,7 @@
                       "type": "boolean"
                     }
                   },
-                  "required": ["name", "shared", "hasSecretAnswer"],
+                  "required": ["name", "agent", "shared", "hasSecretAnswer"],
                   "additionalProperties": false
                 }
               }
@@ -10538,7 +10533,7 @@
             }
           }
         },
-        "description": "Sets the birthdate (yyyy-mm-dd), the about text, and whether colleagues may read them with the profile tool. An empty or null value clears a fact. accountName is the full name on the operating-system account of the desktop client running on this server's computer, reported by that client; it names the operator only until they enter a name. Rename the operator through the owner colleague's config.",
+        "description": "Sets the birthdate (yyyy-mm-dd), the about text, and whether colleagues may read them with the profile tool. An empty or null value clears a fact. accountName is the full name on the operating-system account of the desktop client running on this server's computer, reported by that client; it names the operator only until they enter a name. Rename the operator through the owner colleague's config. agent hands the operator status to that colleague, or back to owner, the person; there is one operator per instance. The operator may write straight into any colleague's chat, as the person does, instead of asking through the chain of command.",
         "summary": "Change what the operator shares",
         "requestBody": {
           "content": {
@@ -10578,6 +10573,9 @@
                         "type": "null"
                       }
                     ]
+                  },
+                  "agent": {
+                    "type": "string"
                   }
                 },
                 "additionalProperties": false
@@ -10611,6 +10609,9 @@
                     "name": {
                       "type": "string"
                     },
+                    "agent": {
+                      "type": "string"
+                    },
                     "birthdate": {
                       "type": "string"
                     },
@@ -10627,7 +10628,7 @@
                       "type": "boolean"
                     }
                   },
-                  "required": ["name", "shared", "hasSecretAnswer"],
+                  "required": ["name", "agent", "shared", "hasSecretAnswer"],
                   "additionalProperties": false
                 }
               }
@@ -10699,6 +10700,9 @@
                     "name": {
                       "type": "string"
                     },
+                    "agent": {
+                      "type": "string"
+                    },
                     "birthdate": {
                       "type": "string"
                     },
@@ -10715,7 +10719,7 @@
                       "type": "boolean"
                     }
                   },
-                  "required": ["name", "shared", "hasSecretAnswer"],
+                  "required": ["name", "agent", "shared", "hasSecretAnswer"],
                   "additionalProperties": false
                 }
               }
@@ -10794,6 +10798,9 @@
                           },
                           "action": {
                             "type": "string"
+                          },
+                          "userOnly": {
+                            "type": "boolean"
                           },
                           "builtin": {
                             "type": "boolean"
@@ -10891,6 +10898,9 @@
                     "action": {
                       "type": "string"
                     },
+                    "userOnly": {
+                      "type": "boolean"
+                    },
                     "builtin": {
                       "type": "boolean"
                     },
@@ -10925,7 +10935,7 @@
             }
           }
         },
-        "description": "Saves a touch under this id: its emoji or a small picture (a png, jpeg, webp or gif data URL up to 128 KB), its label, how it is worded given (\"waves at you\") and felt (\"waved at you\") and its usual manner (gently, casually, sensually, intensely or roughly), and an optional action: hold, release, mute or unmute (empty for none). Changing a built-in touch keeps it on the palette with the changes; at most 64 touches of your own.",
+        "description": "Saves a touch under this id: its emoji or a small picture (a png, jpeg, webp or gif data URL up to 128 KB), its label, how it is worded given (\"waves at you\") and felt (\"waved at you\") and its usual manner (gently, casually, sensually, intensely or roughly), and an optional action: hold, release, mute or unmute (empty for none). A touch marked userOnly stays the operator's alone: colleagues are never offered it. Changing a built-in touch keeps it on the palette with the changes; at most 64 touches of your own.",
         "summary": "Make or change a touch",
         "requestBody": {
           "content": {
@@ -10953,6 +10963,9 @@
                   },
                   "action": {
                     "type": "string"
+                  },
+                  "userOnly": {
+                    "type": "boolean"
                   }
                 },
                 "additionalProperties": false
@@ -11164,64 +11177,10 @@
                           "servedModel": {
                             "type": "string"
                           },
-                          "trainedThrough": {
-                            "type": "string"
-                          },
                           "lastSleepDay": {
                             "type": "string"
                           },
-                          "experiencedUntil": {
-                            "type": "number"
-                          },
-                          "identity": {
-                            "type": "object",
-                            "properties": {
-                              "relation": {
-                                "type": "string"
-                              },
-                              "addressOperatorAs": {
-                                "type": "string"
-                              },
-                              "born": {
-                                "type": "string"
-                              },
-                              "goal": {
-                                "type": "string"
-                              },
-                              "reasoningStyle": {
-                                "type": "string"
-                              },
-                              "answerStyle": {
-                                "type": "string"
-                              }
-                            },
-                            "additionalProperties": false
-                          },
-                          "memoryBudget": {
-                            "type": "number"
-                          },
-                          "noThinkShare": {
-                            "type": "number"
-                          },
-                          "epochs": {
-                            "type": "number"
-                          },
-                          "eraseIdentity": {
-                            "type": "boolean"
-                          },
-                          "testAfter": {
-                            "type": "boolean"
-                          },
-                          "unlearn": {
-                            "type": "boolean"
-                          },
-                          "unlearnPhrases": {
-                            "type": "array",
-                            "items": {
-                              "type": "string"
-                            }
-                          },
-                          "datasetFile": {
+                          "genomeFile": {
                             "type": "string"
                           },
                           "hold": {
@@ -11236,23 +11195,10 @@
                           "baked": {
                             "type": "string"
                           },
-                          "persona": {
-                            "type": "object",
-                            "properties": {
-                              "file": {
-                                "type": "string"
-                              },
-                              "at": {
-                                "type": "number"
-                              }
-                            },
-                            "required": ["file", "at"],
-                            "additionalProperties": false
-                          },
                           "agentName": {
                             "type": "string"
                           },
-                          "datasetCheck": {
+                          "genomeCheck": {
                             "anyOf": [
                               {
                                 "type": "object",
@@ -11361,7 +11307,7 @@
                         },
                         "kind": {
                           "type": "string",
-                          "enum": ["priming", "nightly", "continue", "restore", "bake", "write", "test", "import"]
+                          "enum": ["priming", "nightly", "continue", "restore", "bake", "test", "import"]
                         },
                         "state": {
                           "type": "string",
@@ -11388,7 +11334,7 @@
                         "message": {
                           "type": "string"
                         },
-                        "dataset": {
+                        "epoch": {
                           "type": "string"
                         },
                         "examples": {
@@ -11413,12 +11359,6 @@
                           "type": "number"
                         },
                         "previousAdapter": {
-                          "type": "string"
-                        },
-                        "coversFrom": {
-                          "type": "string"
-                        },
-                        "coversTo": {
                           "type": "string"
                         },
                         "cancelRequested": {
@@ -11453,7 +11393,7 @@
                           },
                           "kind": {
                             "type": "string",
-                            "enum": ["priming", "nightly", "continue", "restore", "bake", "write", "test", "import"]
+                            "enum": ["priming", "nightly", "continue", "restore", "bake", "test", "import"]
                           },
                           "state": {
                             "type": "string",
@@ -11480,7 +11420,7 @@
                           "message": {
                             "type": "string"
                           },
-                          "dataset": {
+                          "epoch": {
                             "type": "string"
                           },
                           "examples": {
@@ -11505,12 +11445,6 @@
                             "type": "number"
                           },
                           "previousAdapter": {
-                            "type": "string"
-                          },
-                          "coversFrom": {
-                            "type": "string"
-                          },
-                          "coversTo": {
                             "type": "string"
                           },
                           "cancelRequested": {
@@ -11546,7 +11480,7 @@
                           },
                           "kind": {
                             "type": "string",
-                            "enum": ["priming", "nightly", "continue", "restore", "bake", "write", "test", "import"]
+                            "enum": ["priming", "nightly", "continue", "restore", "bake", "test", "import"]
                           },
                           "state": {
                             "type": "string",
@@ -11573,7 +11507,7 @@
                           "message": {
                             "type": "string"
                           },
-                          "dataset": {
+                          "epoch": {
                             "type": "string"
                           },
                           "examples": {
@@ -11598,12 +11532,6 @@
                             "type": "number"
                           },
                           "previousAdapter": {
-                            "type": "string"
-                          },
-                          "coversFrom": {
-                            "type": "string"
-                          },
-                          "coversTo": {
                             "type": "string"
                           },
                           "cancelRequested": {
@@ -12552,7 +12480,7 @@
             }
           }
         },
-        "description": "One of the colleague's adapters as a .nova-lora.zip: nova-lora.json (base model, adapter, who trained it, epochs, losses), dataset.jsonl (the exact training set its run sent to the GPU box, when it is still on this computer) and adapter.tar (the adapter's files from the GPU box). A backup, or a LoRA to load onto another colleague on the same base model.",
+        "description": "One of the colleague's adapters as a .nova-lora.zip: nova-lora.json (base model, adapter, who trained it, epochs, losses), epoch.jsonl (the exact epoch its run sent to the GPU box, when it is still on this computer) and adapter.tar (the adapter's files from the GPU box). A backup, or a LoRA to load onto another colleague on the same base model.",
         "summary": "Save a colleague's LoRA as a file",
         "x-codeSamples": [
           {
@@ -12608,7 +12536,7 @@
                         },
                         "kind": {
                           "type": "string",
-                          "enum": ["priming", "nightly", "continue", "restore", "bake", "write", "test", "import"]
+                          "enum": ["priming", "nightly", "continue", "restore", "bake", "test", "import"]
                         },
                         "state": {
                           "type": "string",
@@ -12635,7 +12563,7 @@
                         "message": {
                           "type": "string"
                         },
-                        "dataset": {
+                        "epoch": {
                           "type": "string"
                         },
                         "examples": {
@@ -12660,12 +12588,6 @@
                           "type": "number"
                         },
                         "previousAdapter": {
-                          "type": "string"
-                        },
-                        "coversFrom": {
-                          "type": "string"
-                        },
-                        "coversTo": {
                           "type": "string"
                         },
                         "cancelRequested": {
@@ -12712,7 +12634,7 @@
             }
           }
         },
-        "description": "Takes a .nova-lora.zip, as saved from any colleague trained on the same base model, stores its adapter on the GPU box under a new name, keeps its training set as that adapter's dataset, and serves it for this colleague. The adapter it replaces stays, so Undo puts it back.",
+        "description": "Takes a .nova-lora.zip, as saved from any colleague trained on the same base model, stores its adapter on the GPU box under a new name, keeps its epoch as that adapter's epoch, and serves it for this colleague. The adapter it replaces stays, so Undo puts it back.",
         "summary": "Load a LoRA file onto a colleague",
         "requestBody": {
           "content": {
@@ -13164,7 +13086,7 @@
                           },
                           "kind": {
                             "type": "string",
-                            "enum": ["priming", "nightly", "continue", "restore", "bake", "write", "test", "import"]
+                            "enum": ["priming", "nightly", "continue", "restore", "bake", "test", "import"]
                           },
                           "state": {
                             "type": "string",
@@ -13191,7 +13113,7 @@
                           "message": {
                             "type": "string"
                           },
-                          "dataset": {
+                          "epoch": {
                             "type": "string"
                           },
                           "examples": {
@@ -13216,12 +13138,6 @@
                             "type": "number"
                           },
                           "previousAdapter": {
-                            "type": "string"
-                          },
-                          "coversFrom": {
-                            "type": "string"
-                          },
-                          "coversTo": {
                             "type": "string"
                           },
                           "cancelRequested": {
@@ -13326,64 +13242,10 @@
                         "servedModel": {
                           "type": "string"
                         },
-                        "trainedThrough": {
-                          "type": "string"
-                        },
                         "lastSleepDay": {
                           "type": "string"
                         },
-                        "experiencedUntil": {
-                          "type": "number"
-                        },
-                        "identity": {
-                          "type": "object",
-                          "properties": {
-                            "relation": {
-                              "type": "string"
-                            },
-                            "addressOperatorAs": {
-                              "type": "string"
-                            },
-                            "born": {
-                              "type": "string"
-                            },
-                            "goal": {
-                              "type": "string"
-                            },
-                            "reasoningStyle": {
-                              "type": "string"
-                            },
-                            "answerStyle": {
-                              "type": "string"
-                            }
-                          },
-                          "additionalProperties": false
-                        },
-                        "memoryBudget": {
-                          "type": "number"
-                        },
-                        "noThinkShare": {
-                          "type": "number"
-                        },
-                        "epochs": {
-                          "type": "number"
-                        },
-                        "eraseIdentity": {
-                          "type": "boolean"
-                        },
-                        "testAfter": {
-                          "type": "boolean"
-                        },
-                        "unlearn": {
-                          "type": "boolean"
-                        },
-                        "unlearnPhrases": {
-                          "type": "array",
-                          "items": {
-                            "type": "string"
-                          }
-                        },
-                        "datasetFile": {
+                        "genomeFile": {
                           "type": "string"
                         },
                         "hold": {
@@ -13397,19 +13259,6 @@
                         },
                         "baked": {
                           "type": "string"
-                        },
-                        "persona": {
-                          "type": "object",
-                          "properties": {
-                            "file": {
-                              "type": "string"
-                            },
-                            "at": {
-                              "type": "number"
-                            }
-                          },
-                          "required": ["file", "at"],
-                          "additionalProperties": false
                         }
                       },
                       "required": ["agent", "model", "enabled"],
@@ -13446,7 +13295,7 @@
             }
           }
         },
-        "description": "Creates or changes one colleague's plan: the trainable model it trains on, the time of night it sleep-trains (like 03:00; null clears it), whether the plan is on, the identity facts its priming uses, and the memory budget: how many diary-memory examples a night may train on before the oldest are folded into summaries (null returns to the default). Fields left out keep their value.",
+        "description": "Creates or changes one colleague's plan: the trainable model it trains on, the time of night it sleep-trains (like 03:00; null clears it), whether the plan is on, epochs, the share of answers without thinking, and the opt-in levers (erase identity, test after, unlearn). Fields left out keep their value.",
         "summary": "Set a colleague's training plan",
         "requestBody": {
           "content": {
@@ -13469,75 +13318,6 @@
                   },
                   "enabled": {
                     "type": "boolean"
-                  },
-                  "identity": {
-                    "type": "object",
-                    "properties": {
-                      "relation": {
-                        "type": "string"
-                      },
-                      "addressOperatorAs": {
-                        "type": "string"
-                      },
-                      "born": {
-                        "type": "string"
-                      },
-                      "goal": {
-                        "type": "string"
-                      },
-                      "reasoningStyle": {
-                        "type": "string"
-                      },
-                      "answerStyle": {
-                        "type": "string"
-                      }
-                    },
-                    "additionalProperties": false
-                  },
-                  "memoryBudget": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "noThinkShare": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "epochs": {
-                    "anyOf": [
-                      {
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "eraseIdentity": {
-                    "type": "boolean"
-                  },
-                  "testAfter": {
-                    "type": "boolean"
-                  },
-                  "unlearn": {
-                    "type": "boolean"
-                  },
-                  "unlearnPhrases": {
-                    "type": "array",
-                    "items": {
-                      "type": "string"
-                    }
                   }
                 },
                 "additionalProperties": false
@@ -13644,7 +13424,7 @@
                         },
                         "kind": {
                           "type": "string",
-                          "enum": ["priming", "nightly", "continue", "restore", "bake", "write", "test", "import"]
+                          "enum": ["priming", "nightly", "continue", "restore", "bake", "test", "import"]
                         },
                         "state": {
                           "type": "string",
@@ -13671,7 +13451,7 @@
                         "message": {
                           "type": "string"
                         },
-                        "dataset": {
+                        "epoch": {
                           "type": "string"
                         },
                         "examples": {
@@ -13696,12 +13476,6 @@
                           "type": "number"
                         },
                         "previousAdapter": {
-                          "type": "string"
-                        },
-                        "coversFrom": {
-                          "type": "string"
-                        },
-                        "coversTo": {
                           "type": "string"
                         },
                         "cancelRequested": {
@@ -13750,7 +13524,7 @@
             }
           }
         },
-        "description": "Starts a priming run (personality) or a nightly run (the diary since the last one) for a colleague with a plan, or a continue run: adapter names an earlier run's adapter, which trains `epochs` more epochs on the chosen dataset. epochs (1 to 50) overrides the plan's for this run. Only one run happens at a time; a start that cannot happen is refused with the reason.",
+        "description": "Starts a priming run (the first adapter) or a nightly run (the next one) for a colleague with a plan, or a continue run: adapter names an earlier run's adapter, which trains `epochs` more epochs on the epoch linked from the chosen genome. epochs (1 to 50) overrides the plan's for this run. Only one run happens at a time; a start that cannot happen is refused with the reason.",
         "summary": "Train a colleague now",
         "requestBody": {
           "content": {
@@ -13763,23 +13537,7 @@
                   },
                   "kind": {
                     "type": "string",
-                    "enum": ["priming", "nightly", "continue", "restore", "bake", "write", "test", "import"]
-                  },
-                  "materials": {
-                    "type": "array",
-                    "items": {
-                      "type": "object",
-                      "properties": {
-                        "topic": {
-                          "type": "string"
-                        },
-                        "text": {
-                          "type": "string"
-                        }
-                      },
-                      "required": ["topic", "text"],
-                      "additionalProperties": false
-                    }
+                    "enum": ["priming", "nightly", "continue", "restore", "bake", "test", "import"]
                   },
                   "adapter": {
                     "type": "string"
@@ -13948,9 +13706,6 @@
                               },
                               "trained": {
                                 "type": "number"
-                              },
-                              "coversTo": {
-                                "type": "string"
                               }
                             },
                             "required": ["name", "run", "trained"],
@@ -14053,7 +13808,7 @@
                         },
                         "kind": {
                           "type": "string",
-                          "enum": ["priming", "nightly", "continue", "restore", "bake", "write", "test", "import"]
+                          "enum": ["priming", "nightly", "continue", "restore", "bake", "test", "import"]
                         },
                         "state": {
                           "type": "string",
@@ -14080,7 +13835,7 @@
                         "message": {
                           "type": "string"
                         },
-                        "dataset": {
+                        "epoch": {
                           "type": "string"
                         },
                         "examples": {
@@ -14105,12 +13860,6 @@
                           "type": "number"
                         },
                         "previousAdapter": {
-                          "type": "string"
-                        },
-                        "coversFrom": {
-                          "type": "string"
-                        },
-                        "coversTo": {
                           "type": "string"
                         },
                         "cancelRequested": {
@@ -14307,559 +14056,10 @@
         ]
       }
     },
-    "/api/train/persona/{agentID}": {
-      "get": {
-        "tags": ["train"],
-        "operationId": "v2.train.persona.export",
-        "parameters": [
-          {
-            "name": "agentID",
-            "in": "path",
-            "schema": {
-              "type": "string"
-            },
-            "required": true
-          }
-        ],
-        "security": [],
-        "responses": {
-          "200": {
-            "description": "Success",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "persona": {
-                      "type": "object",
-                      "properties": {
-                        "format": {
-                          "type": "string"
-                        },
-                        "name": {
-                          "type": "string"
-                        },
-                        "exported": {
-                          "type": "number"
-                        },
-                        "description": {
-                          "type": "string"
-                        },
-                        "system_prompt": {
-                          "type": "string"
-                        },
-                        "identity": {
-                          "type": "object",
-                          "properties": {
-                            "relation": {
-                              "type": "string"
-                            },
-                            "addressOperatorAs": {
-                              "type": "string"
-                            },
-                            "born": {
-                              "type": "string"
-                            },
-                            "goal": {
-                              "type": "string"
-                            },
-                            "reasoningStyle": {
-                              "type": "string"
-                            },
-                            "answerStyle": {
-                              "type": "string"
-                            }
-                          },
-                          "additionalProperties": false
-                        },
-                        "memoryBudget": {
-                          "type": "number"
-                        },
-                        "tools": {
-                          "type": "array",
-                          "items": {
-                            "type": "object",
-                            "properties": {
-                              "type": {
-                                "type": "string",
-                                "enum": ["function"]
-                              },
-                              "function": {
-                                "type": "object",
-                                "properties": {
-                                  "name": {
-                                    "type": "string"
-                                  },
-                                  "description": {
-                                    "type": "string"
-                                  },
-                                  "parameters": {
-                                    "type": "object"
-                                  }
-                                },
-                                "required": ["name", "parameters"],
-                                "additionalProperties": false
-                              }
-                            },
-                            "required": ["type", "function"],
-                            "additionalProperties": false
-                          }
-                        },
-                        "conversations": {
-                          "type": "array",
-                          "items": {
-                            "type": "object",
-                            "properties": {
-                              "system": {
-                                "type": "string"
-                              },
-                              "messages": {
-                                "type": "array",
-                                "items": {
-                                  "type": "object",
-                                  "properties": {
-                                    "role": {
-                                      "type": "string",
-                                      "enum": ["user", "assistant", "tool"]
-                                    },
-                                    "content": {
-                                      "type": "string"
-                                    },
-                                    "reasoning_content": {
-                                      "type": "string"
-                                    },
-                                    "tool_calls": {
-                                      "type": "array",
-                                      "items": {
-                                        "type": "object",
-                                        "properties": {
-                                          "type": {
-                                            "type": "string",
-                                            "enum": ["function"]
-                                          },
-                                          "function": {
-                                            "type": "object",
-                                            "properties": {
-                                              "name": {
-                                                "type": "string"
-                                              },
-                                              "arguments": {
-                                                "type": "object"
-                                              }
-                                            },
-                                            "required": ["name", "arguments"],
-                                            "additionalProperties": false
-                                          }
-                                        },
-                                        "required": ["type", "function"],
-                                        "additionalProperties": false
-                                      }
-                                    },
-                                    "learn": {
-                                      "type": "boolean",
-                                      "enum": [false]
-                                    }
-                                  },
-                                  "required": ["role", "content"],
-                                  "additionalProperties": false
-                                }
-                              },
-                              "tools": {
-                                "type": "array",
-                                "items": {
-                                  "type": "object",
-                                  "properties": {
-                                    "type": {
-                                      "type": "string",
-                                      "enum": ["function"]
-                                    },
-                                    "function": {
-                                      "type": "object",
-                                      "properties": {
-                                        "name": {
-                                          "type": "string"
-                                        },
-                                        "description": {
-                                          "type": "string"
-                                        },
-                                        "parameters": {
-                                          "type": "object"
-                                        }
-                                      },
-                                      "required": ["name", "parameters"],
-                                      "additionalProperties": false
-                                    }
-                                  },
-                                  "required": ["type", "function"],
-                                  "additionalProperties": false
-                                }
-                              }
-                            },
-                            "required": ["messages"],
-                            "additionalProperties": false
-                          }
-                        },
-                        "memories": {
-                          "type": "array",
-                          "items": {
-                            "type": "object",
-                            "properties": {
-                              "kind": {
-                                "type": "string",
-                                "enum": ["night", "folded"]
-                              },
-                              "fromDay": {
-                                "type": "string"
-                              },
-                              "toDay": {
-                                "type": "string"
-                              },
-                              "examples": {
-                                "type": "array",
-                                "items": {
-                                  "type": "object",
-                                  "properties": {
-                                    "system": {
-                                      "type": "string"
-                                    },
-                                    "messages": {
-                                      "type": "array",
-                                      "items": {
-                                        "type": "object",
-                                        "properties": {
-                                          "role": {
-                                            "type": "string",
-                                            "enum": ["user", "assistant", "tool"]
-                                          },
-                                          "content": {
-                                            "type": "string"
-                                          },
-                                          "reasoning_content": {
-                                            "type": "string"
-                                          },
-                                          "tool_calls": {
-                                            "type": "array",
-                                            "items": {
-                                              "type": "object",
-                                              "properties": {
-                                                "type": {
-                                                  "type": "string",
-                                                  "enum": ["function"]
-                                                },
-                                                "function": {
-                                                  "type": "object",
-                                                  "properties": {
-                                                    "name": {
-                                                      "type": "string"
-                                                    },
-                                                    "arguments": {
-                                                      "type": "object"
-                                                    }
-                                                  },
-                                                  "required": ["name", "arguments"],
-                                                  "additionalProperties": false
-                                                }
-                                              },
-                                              "required": ["type", "function"],
-                                              "additionalProperties": false
-                                            }
-                                          },
-                                          "learn": {
-                                            "type": "boolean",
-                                            "enum": [false]
-                                          }
-                                        },
-                                        "required": ["role", "content"],
-                                        "additionalProperties": false
-                                      }
-                                    },
-                                    "tools": {
-                                      "type": "array",
-                                      "items": {
-                                        "type": "object",
-                                        "properties": {
-                                          "type": {
-                                            "type": "string",
-                                            "enum": ["function"]
-                                          },
-                                          "function": {
-                                            "type": "object",
-                                            "properties": {
-                                              "name": {
-                                                "type": "string"
-                                              },
-                                              "description": {
-                                                "type": "string"
-                                              },
-                                              "parameters": {
-                                                "type": "object"
-                                              }
-                                            },
-                                            "required": ["name", "parameters"],
-                                            "additionalProperties": false
-                                          }
-                                        },
-                                        "required": ["type", "function"],
-                                        "additionalProperties": false
-                                      }
-                                    }
-                                  },
-                                  "required": ["messages"],
-                                  "additionalProperties": false
-                                }
-                              },
-                              "edits": {
-                                "type": "array",
-                                "items": {
-                                  "type": "object",
-                                  "properties": {
-                                    "key": {
-                                      "type": "string"
-                                    },
-                                    "text": {
-                                      "type": "string"
-                                    },
-                                    "drop": {
-                                      "type": "boolean"
-                                    }
-                                  },
-                                  "required": ["key"],
-                                  "additionalProperties": false
-                                }
-                              }
-                            },
-                            "required": ["kind", "fromDay", "toDay", "examples"],
-                            "additionalProperties": false
-                          }
-                        },
-                        "dataset": {
-                          "type": "array",
-                          "items": {
-                            "type": "object",
-                            "properties": {
-                              "system": {
-                                "type": "string"
-                              },
-                              "messages": {
-                                "type": "array",
-                                "items": {
-                                  "type": "object",
-                                  "properties": {
-                                    "role": {
-                                      "type": "string",
-                                      "enum": ["user", "assistant", "tool"]
-                                    },
-                                    "content": {
-                                      "type": "string"
-                                    },
-                                    "reasoning_content": {
-                                      "type": "string"
-                                    },
-                                    "tool_calls": {
-                                      "type": "array",
-                                      "items": {
-                                        "type": "object",
-                                        "properties": {
-                                          "type": {
-                                            "type": "string",
-                                            "enum": ["function"]
-                                          },
-                                          "function": {
-                                            "type": "object",
-                                            "properties": {
-                                              "name": {
-                                                "type": "string"
-                                              },
-                                              "arguments": {
-                                                "type": "object"
-                                              }
-                                            },
-                                            "required": ["name", "arguments"],
-                                            "additionalProperties": false
-                                          }
-                                        },
-                                        "required": ["type", "function"],
-                                        "additionalProperties": false
-                                      }
-                                    },
-                                    "learn": {
-                                      "type": "boolean",
-                                      "enum": [false]
-                                    }
-                                  },
-                                  "required": ["role", "content"],
-                                  "additionalProperties": false
-                                }
-                              },
-                              "tools": {
-                                "type": "array",
-                                "items": {
-                                  "type": "object",
-                                  "properties": {
-                                    "type": {
-                                      "type": "string",
-                                      "enum": ["function"]
-                                    },
-                                    "function": {
-                                      "type": "object",
-                                      "properties": {
-                                        "name": {
-                                          "type": "string"
-                                        },
-                                        "description": {
-                                          "type": "string"
-                                        },
-                                        "parameters": {
-                                          "type": "object"
-                                        }
-                                      },
-                                      "required": ["name", "parameters"],
-                                      "additionalProperties": false
-                                    }
-                                  },
-                                  "required": ["type", "function"],
-                                  "additionalProperties": false
-                                }
-                              }
-                            },
-                            "required": ["messages"],
-                            "additionalProperties": false
-                          }
-                        }
-                      },
-                      "required": ["format", "name", "exported", "conversations", "memories"],
-                      "additionalProperties": false
-                    }
-                  },
-                  "additionalProperties": false
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "InvalidRequestError",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/InvalidRequestError"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "UnauthorizedError",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/UnauthorizedError"
-                }
-              }
-            }
-          }
-        },
-        "description": "Everything this colleague is trained on, as a file to archive or share: its identity and styles, its conversations, every memory set, and the exact training set of its last successful run. Training sets work with any base model; trained adapters do not. Absent when the colleague has no plan.",
-        "summary": "Export a colleague's persona",
-        "x-codeSamples": [
-          {
-            "lang": "js",
-            "source": "import { createNovaclawClient } from \"@novaclaw/sdk\n\nconst client = createNovaclawClient()\nawait client.v2.train.persona.export({\n  ...\n})"
-          }
-        ]
-      },
+    "/api/train/genome/{agentID}": {
       "put": {
         "tags": ["train"],
-        "operationId": "v2.train.persona.import",
-        "parameters": [
-          {
-            "name": "agentID",
-            "in": "path",
-            "schema": {
-              "type": "string"
-            },
-            "required": true
-          }
-        ],
-        "security": [],
-        "responses": {
-          "200": {
-            "description": "Success",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "ok": {
-                      "type": "boolean"
-                    },
-                    "conversations": {
-                      "type": "number"
-                    },
-                    "memories": {
-                      "type": "number"
-                    },
-                    "error": {
-                      "type": "string"
-                    }
-                  },
-                  "required": ["ok"],
-                  "additionalProperties": false
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "InvalidRequestError",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/InvalidRequestError"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "UnauthorizedError",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/UnauthorizedError"
-                }
-              }
-            }
-          }
-        },
-        "description": "Replaces this colleague's conversations and memory sets with the ones in a persona file (the old ones are kept as history); its identity and styles are merged into the plan. The next run trains on them from the pipeline's base model. A file holding only a training set is taken as the conversations. file is the name of the file it came from; the plan keeps it and the time of import, so the owner can see that the imported conversations, not the written ones, are what the next run trains.",
-        "summary": "Import a persona into a colleague",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "persona": {},
-                  "file": {
-                    "type": "string"
-                  }
-                },
-                "required": ["persona"],
-                "additionalProperties": false
-              }
-            }
-          },
-          "required": true
-        },
-        "x-codeSamples": [
-          {
-            "lang": "js",
-            "source": "import { createNovaclawClient } from \"@novaclaw/sdk\n\nconst client = createNovaclawClient()\nawait client.v2.train.persona.import({\n  ...\n})"
-          }
-        ]
-      }
-    },
-    "/api/train/dataset/{agentID}": {
-      "put": {
-        "tags": ["train"],
-        "operationId": "v2.train.dataset.choose",
+        "operationId": "v2.train.genome.choose",
         "parameters": [
           {
             "name": "agentID",
@@ -14922,8 +14122,8 @@
             }
           }
         },
-        "description": "Names a file on the machine running NovaClaw. Every training run sends this file to the GPU box, with its variables expanded. Only the dataset editor writes it; if it disappears training refuses until another is chosen.",
-        "summary": "Choose the dataset file a colleague trains from",
+        "description": "Names a genome file on the machine running NovaClaw. Every training run links it into an epoch, the flat set of conversations sent to the GPU box. If the file disappears, training refuses until another is chosen. A colleague with no training plan gets one here, on its own model when that is trainable, else the first trainable model.",
+        "summary": "Choose the genome a colleague trains from",
         "requestBody": {
           "content": {
             "application/json": {
@@ -14944,15 +14144,15 @@
         "x-codeSamples": [
           {
             "lang": "js",
-            "source": "import { createNovaclawClient } from \"@novaclaw/sdk\n\nconst client = createNovaclawClient()\nawait client.v2.train.dataset.choose({\n  ...\n})"
+            "source": "import { createNovaclawClient } from \"@novaclaw/sdk\n\nconst client = createNovaclawClient()\nawait client.v2.train.genome.choose({\n  ...\n})"
           }
         ]
       }
     },
-    "/api/train/dataset/{agentID}/document": {
+    "/api/train/genome/{agentID}/document": {
       "get": {
         "tags": ["train"],
-        "operationId": "v2.train.dataset.document",
+        "operationId": "v2.train.genome.document",
         "parameters": [
           {
             "name": "agentID",
@@ -14982,12 +14182,6 @@
                       "type": "string"
                     },
                     "document": {},
-                    "agentName": {
-                      "type": "string"
-                    },
-                    "userName": {
-                      "type": "string"
-                    },
                     "error": {
                       "type": "string"
                     }
@@ -15019,18 +14213,18 @@
             }
           }
         },
-        "description": "The chosen persona file exactly as stored, unknown fields included. With no file chosen it is a new, empty dataset named after the colleague and the operator; a JSONL or list file comes back converted, with convertedFrom naming it, and is saved as a new persona file.",
-        "summary": "Open a colleague's dataset for editing",
+        "description": "The chosen genome as stored. With none chosen it is a new genome with an identity and a skills section, whose YOU and MATE variables hold the colleague's and the operator's names. A persona, JSONL or list file comes back converted, with convertedFrom naming it, and is saved as a new genome file.",
+        "summary": "Open a colleague's genome for editing",
         "x-codeSamples": [
           {
             "lang": "js",
-            "source": "import { createNovaclawClient } from \"@novaclaw/sdk\n\nconst client = createNovaclawClient()\nawait client.v2.train.dataset.document({\n  ...\n})"
+            "source": "import { createNovaclawClient } from \"@novaclaw/sdk\n\nconst client = createNovaclawClient()\nawait client.v2.train.genome.document({\n  ...\n})"
           }
         ]
       },
       "put": {
         "tags": ["train"],
-        "operationId": "v2.train.dataset.save",
+        "operationId": "v2.train.genome.save",
         "parameters": [
           {
             "name": "agentID",
@@ -15093,8 +14287,8 @@
             }
           }
         },
-        "description": "Writes the dataset to the chosen persona file, or to a new persona file in NovaClaw's data folder that becomes the chosen one. It is saved even when it cannot train yet; problem then says why, after its variables are expanded the way training expands them.",
-        "summary": "Save a colleague's edited dataset",
+        "description": "Writes the genome into the chosen genome folder: _genome.json for the header every gene shares and one <id>.json per gene, rewriting only the files that changed and removing genes no longer in it. With no folder chosen yet, or a zip or single file chosen, it becomes a new folder in NovaClaw's data folder that becomes the chosen one. It is saved even when it cannot train yet; problem then says why, as linking finds it.",
+        "summary": "Save a colleague's edited genome",
         "requestBody": {
           "content": {
             "application/json": {
@@ -15113,15 +14307,336 @@
         "x-codeSamples": [
           {
             "lang": "js",
-            "source": "import { createNovaclawClient } from \"@novaclaw/sdk\n\nconst client = createNovaclawClient()\nawait client.v2.train.dataset.save({\n  ...\n})"
+            "source": "import { createNovaclawClient } from \"@novaclaw/sdk\n\nconst client = createNovaclawClient()\nawait client.v2.train.genome.save({\n  ...\n})"
           }
         ]
       }
     },
-    "/api/train/dataset/{agentID}/example": {
+    "/api/train/genome/{agentID}/open": {
       "post": {
         "tags": ["train"],
-        "operationId": "v2.train.dataset.example",
+        "operationId": "v2.train.genome.open",
+        "parameters": [
+          {
+            "name": "agentID",
+            "in": "path",
+            "schema": {
+              "type": "string"
+            },
+            "required": true
+          }
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "file": {
+                      "type": "string"
+                    },
+                    "convertedFrom": {
+                      "type": "string"
+                    },
+                    "document": {},
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["ok"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "InvalidRequestError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedError"
+                }
+              }
+            }
+          }
+        },
+        "description": "Opens any genome, persona, JSONL or list file on this machine without choosing it, so the editor can copy sections out of it or pick it as the partner of a recombination.",
+        "summary": "Read another genome file",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "file": {
+                    "type": "string"
+                  }
+                },
+                "required": ["file"],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": true
+        },
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createNovaclawClient } from \"@novaclaw/sdk\n\nconst client = createNovaclawClient()\nawait client.v2.train.genome.open({\n  ...\n})"
+          }
+        ]
+      }
+    },
+    "/api/train/genome/{agentID}/description": {
+      "get": {
+        "tags": ["train"],
+        "operationId": "v2.train.genome.description",
+        "parameters": [
+          {
+            "name": "agentID",
+            "in": "path",
+            "schema": {
+              "type": "string"
+            },
+            "required": true
+          }
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "file": {
+                      "type": "string"
+                    },
+                    "description": {
+                      "type": "string"
+                    },
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["ok"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "InvalidRequestError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedError"
+                }
+              }
+            }
+          }
+        },
+        "description": "The description of the colleague's chosen genome with its variables expanded the way linking expands them. Train shows it before a run starts, so the operator reads exactly what they agree to. Absent when the genome has none; error when it cannot be linked.",
+        "summary": "Read the chosen genome's description, as training will see it",
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createNovaclawClient } from \"@novaclaw/sdk\n\nconst client = createNovaclawClient()\nawait client.v2.train.genome.description({\n  ...\n})"
+          }
+        ]
+      }
+    },
+    "/api/train/genome/{agentID}/parts": {
+      "put": {
+        "tags": ["train"],
+        "operationId": "v2.train.genome.parts",
+        "parameters": [
+          {
+            "name": "agentID",
+            "in": "path",
+            "schema": {
+              "type": "string"
+            },
+            "required": true
+          }
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "file": {
+                      "type": "string"
+                    },
+                    "examples": {
+                      "type": "number"
+                    },
+                    "problem": {
+                      "type": "string"
+                    },
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["ok"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "InvalidRequestError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedError"
+                }
+              }
+            }
+          }
+        },
+        "description": "header replaces _genome.json; each of genes, a section with its id, is written to <id>.json; each id in removed deletes that gene. The rest of the folder is left untouched. Refused until the chosen genome is a folder.",
+        "summary": "Save only the changed genes or header of a colleague's genome folder",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "header": {},
+                  "genes": {
+                    "type": "array"
+                  },
+                  "removed": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": true
+        },
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createNovaclawClient } from \"@novaclaw/sdk\n\nconst client = createNovaclawClient()\nawait client.v2.train.genome.parts({\n  ...\n})"
+          }
+        ]
+      }
+    },
+    "/api/train/genome/{agentID}/zip": {
+      "get": {
+        "tags": ["train"],
+        "operationId": "v2.train.genome.zip",
+        "parameters": [
+          {
+            "name": "agentID",
+            "in": "path",
+            "schema": {
+              "type": "string"
+            },
+            "required": true
+          }
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "InvalidRequestError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedError"
+                }
+              }
+            }
+          }
+        },
+        "description": "The chosen genome as a .genome.zip holding _genome.json and one <id>.json per gene, to keep or to open on another NovaClaw.",
+        "summary": "Save a colleague's genome as a zip",
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createNovaclawClient } from \"@novaclaw/sdk\n\nconst client = createNovaclawClient()\nawait client.v2.train.genome.zip({\n  ...\n})"
+          }
+        ]
+      }
+    },
+    "/api/train/genome/{agentID}/example": {
+      "post": {
+        "tags": ["train"],
+        "operationId": "v2.train.genome.example",
         "parameters": [
           {
             "name": "agentID",
@@ -15178,12 +14693,371 @@
             }
           }
         },
-        "description": "Writes a starter persona file with one conversation, so the operator has something to edit. Never overwrites an example that already exists.",
-        "summary": "Save an example dataset to edit",
+        "description": "Writes a starter genome with an identity section and a tool-calling skills section, so the operator has something to edit. Never overwrites an example that already exists.",
+        "summary": "Save an example genome to edit",
         "x-codeSamples": [
           {
             "lang": "js",
-            "source": "import { createNovaclawClient } from \"@novaclaw/sdk\n\nconst client = createNovaclawClient()\nawait client.v2.train.dataset.example({\n  ...\n})"
+            "source": "import { createNovaclawClient } from \"@novaclaw/sdk\n\nconst client = createNovaclawClient()\nawait client.v2.train.genome.example({\n  ...\n})"
+          }
+        ]
+      }
+    },
+    "/api/train/genome/{agentID}/import": {
+      "put": {
+        "tags": ["train"],
+        "operationId": "v2.train.genome.import",
+        "parameters": [
+          {
+            "name": "agentID",
+            "in": "path",
+            "schema": {
+              "type": "string"
+            },
+            "required": true
+          }
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "file": {
+                      "type": "string"
+                    },
+                    "examples": {
+                      "type": "number"
+                    },
+                    "problem": {
+                      "type": "string"
+                    },
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["ok"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "InvalidRequestError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedError"
+                }
+              }
+            }
+          }
+        },
+        "description": "Takes the text of a genome, persona, JSONL or list file as source, or a genome zip as base64 in zip, saves it as a new genome folder in NovaClaw's data folder and chooses it. file is the name it came from, quoted in any error.",
+        "summary": "Import a genome into a colleague",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "source": {
+                    "type": "string"
+                  },
+                  "zip": {
+                    "type": "string"
+                  },
+                  "file": {
+                    "type": "string"
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": true
+        },
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createNovaclawClient } from \"@novaclaw/sdk\n\nconst client = createNovaclawClient()\nawait client.v2.train.genome.import({\n  ...\n})"
+          }
+        ]
+      }
+    },
+    "/api/train/genome/{agentID}/epoch": {
+      "post": {
+        "tags": ["train"],
+        "operationId": "v2.train.genome.epoch",
+        "parameters": [
+          {
+            "name": "agentID",
+            "in": "path",
+            "schema": {
+              "type": "string"
+            },
+            "required": true
+          }
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "examples": {
+                      "type": "number"
+                    },
+                    "spliced": {
+                      "type": "number"
+                    },
+                    "duplicates": {
+                      "type": "number"
+                    },
+                    "withoutThinking": {
+                      "type": "number"
+                    },
+                    "byModel": {
+                      "type": "number"
+                    },
+                    "germline": {
+                      "type": "number"
+                    },
+                    "sections": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "title": {
+                            "type": "string"
+                          },
+                          "kind": {
+                            "type": "string"
+                          },
+                          "on": {
+                            "type": "boolean"
+                          },
+                          "conversations": {
+                            "type": "number"
+                          },
+                          "linked": {
+                            "type": "number"
+                          }
+                        },
+                        "required": ["id", "title", "kind", "on", "conversations", "linked"],
+                        "additionalProperties": false
+                      }
+                    },
+                    "warnings": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "level": {
+                            "type": "string",
+                            "enum": ["info", "weak", "strong"]
+                          },
+                          "text": {
+                            "type": "string"
+                          }
+                        },
+                        "required": ["level", "text"],
+                        "additionalProperties": false
+                      }
+                    },
+                    "jsonl": {
+                      "type": "string"
+                    },
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["ok"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "InvalidRequestError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedError"
+                }
+              }
+            }
+          }
+        },
+        "description": "Links the given genome, or the chosen one, exactly as a training run would: variables expanded for date (YYYY-MM-DD, today when absent), sections that are off left out, weights applied, identity exchanges spliced into tasks at the splice share, copies without thinking added, all shuffled by seed. Returns the counts per section, warnings, and the epoch itself as JSONL, which is what the trainer receives.",
+        "summary": "Preview the epoch a genome links into",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "document": {},
+                  "seed": {
+                    "type": "number"
+                  },
+                  "date": {
+                    "type": "string"
+                  },
+                  "splice": {
+                    "type": "number"
+                  },
+                  "noThink": {
+                    "type": "number"
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": true
+        },
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createNovaclawClient } from \"@novaclaw/sdk\n\nconst client = createNovaclawClient()\nawait client.v2.train.genome.epoch({\n  ...\n})"
+          }
+        ]
+      }
+    },
+    "/api/train/genome/{agentID}/recombine": {
+      "post": {
+        "tags": ["train"],
+        "operationId": "v2.train.genome.recombine",
+        "parameters": [
+          {
+            "name": "agentID",
+            "in": "path",
+            "schema": {
+              "type": "string"
+            },
+            "required": true
+          }
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "file": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "generation": {
+                      "type": "number"
+                    },
+                    "conversations": {
+                      "type": "number"
+                    },
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["ok"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "InvalidRequestError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedError"
+                }
+              }
+            }
+          }
+        },
+        "description": "Recombines the chosen genome with the partner genome file into a new genome for a child called name. Germline sections keep every conversation of both parents; a skill comes whole from one parent; other sections take each conversation from either parent; lineage records both parents. The child is only written to a new file: nothing trains on it, and no colleague uses it, until the operator chooses it.",
+        "summary": "Make a child genome from this colleague's genome and a partner",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "partner": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "seed": {
+                    "type": "number"
+                  }
+                },
+                "required": ["partner", "name"],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": true
+        },
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createNovaclawClient } from \"@novaclaw/sdk\n\nconst client = createNovaclawClient()\nawait client.v2.train.genome.recombine({\n  ...\n})"
           }
         ]
       }
@@ -15225,7 +15099,7 @@
                         },
                         "kind": {
                           "type": "string",
-                          "enum": ["priming", "nightly", "continue", "restore", "bake", "write", "test", "import"]
+                          "enum": ["priming", "nightly", "continue", "restore", "bake", "test", "import"]
                         },
                         "state": {
                           "type": "string",
@@ -15252,7 +15126,7 @@
                         "message": {
                           "type": "string"
                         },
-                        "dataset": {
+                        "epoch": {
                           "type": "string"
                         },
                         "examples": {
@@ -15277,12 +15151,6 @@
                           "type": "number"
                         },
                         "previousAdapter": {
-                          "type": "string"
-                        },
-                        "coversFrom": {
-                          "type": "string"
-                        },
-                        "coversTo": {
                           "type": "string"
                         },
                         "cancelRequested": {
@@ -15996,7 +15864,7 @@
             }
           }
         },
-        "description": "Every page of this colleague's diary, oldest day first: one page per day, each line written with ~remember~ or by compaction and kept with its time of day, as one json document that agent.diary.import takes back. The diary belongs to the colleague, not to a chat: it outlasts Clear chat and compaction, and goes only when the colleague is retired or it is erased.",
+        "description": "Every page of this colleague's diary, oldest day first: one page per day, each line extracted from the chat before a compaction and kept with its time of day, as one json document that agent.diary.import takes back. The diary belongs to the colleague, not to a chat: it outlasts Clear chat and compaction, and goes only when the colleague is retired or it is erased.",
         "summary": "A colleague's whole diary",
         "x-codeSamples": [
           {
@@ -16090,7 +15958,7 @@
             }
           }
         },
-        "description": "Replaces this colleague's whole diary with the pages of an exported file. A page that is not a real date, is empty, is longer than the colleague's page length, or repeats a day is skipped and counted.",
+        "description": "Replaces this colleague's whole diary with the pages of an exported file. A page that is not a real date, is empty, or repeats a day is skipped and counted.",
         "summary": "Replace a colleague's diary",
         "requestBody": {
           "content": {
@@ -21399,7 +21267,7 @@
             }
           }
         },
-        "description": "The whole chat as one conversation of a persona file, in the shape a training set holds: what the colleague saw, as it saw it, with its reasoning apart from its words and each visceral's outcome in the turn the harness wrote it. Tool calls the harness made, such as a sensation, are kept as context and not learned. The file opens in the dataset editor and imports like any persona.",
+        "description": "The whole chat as one conversation of a genome, in the shape an epoch holds: what the colleague saw, as it saw it, with its reasoning apart from its words and each visceral's outcome in the turn the harness wrote it. Tool calls the harness made, such as a sensation, are kept as context and not learned. The file opens in the genome editor and imports into any genome.",
         "summary": "Export this chat as a training conversation",
         "x-codeSamples": [
           {
@@ -30908,6 +30776,10 @@
           "priority": {
             "type": "string",
             "description": "Task priority; any string. Canonical: high, medium, low."
+          },
+          "started": {
+            "type": "string",
+            "description": "Local time the item was first written, YYYY-MM-DDThh:mm:ss"
           }
         },
         "required": ["content", "status", "priority"],
@@ -31205,6 +31077,23 @@
                   }
                 },
                 "required": ["startedAt", "phases", "providerAttempts"],
+                "additionalProperties": false
+              },
+              "writing": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "target": {
+                    "type": "string"
+                  },
+                  "chars": {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                },
+                "required": ["name", "chars"],
                 "additionalProperties": false
               }
             },
@@ -32552,6 +32441,12 @@
                           "observedAt"
                         ],
                         "additionalProperties": false
+                      },
+                      "contextWindow": {
+                        "type": "integer"
+                      },
+                      "contextEstimate": {
+                        "type": "integer"
                       }
                     },
                     "required": ["timestamp", "sessionID", "assistantMessageID", "agent", "model"],
@@ -32588,9 +32483,6 @@
                       },
                       "finish": {
                         "type": "string"
-                      },
-                      "cost": {
-                        "type": "number"
                       },
                       "tokens": {
                         "type": "object",
@@ -32787,7 +32679,7 @@
                         "additionalProperties": false
                       }
                     },
-                    "required": ["timestamp", "sessionID", "assistantMessageID", "finish", "cost", "tokens"],
+                    "required": ["timestamp", "sessionID", "assistantMessageID", "finish", "tokens"],
                     "additionalProperties": false
                   }
                 },
@@ -37432,9 +37324,6 @@
             "$ref": "#/components/schemas/SessionProviderRecovery"
           },
           "result": {},
-          "cost": {
-            "type": "number"
-          },
           "tokens": {
             "type": "object",
             "properties": {
@@ -37496,7 +37385,7 @@
             "$ref": "#/components/schemas/SessionChangesSummary"
           }
         },
-        "required": ["id", "slug", "version", "cost", "tokens", "time", "title", "location"],
+        "required": ["id", "slug", "version", "tokens", "time", "title", "location"],
         "additionalProperties": false
       },
       "PromptSource": {
@@ -37647,9 +37536,32 @@
               },
               "at": {
                 "type": "number"
+              },
+              "firstContact": {
+                "type": "boolean"
               }
             },
             "required": ["via", "driver", "accountID", "chatID", "senderID", "senderName", "messageID", "trust"],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "via": {
+                "type": "string",
+                "enum": ["operator"]
+              },
+              "sessionID": {
+                "type": "string"
+              },
+              "agent": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": ["via", "sessionID", "agent", "name"],
             "additionalProperties": false
           },
           {
@@ -38625,9 +38537,6 @@
           },
           "finish": {
             "type": "string"
-          },
-          "cost": {
-            "type": "number"
           },
           "tokens": {
             "type": "object",
@@ -40950,6 +40859,12 @@
                       "observedAt"
                     ],
                     "additionalProperties": false
+                  },
+                  "contextWindow": {
+                    "type": "integer"
+                  },
+                  "contextEstimate": {
+                    "type": "integer"
                   }
                 },
                 "required": ["timestamp", "sessionID", "assistantMessageID", "agent", "model"],
@@ -41007,9 +40922,6 @@
                   },
                   "finish": {
                     "type": "string"
-                  },
-                  "cost": {
-                    "type": "number"
                   },
                   "tokens": {
                     "type": "object",
@@ -41206,7 +41118,7 @@
                     "additionalProperties": false
                   }
                 },
-                "required": ["timestamp", "sessionID", "assistantMessageID", "finish", "cost", "tokens"],
+                "required": ["timestamp", "sessionID", "assistantMessageID", "finish", "tokens"],
                 "additionalProperties": false
               }
             },
@@ -42858,7 +42770,8 @@
                   }
                 },
                 "required": ["type"],
-                "additionalProperties": false
+                "additionalProperties": false,
+                "description": "Retired: a new day is a feeling in the colleague's Feelings settings. Accepted only so config rows stored before 2026-12-15 still load; never fires."
               },
               {
                 "type": "object",
@@ -43597,9 +43510,17 @@
             "type": "integer",
             "exclusiveMinimum": 0
           },
-          "compactionDiaryLines": {
+          "diaryKeywordsMin": {
             "type": "integer",
             "minimum": 0
+          },
+          "diaryKeywordsMax": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "recentDiaryTokens": {
+            "type": "integer",
+            "exclusiveMinimum": 0
           },
           "horizonDays": {
             "type": "integer",
@@ -43668,15 +43589,59 @@
           "waitForInput": {
             "type": "boolean"
           },
+          "toolClock": {
+            "type": "boolean"
+          },
+          "wakeFeeling": {
+            "type": "boolean"
+          },
+          "wakeMinutes": {
+            "type": "integer",
+            "exclusiveMinimum": 0
+          },
+          "wakeClock": {
+            "type": "boolean"
+          },
+          "newDayFeeling": {
+            "type": "boolean"
+          },
+          "perplexity": {
+            "type": "boolean"
+          },
+          "perplexityThreshold": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string",
+                "enum": ["NaN"]
+              },
+              {
+                "type": "string",
+                "enum": ["Infinity"]
+              },
+              {
+                "type": "string",
+                "enum": ["-Infinity"]
+              },
+              {
+                "type": "string",
+                "enum": ["Infinity", "-Infinity", "NaN"]
+              }
+            ]
+          },
+          "perplexitySelfAssess": {
+            "type": "boolean"
+          },
+          "geneStatistics": {
+            "type": "boolean"
+          },
           "introspection": {
             "type": "boolean"
           },
           "waitReply": {
             "type": "string"
-          },
-          "waitReplyAs": {
-            "type": "string",
-            "enum": ["note", "user"]
           },
           "goal": {
             "type": "string"
@@ -44757,48 +44722,6 @@
         "required": ["tools", "input", "output"],
         "additionalProperties": false
       },
-      "ConfigV2ModelCostCache": {
-        "type": "object",
-        "properties": {
-          "read": {
-            "type": "number"
-          },
-          "write": {
-            "type": "number"
-          }
-        },
-        "additionalProperties": false
-      },
-      "ConfigV2ModelCost": {
-        "type": "object",
-        "properties": {
-          "tier": {
-            "type": "object",
-            "properties": {
-              "type": {
-                "type": "string",
-                "enum": ["context"]
-              },
-              "size": {
-                "type": "integer"
-              }
-            },
-            "required": ["type", "size"],
-            "additionalProperties": false
-          },
-          "input": {
-            "type": "number"
-          },
-          "output": {
-            "type": "number"
-          },
-          "cache": {
-            "$ref": "#/components/schemas/ConfigV2ModelCostCache"
-          }
-        },
-        "required": ["input", "output"],
-        "additionalProperties": false
-      },
       "ModelPrefixCache": {
         "type": "object",
         "properties": {
@@ -44974,19 +44897,6 @@
               "required": ["id"],
               "additionalProperties": false
             }
-          },
-          "cost": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ConfigV2ModelCost"
-              },
-              {
-                "type": "array",
-                "items": {
-                  "$ref": "#/components/schemas/ConfigV2ModelCost"
-                }
-              }
-            ]
           },
           "taxonomy": {
             "type": "string",
@@ -45666,46 +45576,6 @@
           }
         ]
       },
-      "ModelCost": {
-        "type": "object",
-        "properties": {
-          "tier": {
-            "type": "object",
-            "properties": {
-              "type": {
-                "type": "string",
-                "enum": ["context"]
-              },
-              "size": {
-                "type": "integer"
-              }
-            },
-            "required": ["type", "size"],
-            "additionalProperties": false
-          },
-          "input": {
-            "type": "number"
-          },
-          "output": {
-            "type": "number"
-          },
-          "cache": {
-            "type": "object",
-            "properties": {
-              "read": {
-                "type": "number"
-              },
-              "write": {
-                "type": "number"
-              }
-            },
-            "required": ["read", "write"],
-            "additionalProperties": false
-          }
-        },
-        "required": ["input", "output", "cache"],
-        "additionalProperties": false
-      },
       "ModelV2Info": {
         "type": "object",
         "properties": {
@@ -45801,12 +45671,6 @@
             "required": ["released"],
             "additionalProperties": false
           },
-          "cost": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/ModelCost"
-            }
-          },
           "status": {
             "type": "string",
             "enum": ["alpha", "beta", "deprecated", "active"]
@@ -45843,7 +45707,6 @@
           "request",
           "variants",
           "time",
-          "cost",
           "status",
           "enabled",
           "limit"
@@ -45998,15 +45861,58 @@
           "waitForInput": {
             "type": "boolean"
           },
+          "toolClock": {
+            "type": "boolean"
+          },
+          "wakeFeeling": {
+            "type": "boolean"
+          },
+          "wakeMinutes": {
+            "type": "integer"
+          },
+          "wakeClock": {
+            "type": "boolean"
+          },
+          "newDayFeeling": {
+            "type": "boolean"
+          },
+          "perplexity": {
+            "type": "boolean"
+          },
+          "perplexityThreshold": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string",
+                "enum": ["NaN"]
+              },
+              {
+                "type": "string",
+                "enum": ["Infinity"]
+              },
+              {
+                "type": "string",
+                "enum": ["-Infinity"]
+              },
+              {
+                "type": "string",
+                "enum": ["Infinity", "-Infinity", "NaN"]
+              }
+            ]
+          },
+          "perplexitySelfAssess": {
+            "type": "boolean"
+          },
+          "geneStatistics": {
+            "type": "boolean"
+          },
           "introspection": {
             "type": "boolean"
           },
           "waitReply": {
             "type": "string"
-          },
-          "waitReplyAs": {
-            "type": "string",
-            "enum": ["note", "user"]
           },
           "goal": {
             "type": "string"
@@ -46155,7 +46061,13 @@
           "diaryPageChars": {
             "type": "integer"
           },
-          "compactionDiaryLines": {
+          "diaryKeywordsMin": {
+            "type": "integer"
+          },
+          "diaryKeywordsMax": {
+            "type": "integer"
+          },
+          "recentDiaryTokens": {
             "type": "integer"
           },
           "context": {
@@ -48471,6 +48383,12 @@
                   "observedAt"
                 ],
                 "additionalProperties": false
+              },
+              "contextWindow": {
+                "type": "integer"
+              },
+              "contextEstimate": {
+                "type": "integer"
               }
             },
             "required": ["timestamp", "sessionID", "assistantMessageID", "agent", "model"],
@@ -48529,9 +48447,6 @@
               },
               "finish": {
                 "type": "string"
-              },
-              "cost": {
-                "type": "number"
               },
               "tokens": {
                 "type": "object",
@@ -48728,7 +48643,7 @@
                 "additionalProperties": false
               }
             },
-            "required": ["timestamp", "sessionID", "assistantMessageID", "finish", "cost", "tokens"],
+            "required": ["timestamp", "sessionID", "assistantMessageID", "finish", "tokens"],
             "additionalProperties": false
           }
         },
@@ -55602,6 +55517,12 @@
                   "observedAt"
                 ],
                 "additionalProperties": false
+              },
+              "contextWindow": {
+                "type": "integer"
+              },
+              "contextEstimate": {
+                "type": "integer"
               }
             },
             "required": ["timestamp", "sessionID", "assistantMessageID", "agent", "model"],
@@ -55638,9 +55559,6 @@
               },
               "finish": {
                 "type": "string"
-              },
-              "cost": {
-                "type": "number"
               },
               "tokens": {
                 "type": "object",
@@ -55837,7 +55755,7 @@
                 "additionalProperties": false
               }
             },
-            "required": ["timestamp", "sessionID", "assistantMessageID", "finish", "cost", "tokens"],
+            "required": ["timestamp", "sessionID", "assistantMessageID", "finish", "tokens"],
             "additionalProperties": false
           }
         },
@@ -57984,7 +57902,7 @@
     },
     {
       "name": "train",
-      "description": "Sleep training: colleagues learn their personality, then each night their diary, on a GPU box."
+      "description": "Sleep training: each night a colleague trains on the epoch its genome links into, on a GPU box."
     },
     {
       "name": "location",

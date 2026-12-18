@@ -1,10 +1,13 @@
 export * as FileObservation from "./file-observation"
 
-import { createHash, randomUUID } from "crypto"
-import { Context, Effect, Layer, Schema } from "effect"
+import { createHash } from "crypto"
+import { and, eq, max } from "drizzle-orm"
+import { Context, Effect, Layer, Option, Schema } from "effect"
 import { makeLocationNode } from "./effect/app-node"
 import { FSUtil } from "./fs-util"
-import { SessionExecutionAttempt } from "./session/execution-attempt"
+import { Database } from "./database/database"
+import { SessionMessage } from "./session/message"
+import { SessionCompactionTable, SessionMessageTable } from "./session/sql"
 import { SessionSchema } from "./session/schema"
 import { displayPath } from "./util/path"
 
@@ -26,26 +29,19 @@ export interface Coverage {
   readonly full: boolean
 }
 
-export interface Token {
-  readonly token: string
+export interface Observed {
   readonly coverage: "partial" | "full"
 }
 
 interface Record {
-  readonly token: string
-  readonly sessionID: SessionSchema.ID
-  readonly attemptID: string
-  readonly generation: number
-  readonly canonical: string
   readonly digest: string
-  readonly totalLength: number
-  readonly createdAt: number
   readonly ranges: ReadonlyArray<readonly [number, number]>
   readonly full: boolean
+  readonly messageID: SessionMessage.ID
 }
 
 export class InvalidError extends Schema.TaggedErrorClass<InvalidError>()("FileObservation.InvalidError", {
-  reason: Schema.Literals(["missing", "wrong-attempt", "wrong-session", "wrong-path", "partial"]),
+  reason: Schema.Literals(["missing", "partial"]),
 }) {}
 
 export class ChangedDuringReadError extends Schema.TaggedErrorClass<ChangedDuringReadError>()(
@@ -53,16 +49,19 @@ export class ChangedDuringReadError extends Schema.TaggedErrorClass<ChangedDurin
   { path: Schema.String },
 ) {}
 
+export interface Seen {
+  readonly sessionID: SessionSchema.ID
+  readonly messageID: SessionMessage.ID
+  readonly target: Target
+}
+
 export interface Interface {
   readonly snapshot: (target: Target) => Effect.Effect<Version, FSUtil.Error>
-  readonly record: (input: {
-    readonly sessionID: SessionSchema.ID
-    readonly target: Target
-    readonly version: Version
-    readonly coverage: Coverage
-  }) => Effect.Effect<Token | undefined>
+  readonly record: (
+    input: Seen & { readonly version: Version; readonly coverage: Coverage },
+  ) => Effect.Effect<Observed | undefined>
+  readonly wrote: (input: Seen) => Effect.Effect<void>
   readonly validate: (input: {
-    readonly token: string | undefined
     readonly sessionID: SessionSchema.ID
     readonly target: Target
   }) => Effect.Effect<string, InvalidError>
@@ -74,8 +73,29 @@ export const layer = Layer.effect(
   Service,
   Effect.gen(function* () {
     const fs = yield* FSUtil.Service
+    const { db } = yield* Database.Service
     const records = new Map<string, Record>()
-    const keys = new Map<string, string>()
+    const keyOf = (sessionID: SessionSchema.ID, target: Target) => `${sessionID}\0${target.canonical}`
+
+    const stillInContext = Effect.fn("FileObservation.stillInContext")(function* (
+      sessionID: SessionSchema.ID,
+      messageID: SessionMessage.ID,
+    ) {
+      const message = yield* db
+        .select({ seq: SessionMessageTable.seq })
+        .from(SessionMessageTable)
+        .where(and(eq(SessionMessageTable.session_id, sessionID), eq(SessionMessageTable.id, messageID)))
+        .get()
+        .pipe(Effect.orDie)
+      if (!message) return false
+      const compacted = yield* db
+        .select({ prefix: max(SessionCompactionTable.prefix_seq) })
+        .from(SessionCompactionTable)
+        .where(eq(SessionCompactionTable.session_id, sessionID))
+        .get()
+        .pipe(Effect.orDie)
+      return message.seq > (compacted?.prefix ?? -1)
+    })
 
     const snapshot = Effect.fn("FileObservation.snapshot")(function* (target: Target) {
       const bytes = yield* fs.readFile(target.canonical)
@@ -90,70 +110,54 @@ export const layer = Layer.effect(
       }
     })
 
-    const record = Effect.fn("FileObservation.record")(function* (input: {
-      readonly sessionID: SessionSchema.ID
-      readonly target: Target
-      readonly version: Version
-      readonly coverage: Coverage
-    }) {
-      const fence = yield* SessionExecutionAttempt.currentFence()
-      if (!fence) return undefined
-      for (const [token, record] of records)
-        if (
-          record.sessionID === input.sessionID &&
-          (record.attemptID !== fence.attemptID ||
-            record.generation !== fence.generation ||
-            (record.canonical === input.target.canonical && record.digest !== input.version.digest))
-        ) {
-          records.delete(token)
-          for (const [key, value] of keys) if (value === token) keys.delete(key)
-        }
-      const key = [input.sessionID, fence.attemptID, fence.generation, input.target.canonical, input.version.digest].join(
-        "\0",
-      )
-      const existingToken = keys.get(key)
-      const existing = existingToken ? records.get(existingToken) : undefined
+    const record = Effect.fn("FileObservation.record")(function* (
+      input: Seen & { readonly version: Version; readonly coverage: Coverage },
+    ) {
+      const key = keyOf(input.sessionID, input.target)
+      const existing = records.get(key)
+      const same = existing?.digest === input.version.digest
       const ranges = mergeRanges([
-        ...(existing?.ranges ?? []),
-        ...(input.coverage.end > input.coverage.start
-          ? ([[input.coverage.start, input.coverage.end]] as const)
-          : []),
+        ...(same ? existing.ranges : []),
+        ...(input.coverage.end > input.coverage.start ? ([[input.coverage.start, input.coverage.end]] as const) : []),
       ])
-      const full = input.coverage.full || ranges.some(([start, end]) => start === 0 && end === input.coverage.total)
-      const token = existing?.token ?? `fob_${randomUUID()}`
-      records.set(token, {
-        token,
-        sessionID: input.sessionID,
-        attemptID: fence.attemptID,
-        generation: fence.generation,
-        canonical: input.target.canonical,
-        digest: input.version.digest,
-        totalLength: input.version.totalLength,
-        createdAt: existing?.createdAt ?? Date.now(),
-        ranges,
-        full,
+      const full =
+        (same && existing.full) ||
+        input.coverage.full ||
+        ranges.some(([start, end]) => start === 0 && end === input.coverage.total)
+      records.set(key, { digest: input.version.digest, ranges, full, messageID: input.messageID })
+      return { coverage: full ? ("full" as const) : ("partial" as const) }
+    })
+
+    const wrote = Effect.fn("FileObservation.wrote")(function* (input: Seen) {
+      const key = keyOf(input.sessionID, input.target)
+      const bytes = yield* fs.readFile(input.target.canonical).pipe(Effect.option)
+      if (Option.isNone(bytes)) {
+        records.delete(key)
+        return
+      }
+      records.set(key, {
+        digest: createHash("sha256").update(bytes.value).digest("hex"),
+        ranges: [[0, bytes.value.length]],
+        full: true,
+        messageID: input.messageID,
       })
-      keys.set(key, token)
-      return { token, coverage: full ? ("full" as const) : ("partial" as const) }
     })
 
     const validate = Effect.fn("FileObservation.validate")(function* (input: {
-      readonly token: string | undefined
       readonly sessionID: SessionSchema.ID
       readonly target: Target
     }) {
-      const record = input.token ? records.get(input.token) : undefined
-      if (!record) return yield* new InvalidError({ reason: "missing" })
-      const fence = yield* SessionExecutionAttempt.currentFence()
-      if (!fence || fence.attemptID !== record.attemptID || fence.generation !== record.generation)
-        return yield* new InvalidError({ reason: "wrong-attempt" })
-      if (record.sessionID !== input.sessionID) return yield* new InvalidError({ reason: "wrong-session" })
-      if (record.canonical !== input.target.canonical) return yield* new InvalidError({ reason: "wrong-path" })
-      if (!record.full) return yield* new InvalidError({ reason: "partial" })
-      return record.digest
+      const key = keyOf(input.sessionID, input.target)
+      const known = records.get(key)
+      if (!known || !(yield* stillInContext(input.sessionID, known.messageID))) {
+        records.delete(key)
+        return yield* new InvalidError({ reason: "missing" })
+      }
+      if (!known.full) return yield* new InvalidError({ reason: "partial" })
+      return known.digest
     })
 
-    return Service.of({ snapshot, record, validate })
+    return Service.of({ snapshot, record, wrote, validate })
   }),
 )
 
@@ -168,4 +172,4 @@ const mergeRanges = (ranges: ReadonlyArray<readonly [number, number]>) => {
   return merged
 }
 
-export const node = makeLocationNode({ service: Service, layer, deps: [FSUtil.node] })
+export const node = makeLocationNode({ service: Service, layer, deps: [FSUtil.node, Database.node] })

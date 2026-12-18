@@ -444,6 +444,7 @@ test("access checks execute in host-owned services", async () => {
   const access = {
     check: () => Effect.void,
     fullAccess: () => Effect.die("unused"),
+    folders: () => Effect.die("unused"),
   } as Access.Interface
   const worker = spawn({
     command: [process.execPath, fixture, "interaction"],
@@ -460,6 +461,7 @@ test("access checks execute in host-owned services", async () => {
           colleague: {
             deliver: () => Effect.die("unused"),
             deliverGroup: () => Effect.die("unused"),
+            promptAsOperator: () => Effect.die("unused"),
             hire: () => Effect.die("unused"),
             setSuperior: () => Effect.die("unused"),
             retire: () => Effect.die("unused"),

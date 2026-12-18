@@ -26,6 +26,10 @@ export interface Capabilities {
     input: AccessRequest.Request,
     signal?: AbortSignal,
   ) => Promise<Extract<Reply, { readonly type: "access-result" }>>
+  readonly accessFolders: (
+    agent: AccessRequest.Request["agent"],
+    signal?: AbortSignal,
+  ) => Promise<Extract<Reply, { readonly type: "access-result" }>>
   readonly colleague: (
     input: SessionWorkerProtocol.ColleagueRequestInput,
     signal?: AbortSignal,
@@ -175,6 +179,17 @@ export function make(input: {
         input: { ...request, sessionID: input.lease.sessionID },
       })
       if (reply.type !== "access-result") throw new Error(`unexpected ${reply.type} reply to an access check`)
+      return reply
+    },
+    accessFolders: async (agent, signal) => {
+      const reply = await input.client.requestWith(signal)({
+        ...identity,
+        type: "access-check",
+        requestID: requestID(),
+        input: { sessionID: input.lease.sessionID, ...(agent === undefined ? {} : { agent }), need: "read", subjects: [] },
+        folders: true,
+      })
+      if (reply.type !== "access-result") throw new Error(`unexpected ${reply.type} reply to a folder request`)
       return reply
     },
     localModel: async (op, args, signal) => {

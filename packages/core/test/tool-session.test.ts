@@ -1,9 +1,11 @@
+import { projectFolders } from "./lib/access"
 import { describe, expect, test } from "bun:test"
 import { eq } from "drizzle-orm"
 import { Effect, Layer, Schema } from "effect"
 import os from "node:os"
 import path from "node:path"
 import { AppNodeBuilder } from "@novaclaw/core/effect/app-node-builder"
+import { ColleagueHandoff } from "@novaclaw/core/session/colleague-handoff"
 import { LayerNode } from "@novaclaw/core/effect/layer-node"
 import { Database } from "@novaclaw/core/database/database"
 import { EventV2 } from "@novaclaw/core/event"
@@ -32,6 +34,7 @@ const recording = (asserted: Asserted[]) =>
   Layer.succeed(
     Access.Service,
     Access.Service.of({
+      folders: () => projectFolders(),
       check: (request) =>
         Effect.sync(() => {
           asserted.push(request)
@@ -83,6 +86,7 @@ const withTool = <A, E, R>(
           [ToolOutputStore.node, outputStore],
           [ToolPolicyGate.node, bypassedPolicyGate],
           [Access.node, permissionLayer],
+          [ColleagueHandoff.node, Layer.succeed(ColleagueHandoff.Service, {} as ColleagueHandoff.Interface)],
         ],
       ),
     ),
@@ -203,6 +207,7 @@ describe("session tool", () => {
     const denied = Layer.succeed(
       Access.Service,
       Access.Service.of({
+        folders: () => projectFolders(),
         check: (request) =>
           Effect.fail(
             new Access.DeniedError({

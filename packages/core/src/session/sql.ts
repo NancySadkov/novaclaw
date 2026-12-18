@@ -53,7 +53,6 @@ export const SessionTable = sqliteTable(
     summary_to: text(),
     summary_complete: integer({ mode: "boolean" }),
     metadata: text({ mode: "json" }).$type<Record<string, unknown>>(),
-    cost: real().notNull().default(0),
     tokens_input: integer().notNull().default(0),
     tokens_output: integer().notNull().default(0),
     tokens_reasoning: integer().notNull().default(0),

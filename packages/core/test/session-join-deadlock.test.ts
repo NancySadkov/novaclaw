@@ -167,7 +167,6 @@ describe("awaiting a child", () => {
         timestamp,
         assistantMessageID: SessionMessage.ID.create(),
         finish: "stop",
-        cost: 0,
         tokens: { input: 100, output: 12, reasoning: 5, cache: { read: 0, write: 0 } },
       } as never)
       const failure = {

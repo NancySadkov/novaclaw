@@ -1,5 +1,7 @@
 export * as SessionRunnerLLM from "./llm"
 
+import { FeltTime } from "./felt-time"
+import { resolveSessionMode } from "../mode"
 import { WorkProjects } from "../../work-project/store"
 import {
   LLM,
@@ -185,12 +187,13 @@ import { ContinuationProbe } from "./continuation-probe"
 import { NamedSpeakers } from "./named-speakers"
 import { VoiceHold } from "../voice-hold"
 import { Visceral } from "../../visceral"
+import { VisceralScan } from "../../visceral/scan"
 import { VisceralSoundFile } from "../../visceral/sound-file"
 import { VisceralTools } from "../../visceral/tools"
-import { HostExec } from "../../host-exec"
 import { VisceralCommands } from "../../visceral/commands"
 import { Directory } from "../../util/directory"
 import { Touch } from "../../visceral/touch"
+import { TouchKinds } from "../../visceral/touch-kinds"
 import { AffectAppraisal } from "../../affect/appraisal"
 import { AffectFace } from "../../affect/face"
 import { AffectEngine } from "../../affect/engine"
@@ -201,6 +204,9 @@ import { NovaGarb } from "../../novagarb/service"
 import { Senses } from "../../visceral/senses"
 import { Restraint } from "../../visceral/restraint"
 import { AffectRun } from "../../affect/run"
+import { Perplexity } from "../../perplexity/perplexity"
+import { GeneStatistics } from "../../gene-statistics/gene-statistics"
+import { TokenTrace } from "../../token-trace/token-trace"
 import { Diary } from "../../diary"
 import { Reminder } from "../../reminder"
 import { InstanceClock } from "../../instance-clock"
@@ -317,6 +323,10 @@ export const layer = Layer.effect(
         const officer = yield* WorkProjects.owner(db, sessionID)
         return officer !== undefined && (yield* AgentConfigStore.paused(agentConfigs)).has(officer)
       })
+    const heldOrPaused = (sessionID: SessionSchema.ID) =>
+      Effect.gen(function* () {
+        return (yield* WorkProjects.held(db, sessionID)) || (yield* officerPaused(sessionID))
+      })
     const nudgeStops = new Set<SessionSchema.ID>()
     const claimNudges = (sessionID: SessionSchema.ID, officer: string, event: Nudge.Event, body?: string) =>
       Effect.gen(function* () {
@@ -365,6 +375,7 @@ export const layer = Layer.effect(
     ) {
       if (!enabled) return 0
       if (Restraint.PUSHES_TO_ACT.has(event.type) && (yield* Restraint.of(db, sessionID)).held) return 0
+      if ((yield* resolveSessionMode(db, sessionID)) !== "agent") return 0
       const officer = String(agentID ?? AgentV2.DEFAULT_COLLEAGUE_ID)
       const claimed = yield* claimNudges(sessionID, officer, event, body)
       for (const nudge of claimed) {
@@ -392,11 +403,12 @@ export const layer = Layer.effect(
             "nudge.stop": stop,
             "nudge.sleep.seconds": sleepSeconds,
           })
-        yield* Steering.inject(db, events, { sessionID, reason: "nudge", text: Nudge.prompt(nudge, event) })
+        yield* Senses.feel(db, sessionID, { source: `${Senses.NUDGE_PREFIX}${nudge.id}`, text: Nudge.prompt(nudge, event) })
       }
       return claimed.length
     })
     let driveRounds = 0
+    const PERPLEXITY_SELF_ASSESS_TOKENS = 64
     const contextMismatchNotice = (modelName: string, believed: number, served: number) =>
       `⚠️ This colleague is stopped: the model ${modelName} now accepts only ${served.toLocaleString("en-US")} tokens of context, ` +
       `but NovaClaw has it set to ${believed.toLocaleString("en-US")}. The model server was most likely restarted with a different ` +
@@ -412,19 +424,15 @@ export const layer = Layer.effect(
       Effect.gen(function* () {
         yield* awaitVoice(sessionID, agentID)
         if (carryOn.kind === "silent") return false
-        if (carryOn.as === "user")
-          yield* SessionInput.admit(db, events, {
-            id: SessionMessage.ID.create(),
-            sessionID,
-            prompt: Prompt.make({ text: carryOn.text }),
-            delivery: "steer",
-          })
-        else yield* Steering.inject(db, events, { sessionID, reason: "standing-reply", text: carryOn.text })
+        yield* Steering.inject(db, events, { sessionID, reason: "standing-reply", text: carryOn.text })
         return true
       })
     const feltPending = (sessionID: SessionSchema.ID) =>
       Effect.gen(function* () {
-        return yield* Senses.wakes(db, sessionID)
+        if (!(yield* Senses.wakes(db, sessionID))) return false
+        if ((yield* resolveSessionMode(db, sessionID)) === "agent") return true
+        yield* Senses.forget(db, sessionID)
+        return false
       })
     const feltWithin = (sessionID: SessionSchema.ID, milliseconds: number) =>
       Effect.gen(function* () {
@@ -629,7 +637,9 @@ export const layer = Layer.effect(
         readonly soundAutoplay?: unknown
         readonly visceralTools?: unknown
         readonly diaryPageChars?: unknown
-        readonly compactionDiaryLines?: unknown
+        readonly diaryKeywordsMin?: unknown
+        readonly diaryKeywordsMax?: unknown
+        readonly recentDiaryTokens?: unknown
       }
     const speaksEmotion = (officer: unknown): boolean => {
       const settings = officerSettings(officer)
@@ -644,14 +654,14 @@ export const layer = Layer.effect(
             type: result.type === "error" ? "error" : "text",
             value: `${typeof result.value === "string" ? result.value : JSON.stringify(result.value)}\n\n${note}`,
           }
-    const visceralFlags = (officer: unknown): Visceral.Enabled => {
+    const visceralFlags = (officer: unknown, touches: readonly Touch.Kind[]): Visceral.Enabled => {
       if (officer === undefined || AgentV2.kindOf(officer as never) === "human") return Visceral.NONE
       const settings = officerSettings(officer)
       if (settings.visceralMode !== true) return Visceral.NONE
       return {
         emotion: expressesEmotion(officer),
         react: settings.emojiReactions === true,
-        touch: settings.touchDelivery === true,
+        touch: settings.touchDelivery === true ? touches : [],
         calc: true,
         act: Visceral.actVerbs(settings.worldActions),
         diary: settings.visceralDiary !== false,
@@ -662,59 +672,48 @@ export const layer = Layer.effect(
       }
     }
     const toolsAsViscerals = (officer: unknown): boolean =>
-      Visceral.enabled(visceralFlags(officer)).length > 0 && officerSettings(officer).visceralTools === true
+      Visceral.enabled(visceralFlags(officer, [])).length > 0 && officerSettings(officer).visceralTools === true
     const sensedFor = (officer: unknown): ToLLMSensed | undefined => {
-      if (visceralFlags(officer).messenger !== true) return undefined
+      if (visceralFlags(officer, []).messenger !== true) return undefined
       const settings = officerSettings(officer)
       return {
         messenger: (origin, text) =>
           origin.chatKind === undefined || origin.chatKind === "dm"
-            ? Visceral.messengerSense(Visceral.platformOf(origin.driver), origin.senderName, text)
-            : Visceral.messengerSense(Visceral.platformOf(origin.driver), origin.chatTitle ?? origin.chatID, `${origin.senderName}: ${text}`),
+            ? Visceral.messengerSense(Visceral.platformOf(origin.driver), origin.senderName, text, origin.firstContact === true)
+            : Visceral.messengerSense(
+                Visceral.platformOf(origin.driver),
+                origin.chatTitle ?? origin.chatID,
+                `${origin.senderName}: ${text}`,
+                origin.firstContact === true,
+              ),
       }
     }
     const diaryStore = Diary.store(db)
     const compactionDiary = (
       agentID: string | undefined,
       officer: unknown,
-    ): Effect.Effect<SessionCompaction.DiaryLines | undefined> =>
+    ): Effect.Effect<SessionCompaction.DiaryExtract | undefined> =>
       Effect.gen(function* () {
-        if (agentID === undefined || visceralFlags(officer).diary !== true) return undefined
+        if (agentID === undefined || visceralFlags(officer, []).diary !== true) return undefined
         const settings = officerSettings(officer)
-        const count = Visceral.compactionLinesOf(settings)
-        if (count === 0) return undefined
         const caps = Diary.capsOf(settings)
+        const keywords = Diary.Extract.keywordsOf(settings)
         const clock = InstanceClock.clockOf(yield* InstanceClock.offset(db))
-        const page = yield* diaryStore.page(agentID, Diary.dayAt(clock()))
-        const room = Math.max(0, caps.chars - (page?.text.length ?? 0))
+        const now = clock()
+        const page = yield* diaryStore.page(agentID, Diary.dayAt(now))
         const operator = Operator.ownerName(yield* agents.get(AgentV2.OWNER_ID).pipe(Effect.orElseSucceed(() => undefined)))
         return {
-          ask: Visceral.compactionAsk(count, caps, room, operator),
-          lay: (summary: string, followUp: (prompt: string) => Effect.Effect<string | undefined>) =>
-            Effect.gen(function* () {
-              const found = Visceral.diaryLinesIn(summary, count)
-              const asked =
-                found.lines.length > 0 ? undefined : yield* followUp(Visceral.diaryFollowUp(found.rest, count, caps, room, operator))
-              const lines = asked === undefined ? found.lines : Visceral.diaryLinesIn(asked, count).lines
-              const kinds: Diary.Laid["kind"][] = []
-              for (const line of lines) {
-                const laid = yield* diaryStore.remember(agentID, line, caps, clock(), "skip")
-                kinds.push(laid.kind)
-                if (laid.kind === "over") break
-              }
-              yield* Log.event("session.compaction.diary", {
-                "agent.id": agentID,
-                "compaction.diary.lines": kinds.filter((kind) => kind === "laid").length,
-                "compaction.diary.repeats": kinds.filter((kind) => kind === "repeat").length,
-                "compaction.diary.full": kinds.includes("over"),
-                "compaction.diary.followup": found.lines.length === 0,
-              })
-              return found.rest
-            }).pipe(
-              Effect.catchCause((cause) =>
-                Log.event("session.compaction.diary.failed", { "agent.id": agentID, error: Log.fault(cause) }).pipe(
-                  Effect.as(summary),
-                ),
+          ask: Diary.Extract.ask({ chars: caps.chars, keywords, now, operator, todayPage: page?.text }),
+          outputTokens: Diary.Extract.outputTokensOf(caps.chars),
+          lay: (extracted: string) =>
+            Diary.Extract.layInto({ store: diaryStore, agent: agentID, extracted, chars: caps.chars, keywords, at: clock() }).pipe(
+              Effect.flatMap((written) =>
+                Log.event("session.compaction.diary", {
+                  "agent.id": agentID,
+                  "compaction.diary.lines": written.laid,
+                  "compaction.diary.repeats": written.repeats,
+                  "compaction.diary.offered": extracted.length,
+                }),
               ),
             ),
         }
@@ -863,6 +862,90 @@ export const layer = Layer.effect(
       return tail.length === 0
         ? prefix.request
         : LLM.updateRequest(prefix.request, { messages: [...prefix.request.messages, ...tail] })
+    }
+    const tokenCollectors = new Map<string, { readonly messageID: string; readonly collector: TokenTrace.Collector }>()
+    const perplexitySampled = new Map<string, number>()
+    const perplexityFelt = new Map<string, Perplexity.Grade>()
+    const tokenScoresMissing = new Map<string, string>()
+    const geneSharesMissing = new Map<string, string>()
+    const tokenNoticesGiven = new Set<string>()
+    const contextReadThrough = new Map<string, number>()
+    const flushTokenScores = (sessionID: string) =>
+      Effect.gen(function* () {
+        const held = tokenCollectors.get(sessionID)
+        if (held === undefined) return
+        for (const drained of held.collector.drain())
+          yield* TokenTrace.record(db, { sessionID, messageID: held.messageID, channel: drained.channel, scores: drained.scores })
+      })
+    const measuredPerplexity = (sessionID: string, settings: Perplexity.Settings) =>
+      Effect.gen(function* () {
+        const after = perplexitySampled.get(sessionID) ?? (yield* TokenTrace.latest(db, sessionID))
+        const fresh = yield* TokenTrace.since(db, sessionID, after)
+        perplexitySampled.set(sessionID, fresh.at(-1)?.id ?? after)
+        const written = fresh.filter((entry) => TokenTrace.WRITTEN.includes(entry.channel))
+        return Perplexity.measuredGrade(Perplexity.sampleOf(written.map((entry) => entry.scores)), settings)
+      })
+    const selfAssessedPerplexity = (sessionID: string, model: Model, context: readonly SessionMessage.Message[]) =>
+      Effect.gen(function* () {
+        const prefix = prefixForModel(sessionPrefixes.get(sessionID), model)
+        const extended = prefix === undefined ? undefined : extendPrefix(prefix, context)
+        if (prefix === undefined || extended === undefined) return undefined
+        const answer = yield* ShortAnswer.generate({
+          request: PostfixPrompt.append(extended, Perplexity.SELF_ASSESS_PROMPT, {
+            maxTokens: PERPLEXITY_SELF_ASSESS_TOKENS,
+            temperature: 0,
+            disableTools: true,
+          }),
+          liveness: HarnessConfig.providerLivenessOf(yield* harnessConfig()),
+          guard: prefix.guard,
+          llm,
+          reasoningBudget: 0,
+          scheduler,
+          seat: prefix.seat,
+        })
+        return Perplexity.selfAssessedGrade(answer)
+      }).pipe(Effect.catchCause(() => Effect.succeed(undefined)))
+    const perplexitySensation = (input: {
+      readonly sessionID: string
+      readonly model: Model
+      readonly context: readonly SessionMessage.Message[]
+      readonly settings: Perplexity.Settings
+    }) =>
+      Effect.gen(function* () {
+        const measured = input.settings.measured ? yield* measuredPerplexity(input.sessionID, input.settings) : undefined
+        const assessed = input.settings.selfAssess
+          ? yield* selfAssessedPerplexity(input.sessionID, input.model, input.context)
+          : undefined
+        const grade = Perplexity.stronger(measured, assessed)
+        if (grade === undefined) return undefined
+        const previous = perplexityFelt.get(input.sessionID)
+        perplexityFelt.set(input.sessionID, grade)
+        yield* Log.event("session.perplexity.sampled", {
+          "session.id": input.sessionID,
+          "session.perplexity.grade": grade,
+          "session.perplexity.measured": measured ?? "none",
+          "session.perplexity.assessed": assessed ?? "none",
+        })
+        return grade === previous ? undefined : Perplexity.sensation(grade)
+      })
+    const tokenNoticesDue = (
+      sessionID: string,
+      modelKey: string,
+      modelName: string,
+      wanted: { readonly perplexity: boolean; readonly genes: boolean },
+    ): readonly string[] => {
+      const due: string[] = []
+      const scoresMissing = tokenScoresMissing.get(sessionID) === modelKey
+      for (const [missing, notice, kind] of [
+        [wanted.perplexity && scoresMissing, Perplexity.UNSUPPORTED_NOTICE, "perplexity"],
+        [wanted.genes && (scoresMissing || geneSharesMissing.get(sessionID) === modelKey), GeneStatistics.UNSUPPORTED_NOTICE, "genes"],
+      ] as const) {
+        const given = `${kind}|${sessionID}|${modelKey}`
+        if (!missing || tokenNoticesGiven.has(given)) continue
+        tokenNoticesGiven.add(given)
+        due.push(notice(modelName))
+      }
+      return due
     }
     const prefixForModel = (prefix: SessionPrefix | undefined, model: Model): SessionPrefix | undefined =>
       prefix === undefined ||
@@ -1277,8 +1360,9 @@ export const layer = Layer.effect(
           projectFiles: grounding.projectFiles,
           workLog: grounding.workLog,
           toolsAsViscerals: toolsAsViscerals(agent.info),
+          senses: kind === "agent" && !shortChat ? FeltTime.prompt(FeltTime.settingsOf(agent.info)) : undefined,
           viscerals: Visceral.promptSection(
-            Visceral.enabled(visceralFlags(agent.info)),
+            Visceral.enabled(visceralFlags(agent.info, yield* TouchKinds.offered(db))),
             operatorName,
             { feelings: AffectRun.on(agent.info) },
           ),
@@ -1333,7 +1417,7 @@ export const layer = Layer.effect(
             )
           : undefined
       const visceralsChanged =
-        standingPrompt !== undefined && Visceral.sectionIn(standingPrompt.text) !== Visceral.sectionIn(prompt.text)
+        standingPrompt !== undefined && Visceral.paletteIn(standingPrompt.text) !== Visceral.paletteIn(prompt.text)
       let promoted = 0
       if (options.promotion) {
         const cutoff = yield* EventV2.latestSequence(db, session.id)
@@ -1410,14 +1494,14 @@ export const layer = Layer.effect(
       }
     }
 
-    const summaryViscerals = Effect.fnUntraced(function* (agentID: AgentV2.ID | undefined, officer: unknown) {
-      const definitions = Visceral.enabled(visceralFlags(officer)).filter(Visceral.asksForValue)
+    const summaryViscerals = Effect.fnUntraced(function* (agentID: AgentV2.ID | undefined, officer: unknown, context: number | undefined) {
+      const definitions = Visceral.enabled(visceralFlags(officer, [])).filter(Visceral.asksForValue)
       if (definitions.length === 0) return undefined
       const settings = officerSettings(officer)
       const clock = InstanceClock.clockOf(yield* InstanceClock.offset(db))
       const diary =
-        Visceral.remembers(Visceral.enabled(visceralFlags(officer))) && agentID !== undefined
-          ? Diary.book({ store: diaryStore, agent: String(agentID), caps: Diary.capsOf(settings), clock })
+        Visceral.keepsDiary(Visceral.enabled(visceralFlags(officer, []))) && agentID !== undefined
+          ? Diary.book({ store: diaryStore, agent: String(agentID), caps: Diary.capsOf(settings), recentTokens: Diary.recentTokensOf(settings, context), clock })
           : undefined
       const host: Visceral.Host = {
         now: clock,
@@ -1429,7 +1513,9 @@ export const layer = Layer.effect(
         touch: () => Effect.void,
         act: () => Effect.void,
       }
-      return (summary: string) => Visceral.answerQuestions(summary, definitions, host)
+      return {
+        recalls: (folded: SessionCompaction.Folded) => Visceral.answerFolded(folded, definitions, host),
+      }
     })
     const attemptCompaction = Effect.fnUntraced(function* (
       prepared: NonNullable<Effect.Success<ReturnType<typeof prepareTurn>>>,
@@ -1479,12 +1565,12 @@ export const layer = Layer.effect(
         prepared.agent.id === undefined ? undefined : String(prepared.agent.id),
         prepared.agent.info,
       )
-      const answerViscerals = yield* summaryViscerals(prepared.agent.id, prepared.agent.info)
+      const viscerals = yield* summaryViscerals(prepared.agent.id, prepared.agent.info, input.model.route.defaults.limits?.context)
       const compacted = yield* compact(
         {
           ...input,
           ...(diary === undefined ? {} : { diary }),
-          ...(answerViscerals === undefined ? {} : { answerViscerals }),
+          ...(viscerals === undefined ? {} : viscerals),
           onSummaryFailure,
         },
         reason,
@@ -1772,6 +1858,7 @@ export const layer = Layer.effect(
       })
       const affectiveOn = !ShortChat.enabled(config.shortChat) && (config.affective ?? harness.affective?.enabled === true)
       let toolViscerals: readonly VisceralTools.ToolVisceral[] = []
+      const offeredTouches = yield* TouchKinds.offered(db)
       let commandBin: string | undefined
       let listedToolViscerals: readonly VisceralTools.ToolVisceral[] = []
       const liveToolMaterialization = yield* tools.materialize(
@@ -1792,7 +1879,7 @@ export const layer = Layer.effect(
         undefined,
         Number.isFinite(nativeBudget) ? nativeBudget : undefined,
         (name, input) => {
-          const definitions = [...Visceral.enabled(visceralFlags(agent.info)), ...toolViscerals]
+          const definitions = [...Visceral.enabled(visceralFlags(agent.info, offeredTouches)), ...toolViscerals]
           const answer = Visceral.asToolCall(definitions, name, input, operatorName)
           if (answer === undefined) return undefined
           if ("refuse" in answer) return Effect.succeed({ ran: false, text: answer.refuse })
@@ -1811,13 +1898,13 @@ export const layer = Layer.effect(
         residentToolPrefixBudget.set(promptPrefixKey, nativeBudget)
       }
       if (toolsAsViscerals(agent.info)) {
-        const builtIn = Visceral.enabled(visceralFlags(agent.info))
+        const builtIn = Visceral.enabled(visceralFlags(agent.info, offeredTouches))
         const tools = VisceralTools.definitions(stableDefinitions, builtIn)
         commandBin = agent.id === undefined ? undefined : VisceralCommands.binOf(Scratch.forAgent(String(agent.id)))
         if (commandBin !== undefined) yield* Directory.ensureEffect(commandBin).pipe(Effect.ignore)
         const processPath = process.env["PATH"] ?? process.env["Path"]
         const basePath = commandBin === undefined ? processPath : VisceralCommands.pathWith(commandBin, processPath)
-        const searchPath = Shell.toolchainEnv(HostExec.resolveShell(), { ...process.env, PATH: basePath ?? "" })?.PATH ?? basePath ?? ""
+        const searchPath = Shell.toolchainEnv(Shell.agentDefault(), { ...process.env, PATH: basePath ?? "" })?.PATH ?? basePath ?? ""
         const commands = yield* Effect.promise(() => VisceralCommands.index(searchPath))
         const deferredTools = VisceralTools.definitions(
           liveToolMaterialization.deferred.map((source) => source.definition),
@@ -1911,9 +1998,10 @@ export const layer = Layer.effect(
         "prompt.largest": systemParts.length === 0 ? "none" : "system",
         "prompt.largest.tokens": systemParts.length === 0 ? 0 : promptTokens,
       })
-      if (agent.id !== undefined) MessengerSensing.record(String(agent.id), visceralFlags(agent.info).messenger === true)
+      if (agent.id !== undefined) MessengerSensing.record(String(agent.id), visceralFlags(agent.info, []).messenger === true)
       const sensed = sensedFor(agent.info)
       const outcomeWords = Visceral.wordsOf(agent.info?.outcomeWords)
+      const feels = AgentV2.kindOf(agent.info) === "agent" && !ShortChat.enabled(config.shortChat)
       const conversationMessages = toLLMMessages(
         context,
         model,
@@ -1943,7 +2031,7 @@ export const layer = Layer.effect(
         yield* surfacePreTurnFailure(refusal)
         return yield* refusal
       }
-      const visceralDefinitions = [...Visceral.enabled(visceralFlags(agent.info)), ...toolViscerals]
+      const visceralDefinitions = [...Visceral.enabled(visceralFlags(agent.info, offeredTouches)), ...toolViscerals]
       const affectOn = visceralDefinitions.length > 0 && AffectRun.on(agent.info)
       const feelsTouch = Visceral.senses(visceralDefinitions) || affectOn || toolViscerals.length > 0
       const touchInThought =
@@ -1968,7 +2056,39 @@ export const layer = Layer.effect(
         affectLive !== undefined && (agent.info as { readonly introspection?: unknown } | undefined)?.introspection === true
           ? { chunker: new AffectIntrospect.Chunker(), failed: { reported: false } }
           : undefined
-      const feltOutOfBand = feelsTouch && !isLastStep ? yield* Senses.take(db, session.id) : []
+      const perplexitySettings = Perplexity.settingsOf(agent.info)
+      const geneStatisticsOn = GeneStatistics.on(agent.info)
+      const tokenScoreBody =
+        geneStatisticsOn || perplexitySettings.measured
+          ? { ...(geneStatisticsOn ? GeneStatistics.REQUEST_BODY : {}), ...(perplexitySettings.measured ? Perplexity.REQUEST_BODY : {}) }
+          : undefined
+      const tokenModelKey = `${String(model.provider)}/${String(model.id)}`
+      yield* flushTokenScores(session.id)
+      if (tokenScoreBody !== undefined && context.at(-1)?.type === "user")
+        for (const notice of tokenNoticesDue(session.id, tokenModelKey, `${String(model.id)} at ${String(model.provider)}`, {
+          perplexity: perplexitySettings.measured,
+          genes: geneStatisticsOn,
+        }))
+          yield* events
+            .publish(SessionEvent.Synthetic, {
+              sessionID: session.id,
+              messageID: SessionMessage.ID.create(),
+              timestamp: yield* DateTime.now,
+              text: notice,
+            })
+            .pipe(Effect.ignore)
+      const perplexed =
+        feels && !isLastStep && Perplexity.on(perplexitySettings)
+          ? yield* perplexitySensation({ sessionID: session.id, model, context, settings: perplexitySettings })
+          : undefined
+      const feltOutOfBand =
+        feels && !isLastStep
+          ? [
+              ...FeltTime.sensed(context, Date.now(), FeltTime.settingsOf(agent.info), SessionNotice.isFelt),
+              ...(yield* Senses.take(db, session.id)),
+              ...(perplexed === undefined ? [] : [perplexed]),
+            ]
+          : []
       const feltText = Visceral.feltReport(feltOutOfBand)
       const feltID = feltText === "" ? undefined : `${SessionNotice.FELT_PREFIX}${ascending()}`
       if (feltID !== undefined)
@@ -1982,7 +2102,7 @@ export const layer = Layer.effect(
           .pipe(Effect.ignore)
       const feltNow = feltID === undefined ? [] : feltMessages(feltID, feltText)
       const diaryAgent =
-        Visceral.remembers(visceralDefinitions) && agent.id !== undefined ? String(agent.id) : undefined
+        Visceral.keepsDiary(visceralDefinitions) && agent.id !== undefined ? String(agent.id) : undefined
       const ordinaryRequest = LLM.request({
         model,
         system: systemParts,
@@ -2012,6 +2132,7 @@ export const layer = Layer.effect(
         callableTools: isLastStep || toolViscerals.length > 0 ? [] : [...discoveredTools],
         toolChoice: isLastStep ? "none" : undefined,
         ...(affectiveGeneration === undefined ? {} : { generation: affectiveGeneration }),
+        ...(tokenScoreBody === undefined ? {} : { http: { body: tokenScoreBody } }),
       })
       const baseRequest =
         config.reasoningBudget === 0
@@ -2238,6 +2359,28 @@ export const layer = Layer.effect(
         outboundPromptTokens,
       )
       const assistantMessageID = SessionMessage.ID.create()
+      const stepTokens = TokenTrace.collector(contextReadThrough.get(session.id) ?? 0)
+      if (tokenScoreBody === undefined) tokenCollectors.delete(session.id)
+      else tokenCollectors.set(session.id, { messageID: assistantMessageID, collector: stepTokens })
+      const settleTokenScores = (usage: { readonly outputTokens?: number | undefined } | undefined) =>
+        Effect.gen(function* () {
+          if (tokenScoreBody === undefined) return
+          const drained = stepTokens.drain()
+          contextReadThrough.set(session.id, stepTokens.readThrough())
+          for (const each of drained)
+            yield* TokenTrace.record(db, {
+              sessionID: session.id,
+              messageID: assistantMessageID,
+              channel: each.channel,
+              scores: each.scores,
+            })
+          if ((usage?.outputTokens ?? 0) === 0) return
+          if (stepTokens.generatedTokens() === 0) tokenScoresMissing.set(session.id, tokenModelKey)
+          else tokenScoresMissing.delete(session.id)
+          if (!geneStatisticsOn || stepTokens.generatedTokens() === 0) return
+          if (GeneStatistics.reported(drained.map((each) => each.scores))) geneSharesMissing.delete(session.id)
+          else if (drained.length > 0) geneSharesMissing.set(session.id, tokenModelKey)
+        })
       const publisher = createLLMEventPublisher(events, {
         sessionID: session.id,
         assistantMessageID,
@@ -2245,6 +2388,8 @@ export const layer = Layer.effect(
         model: catalogModelRef,
         snapshot: startSnapshot,
         prefixCache: prefixCacheObservation,
+        contextWindow: packed.contextSize,
+        contextEstimate: packed.estimatedTokens,
         executionBoundary: SessionExecutionAttempt.advanceCurrent,
         providerToolProtocol: SessionExecutionAttempt.providerToolProtocolCurrent,
         toolSideEffects: toolMaterialization?.sideEffects,
@@ -2336,13 +2481,31 @@ export const layer = Layer.effect(
       const diaryBook =
         diaryAgent === undefined
           ? undefined
-          : Diary.book({ store: diaryStore, agent: diaryAgent, caps: Diary.capsOf(officerSettings(agent.info)), clock })
+          : Diary.book({
+              store: diaryStore,
+              agent: diaryAgent,
+              caps: Diary.capsOf(officerSettings(agent.info)),
+              recentTokens: Diary.recentTokensOf(officerSettings(agent.info), model.route.defaults.limits?.context),
+              clock,
+            })
       const reminderBook =
-        agent.id === undefined || visceralFlags(agent.info).reminders !== true
+        agent.id === undefined || visceralFlags(agent.info, []).reminders !== true
           ? undefined
           : Reminder.book({ db, agent: String(agent.id), sessionID: session.id, clock })
+      const answeredThisStep: string[] = []
       const visceralHost: Visceral.Host = {
         ...(diaryBook === undefined ? {} : { diary: diaryBook }),
+        held: () =>
+          store.context(session.id).pipe(
+            Effect.map((messages) => {
+              const from = messages.findLastIndex((message) => message.type === "compaction")
+              return messages.slice(Math.max(0, from)).map((message) =>
+                message.type === "compaction" ? `${message.summary}\n${message.recent}` : SessionCompaction.serializeMessage(message, true),
+              )
+            }),
+            Effect.catchCause(() => Effect.succeed([] as string[])),
+            Effect.map((texts) => Visceral.heldIn([...texts, ...answeredThisStep].join("\n"))),
+          ),
         ...(reminderBook === undefined ? {} : { reminders: reminderBook }),
         now: clock,
         message: (platform, contact, text) => {
@@ -2351,6 +2514,25 @@ export const layer = Layer.effect(
           return gateway
             .messageContact({ agentID: String(agent.id), platform, contact, text })
             .pipe(Effect.map((outcome): Visceral.Result => (outcome.kind === "done" ? Visceral.SUCCESS : Visceral.failed(outcome.reason))))
+        },
+        history: (platform, contact) => {
+          const gateway = MessengerGatewayHandle.get()
+          if (gateway === undefined || agent.id === undefined) return Effect.succeed({ failed: "no messenger is connected" })
+          return gateway
+            .contactHistory({ agentID: String(agent.id), platform, contact, limit: Visceral.HISTORY_LINES })
+            .pipe(
+              Effect.map((outcome): Visceral.HistoryAnswer =>
+                outcome.kind === "refused"
+                  ? { failed: outcome.reason }
+                  : {
+                      lines: outcome.lines.map((line) => ({
+                        at: line.at,
+                        author: line.direction === "out" ? undefined : line.author,
+                        text: line.text,
+                      })),
+                    },
+              ),
+            )
         },
         block: (platform, contact) => {
           const gateway = MessengerGatewayHandle.get()
@@ -2428,12 +2610,37 @@ export const layer = Layer.effect(
             .publish(SessionVisceral.Event.Acted, { sessionID: session.id, verb, target, at: Date.now() })
             .pipe(Effect.asVoid, Effect.orDie),
       }
+      let openCall: VisceralScan.Open | undefined
+      let shownCallAt: number | undefined
+      const WRITING_REPORT_MS = 1_000
+      const reportWriting = Effect.suspend(() => {
+        const open = openCall
+        const now = Date.now()
+        if (open === undefined) {
+          if (shownCallAt === undefined) return Effect.void
+          shownCallAt = undefined
+          return events.publish(SessionStatusEvent.Status, { sessionID: session.id, status: { type: "busy", timing: timing.live() } })
+        }
+        if (shownCallAt !== undefined && now - shownCallAt < WRITING_REPORT_MS) return Effect.void
+        shownCallAt = now
+        return events.publish(SessionStatusEvent.Status, {
+          sessionID: session.id,
+          status: {
+            type: "busy",
+            timing: timing.live(),
+            writing: { name: open.name, ...(open.target === undefined ? {} : { target: open.target }), chars: open.chars },
+          },
+        })
+      }).pipe(Effect.ignore)
       const viscera: ReasoningBudget.Viscera | undefined =
         visceralDefinitions.length === 0
           ? undefined
           : {
               arity: Visceral.arityOf(visceralDefinitions),
               words: outcomeWords,
+              writing: (open) => {
+                openCall = open
+              },
               run: (call, channel) =>
                 Effect.suspend(() => {
                   const repeated = sameAct(session.id, call.source, Date.now())
@@ -2449,7 +2656,10 @@ export const layer = Layer.effect(
                     : Visceral.run(visceralDefinitions, call, visceralHost)
                   return ran.pipe(
                     Effect.tap((result) =>
-                      Effect.sync(() => rememberAct(session.id, call.source, result, Date.now())).pipe(
+                      Effect.sync(() => {
+                        answeredThisStep.push(call.source + result)
+                        rememberAct(session.id, call.source, result, Date.now())
+                      }).pipe(
                         Effect.andThen(
                           Log.event("session.visceral.ran", {
                             "session.id": session.id,
@@ -2480,6 +2690,7 @@ export const layer = Layer.effect(
                 ? {}
                 : {
                     transcribe: (markup: string) => VisceralTools.transcribe(toolViscerals, markup),
+                    opens: (name: string) => VisceralTools.opening(toolViscerals, name),
                     mustAct: !repliesEndTurns,
                   }),
               native: (call) => {
@@ -2508,7 +2719,12 @@ export const layer = Layer.effect(
                 ...(emotionPace === undefined ? {} : { pace: emotionPace }),
                 ...(viscera === undefined ? {} : { viscera }),
                 firstResponseMs: prefillBoundMs,
-                onProgress: (event) => providerActivity.advance(ProviderStreamLiveness.generatedChars(event)),
+                onProgress: (event) => {
+                  if (tokenScoreBody !== undefined) stepTokens.observe(event)
+                  return providerActivity
+                    .advance(ProviderStreamLiveness.generatedChars(event))
+                    .pipe(Effect.andThen(reportWriting))
+                },
                 onProviderStep: ({ request: providerRequest, usage, providerMetadata, anchorable }) => {
                   const estimatedPrompt = PromptEstimate.whole(providerRequest, routeProfile.imagePatchPixels)
                   const reportedPrompt = PromptEstimate.reportedPromptTokens(usage)
@@ -2552,7 +2768,8 @@ export const layer = Layer.effect(
                         )
                         .pipe(Effect.ignore)
                     : Effect.void
-                  return remember.pipe(
+                  return settleTokenScores(usage).pipe(
+                    Effect.andThen(remember),
                     Effect.andThen(
                       Log.event("session.context.estimate.drift", {
                         "session.id": session.id,
@@ -3248,7 +3465,6 @@ export const layer = Layer.effect(
                 timestamp: yield* DateTime.now,
                 assistantMessageID: yield* publisher.startAssistant(),
                 finish: stepSettlement.finish,
-                cost: 0,
                 tokens: stepSettlement.tokens,
                 context: {
                   window: packed.contextSize,
@@ -3704,7 +3920,7 @@ export const layer = Layer.effect(
         (yield* store.get(input.sessionID))?.providerRecovery
       let hasSteer = yield* SessionInput.hasPending(db, input.sessionID, "steer")
       const hasQueue = hasSteer ? false : yield* SessionInput.hasPending(db, input.sessionID, "queue")
-      const hasSense = yield* feltPending(input.sessionID)
+      let hasSense = yield* feltPending(input.sessionID)
       if (!input.force && !hasSteer && !hasQueue && !hasSense && providerRecovery === undefined) return
       const handoffResolution = yield* effective.resolution(input.sessionID)
       const handoff = handoffResolution.config
@@ -3759,7 +3975,7 @@ export const layer = Layer.effect(
         }
         ambientNudges += yield* deliverNudges(input.sessionID, handoff.agent, event, nudgesEnabled)
       }
-      if (ambientNudges > 0 && !hasQueue) hasSteer = true
+      if (ambientNudges > 0) hasSense = true
       if (providerRecovery) {
         yield* failInterruptedTools(input.sessionID)
         yield* events.publish(SessionEvent.ProviderAttempt.Abandoned, {
@@ -3788,7 +4004,7 @@ export const layer = Layer.effect(
           type: "session-restarted",
           id: `restart-${input.sessionID}-${now}`,
         })
-        hasSteer = restartNudges > 0 || hasSteer
+        hasSense = restartNudges > 0 || hasSense
       } else {
         yield* failInterruptedTools(input.sessionID)
       }
@@ -3849,7 +4065,7 @@ export const layer = Layer.effect(
             const pendingQueue = pendingSteer ? false : yield* SessionInput.hasPending(db, input.sessionID, "queue")
             if (pendingSteer || pendingQueue) return "input" as const
             const awake = yield* store.get(input.sessionID).pipe(Effect.orElseSucceed(() => undefined))
-            if (yield* WorkProjects.held(db, input.sessionID)) return "held" as const
+            if (yield* heldOrPaused(input.sessionID)) return "stopped" as const
             const awakeOfficer = awake?.agent === undefined ? undefined : yield* agents.get(AgentV2.ID.make(awake.agent))
             const stillBound =
               bound === "unattended"
@@ -3886,6 +4102,15 @@ export const layer = Layer.effect(
           }
           return "slept" as const
         })
+      const leftMidReply = CutReply.abandoned(yield* getContext(input.sessionID), CUT_REPLY_TAIL)
+      if (leftMidReply !== undefined) {
+        yield* Log.event("session.reply.abandoned.continue", { "session.id": input.sessionID })
+        yield* deliverNudges(input.sessionID, handoff.agent, {
+          type: "cut-reply",
+          id: `${input.sessionID}:abandoned:${leftMidReply.length}:${leftMidReply.slice(-24)}`,
+          values: { CUT_REPLY: interruptedReplyMessage(leftMidReply) },
+        })
+      }
       while (shouldRun) {
         let needsContinuation = true
         let step = 1
@@ -3897,8 +4122,7 @@ export const layer = Layer.effect(
             break
           }
           if ((yield* SessionInput.settlePassiveInputs(db, events, input.sessionID)) === "human") return
-          if (yield* WorkProjects.held(db, input.sessionID)) return
-          if (yield* officerPaused(input.sessionID)) return
+          if (yield* heldOrPaused(input.sessionID)) return
           if (completedTurn) {
             yield* flushDriveState(input.sessionID)
             yield* SessionExecutionAttempt.advanceCurrent("drain", "mark")
@@ -3921,7 +4145,7 @@ export const layer = Layer.effect(
             Effect.ensuring(Effect.sync(() => liveTurnTimings.delete(input.sessionID))),
           )
           completedTurn = true
-          if (yield* WorkProjects.held(db, input.sessionID)) return
+          if (yield* heldOrPaused(input.sessionID)) return
           needsContinuation = result.needsContinuation
           if (result.policyHalted) {
             policyHalted = true
@@ -4310,7 +4534,8 @@ export const layer = Layer.effect(
               needsContinuation = true
               promotion = "queue"
             } else if (!needsContinuation) {
-              needsContinuation = yield* SessionInput.hasPending(db, input.sessionID, "steer")
+              needsContinuation =
+                (yield* SessionInput.hasPending(db, input.sessionID, "steer")) || (yield* feltPending(input.sessionID))
             }
           }
         }
@@ -4369,7 +4594,6 @@ export const layer = Layer.effect(
             acceptedGoalExit = false
             yield* Log.event(carried ? "session.drive.nowait" : "session.drive.selfpaced", {
               "session.id": input.sessionID,
-              "reply.mine": carryOn.kind === "reply" && carryOn.as === "user",
             })
             shouldRun = true
             promotion = carried ? "steer" : undefined
@@ -4401,7 +4625,7 @@ export const layer = Layer.effect(
               milliseconds: sleepMilliseconds,
             })
             const rested = yield* restUntil(sleepMilliseconds)
-            if (rested === "held") return
+            if (rested === "stopped") return
             const wokeForInput = rested === "input"
             const wokeForMode = rested === "mode"
             const wokeForFeeling = rested === "feeling"
@@ -4449,7 +4673,6 @@ export const layer = Layer.effect(
             driveState.stagnantRounds = 0
             yield* Log.event(carried ? "session.drive.nowait" : "session.drive.selfpaced", {
               "session.id": input.sessionID,
-              "reply.mine": notWaiting.kind === "reply" && notWaiting.as === "user",
             })
             shouldRun = true
             promotion = carried ? "steer" : undefined
@@ -4464,7 +4687,7 @@ export const layer = Layer.effect(
             yield* Log.event("session.drive.parked", { "session.id": input.sessionID })
             while (!shouldRun) {
               const parked = yield* restUntil(Number.POSITIVE_INFINITY, "exit-required")
-              if (parked === "held") return
+              if (parked === "stopped") return
               if (parked === "mode") break
               if (parked === "feeling") {
                 shouldRun = true

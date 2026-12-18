@@ -261,10 +261,11 @@ const registryLayer = Layer.effect(
           return yield* new ToolFailure({ message: screened.message })
         }
         const rewrittenExcess = ToolDeadline.exceedsLimit(input.call.name, screened.input, screened.maxToolTimeoutMs)
-        if (rewrittenExcess && input.call.name !== "bash")
-          return yield* new ToolFailure({ message: ToolDeadline.refusal(input.call.name, rewrittenExcess) })
         const executionInput = rewrittenExcess
-          ? { ...(screened.input as Record<string, unknown>), timeout: rewrittenExcess.timeoutMs }
+          ? {
+              ...(screened.input as Record<string, unknown>),
+              timeout: ToolDeadline.inputTimeout(input.call.name, rewrittenExcess.timeoutMs),
+            }
           : screened.input
         const deadline = ToolDeadline.resolve(input.call.name, executionInput, screened.maxToolTimeoutMs)
         const expiresAt = startedAt + deadline.timeoutMs

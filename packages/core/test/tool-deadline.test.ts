@@ -19,9 +19,8 @@ describe("tool deadline", () => {
     })
   })
 
-  test("gives the model a corrective refusal", () => {
-    const deadline = ToolDeadline.exceedsLimit("bash", { timeout: 700_000 })!
-    expect(ToolDeadline.refusal("bash", deadline)).toContain("Nothing ran")
-    expect(ToolDeadline.refusal("bash", deadline)).toContain("600000 ms or less")
+  test("a clamped timeout is written back in the unit the tool reads", () => {
+    expect(ToolDeadline.inputTimeout("bash", 600_000)).toBe(600_000)
+    expect(ToolDeadline.inputTimeout("webfetch", 90_000)).toBe(90)
   })
 })

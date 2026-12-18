@@ -11,6 +11,7 @@ import { SessionExecutionAttempt } from "../session/execution-attempt"
 import { SessionOrigin } from "../session/origin"
 import { SessionSchema } from "../session/schema"
 import { SessionStore } from "../session/store"
+import { ColleagueHandoff } from "../session/colleague-handoff"
 import { ToolRegistry } from "./registry"
 import { Tool } from "./tool"
 import { Tools } from "./tools"
@@ -56,7 +57,13 @@ const RemoveOp = Schema.Struct({
   id: Schema.optional(Schema.String),
 })
 
-export const Input = Schema.Union([SchemaOp, ReadOp, ListOp, SetOp, RemoveOp])
+const PromptOp = Schema.Struct({
+  op: Schema.Literal("prompt"),
+  colleague: Schema.String.annotate({ description: "Colleague name or id" }),
+  text: Schema.String,
+})
+
+export const Input = Schema.Union([SchemaOp, ReadOp, ListOp, SetOp, RemoveOp, PromptOp])
 const Output = Schema.Struct({ op: Schema.String, message: Schema.String, foreign: Schema.optional(Schema.Boolean) })
 export type Output = typeof Output.Type
 
@@ -65,7 +72,8 @@ export const toModelOutput = (output: Output): string =>
 
 const description =
   "Typed registry of session components. Ops: schema (kinds and exact JSON shape; start here when unsure), " +
-  "read (singleton or set member), list (all members of kind), set (validate, store), remove (clear; inheritance resumes). " +
+  "read (singleton or set member), list (all members of kind), set (validate, store), remove (clear; inheritance resumes), " +
+  "prompt (instance operator only: write into a colleague's chat as its person would, outside the chain of command). " +
   "Read/list: any session in instance; prompt-bearing values need privileged approval. Set/remove: own session only, reject target. " +
   "Component id only for set-valued kinds"
 
@@ -94,6 +102,7 @@ export const layer = Layer.effectDiscard(
     const access = yield* Access.Service
     const sessions = yield* SessionStore.Service
     const attempts = yield* SessionExecutionAttempt.Service
+    const handoff = yield* ColleagueHandoff.Service
 
     yield* tools
       .register({
@@ -133,6 +142,21 @@ export const layer = Layer.effectDiscard(
                     : yield* SessionExecutionAttempt.currentFence()
                   return { targetID, attempt }
                 })
+
+                if (input.op === "prompt") {
+                  const outcome = yield* handoff.promptAsOperator({
+                    from: context.sessionID,
+                    colleague: input.colleague,
+                    message: input.text,
+                  })
+                  if ("refused" in outcome) return yield* failure(outcome.refused)
+                  return {
+                    op: input.op,
+                    message: outcome.started
+                      ? `Written into ${input.colleague}'s chat; they are reading it now.`
+                      : `Written into ${input.colleague}'s chat; they will read it when they next look.`,
+                  }
+                }
 
                 if (input.op === "schema") {
                   const definitions = components.definitions()
@@ -282,5 +306,6 @@ export const node = makeLocationNode({
     Access.node,
     SessionStore.node,
     SessionExecutionAttempt.node,
+    ColleagueHandoff.node,
   ],
 })

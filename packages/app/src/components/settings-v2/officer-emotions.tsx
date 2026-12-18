@@ -555,17 +555,6 @@ export const OfficerEmotions: Component<{
       <div class="settings-v2-section">
         <h3 class="settings-v2-section-title">{language.t("officer.emotions.title")}</h3>
         <SettingsListV2>
-          <SettingsRowV2
-            title={language.t("officer.emotions.row.title")}
-            description={language.t("officer.emotions.row.description")}
-            info={language.t("officer.emotions.row.more")}
-          >
-            <Switch
-              data-action="officer-emotions"
-              checked={on()}
-              onChange={(checked) => void save(checked ? { emotions: true, visceralMode: true } : { emotions: false })}
-            />
-          </SettingsRowV2>
           <Show when={on()}>
             <SettingsRowV2
               title={language.t("officer.emotions.sensitivity.title")}

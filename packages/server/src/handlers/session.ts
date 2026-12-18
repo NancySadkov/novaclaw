@@ -61,6 +61,7 @@ import { Visceral } from "@novaclaw/core/visceral"
 import { Operator } from "@novaclaw/core/operator"
 import { SessionMessageRead } from "@novaclaw/core/session/message-read"
 import { ConversationExport } from "@novaclaw/core/train/conversation-export"
+import { TokenTrace } from "@novaclaw/core/token-trace/token-trace"
 import { Steering } from "@novaclaw/core/session/steering"
 import { SessionEvent } from "@novaclaw/core/session/event"
 import { resolveConfigView } from "./session-config"
@@ -1407,10 +1408,15 @@ const SessionObservationHandler = handlerLayer(
             const officer = target.agent === undefined ? undefined : yield* agents.get(target.agent)
             const owner = yield* agents.get(AgentV2.OWNER_ID)
             const agentName = officer?.name?.trim() || String(target.agent ?? "colleague")
+            const trace = yield* TokenTrace.forMessages(
+              db,
+              messages.filter((message) => message.type === "assistant").map((message) => String(message.id)),
+            )
             const conversation = ConversationExport.conversationOf(
               messages,
               target.title?.trim() || agentName,
               Visceral.wordsOf(officer?.outcomeWords),
+              trace,
             )
             return {
               data: {

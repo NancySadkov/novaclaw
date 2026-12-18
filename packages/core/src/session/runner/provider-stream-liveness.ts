@@ -2,6 +2,7 @@ export * as ProviderStreamLiveness from "./provider-stream-liveness"
 
 import { InvalidProviderOutputReason, LLMError, TransportReason } from "@novaclaw/llm"
 import { Clock, Duration, Effect, Stream } from "effect"
+import { StallLabel } from "../../util/stall-label"
 import { Token } from "../../util/token"
 import { ProviderTimeouts } from "@novaclaw/schema/provider-timeouts"
 
@@ -160,7 +161,11 @@ export function runForEach<A, E, R, E2, R2>(
         yield* Effect.sleep(Duration.millis(Math.max(1, timeoutMs - idle)))
       }
     })
-    const watched = Effect.raceFirst(consumed, stallWatch)
+    const watched = Effect.acquireUseRelease(
+      Effect.sync(() => StallLabel.enterPhase("provider stream", { waiting: true })),
+      () => Effect.raceFirst(consumed, stallWatch),
+      (leave) => Effect.sync(leave),
+    )
     const ceilingMs = attemptTimeoutMs + Math.max(0, prefillTimeoutMs)
     const ceilingWatch = Effect.gen(function* () {
       if (capChars === undefined) {

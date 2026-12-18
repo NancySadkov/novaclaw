@@ -25,6 +25,12 @@ const base: PromptManager.Input = {
 }
 
 describe("PromptManager — the one system prompt", () => {
+  test("it tells the model an unmarked message is the person, here now, and never calls them away", () => {
+    const text = PromptManager.generate(base)
+    expect(text).toContain("nangl writes to you in this chat: a message with no mark is nangl, here and now.")
+    expect(text).not.toContain("until they return")
+  })
+
   test("an agent prompt is one monolithic block with interpolated environment, identity and brief", () => {
     const text = PromptManager.generate(base)
     expect(text).toContain("You're officer agent of a NovaClaw instance")

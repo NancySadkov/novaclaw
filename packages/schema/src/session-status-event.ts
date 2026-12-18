@@ -30,6 +30,13 @@ export const Info = Schema.Union([
   Schema.Struct({
     type: Schema.Literal("busy"),
     timing: optional(Schema.suspend(() => SessionMessage.TurnTiming)),
+    writing: optional(
+      Schema.Struct({
+        name: Schema.String,
+        target: optional(Schema.String),
+        chars: NonNegativeInt,
+      }),
+    ),
   }),
   Schema.Struct({
     type: Schema.Literal("waiting"),

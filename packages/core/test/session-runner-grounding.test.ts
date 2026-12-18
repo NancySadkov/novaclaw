@@ -2,15 +2,13 @@ import { describe, expect, test } from "bun:test"
 import { Effect } from "effect"
 import { SessionV2 } from "@novaclaw/core/session"
 import { Prompt } from "@novaclaw/core/session/prompt"
-import { isSpokenAutomated } from "@novaclaw/core/session/steer-provenance"
+import { SessionNotice } from "@novaclaw/core/session/notice"
 import { AgentConfigStore } from "@novaclaw/core/agent-config-store"
 import { Nudge } from "@novaclaw/core/nudge"
 import {
   HARNESS_SESSION,
   completeTurn,
-  conversation,
   drive,
-  isHarnessInjected,
   makeRunnerHarness,
   novaLayers,
   resumeUntil,
@@ -18,7 +16,7 @@ import {
 
 
 describe("SessionRunnerLLM — project grounding rides the tail", () => {
-  test("🔴 the first turn carries exactly one grounding message, last, and framed as automated", async () => {
+  test("🔴 the first turn carries exactly one grounding message, last, and felt rather than spoken", async () => {
     const harness = makeRunnerHarness({ turns: [completeTurn("t1", "One")], workingFolderReminder: true })
 
     await drive(
@@ -32,17 +30,15 @@ describe("SessionRunnerLLM — project grounding rides the tail", () => {
     )
 
     const messages = harness.requests[0]?.messages ?? []
-    const injected = messages.filter(isHarnessInjected)
+    const injected = messages.filter((message) => JSON.stringify(message).includes("Current working folder"))
     expect(injected).toHaveLength(1)
-
     expect(messages.at(-1)).toBe(injected[0]!)
-
-    const text = injected[0]!.content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("")
-    expect(isSpokenAutomated(text)).toBe(true)
+    expect(injected[0]!.role, "a nudge is felt as a feel result, never put in anyone's mouth").toBe("tool")
+    const text = JSON.stringify(injected[0])
+    expect(text).toContain(SessionNotice.FELT_TOOL)
     expect(text).toContain("Current working folder: /project")
     expect(text).toContain("Keep project writes inside the working folder")
-
-    expect(conversation(harness.requests[0]!).map((message) => message.role)).toEqual(["user"])
+    expect(messages.filter((message) => message.role === "user")).toHaveLength(1)
   })
 
   /**
@@ -63,9 +59,7 @@ describe("SessionRunnerLLM — project grounding rides the tail", () => {
 
   test("the reminder is a nudge: said once per folder, and silent once switched off in Nudges", async () => {
     const grounded = (request: { messages: readonly { content: readonly { type: string; text?: string }[] }[] }) =>
-      request.messages.filter((message) =>
-        message.content.some((part) => part.type === "text" && (part.text ?? "").includes("Current working folder")),
-      ).length
+      request.messages.filter((message) => JSON.stringify(message).includes("Current working folder")).length
 
     const twice = makeRunnerHarness({ turns: [completeTurn("t1", "One"), completeTurn("t2", "Two")], workingFolderReminder: true })
     await drive(

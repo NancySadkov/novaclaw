@@ -49,11 +49,12 @@ const call = (input: typeof WebFetchTool.Input.Type, id = "call-webfetch") => ({
 })
 
 describe("WebFetchTool helpers", () => {
-  test("defaults format and rejects invalid timeout controls", () => {
+  test("defaults format and accepts any timeout, clamping it when used", () => {
     const decode = Schema.decodeUnknownSync(WebFetchTool.Input)
     expect(decode({ url: "https://example.com" })).toEqual({ url: "https://example.com", format: "markdown" })
-    expect(() => decode({ url: "https://example.com", timeout: 0 })).toThrow()
-    expect(() => decode({ url: "https://example.com", timeout: WebFetchTool.MAX_TIMEOUT_SECONDS + 1 })).toThrow()
+    expect(decode({ url: "https://example.com", timeout: 0 }).timeout).toBe(0)
+    expect(WebFetchTool.timeoutSeconds(0)).toBe(WebFetchTool.DEFAULT_TIMEOUT_SECONDS)
+    expect(WebFetchTool.timeoutSeconds(WebFetchTool.MAX_TIMEOUT_SECONDS + 1)).toBe(WebFetchTool.MAX_TIMEOUT_SECONDS)
   })
 
   test("ports HTML text and markdown conversions without active content", async () => {
@@ -130,9 +131,38 @@ describe("WebFetchTool registration", () => {
 
       expect(yield* executeTool(registry, call({ url: "file:///etc/passwd", format: "text" }))).toEqual({
         type: "error",
-        value: "Unable to fetch file:///etc/passwd",
+        value: "Nothing was fetched: file addresses are not web pages; only http and https can be fetched.",
       })
       expect(requests).toEqual([])
+    }),
+  )
+
+  it.effect("an address written without https:// is completed and fetched", () =>
+    Effect.gen(function* () {
+      reset()
+      const registry = yield* ToolRegistry.Service
+
+      for (const written of ["en.wikipedia.org/wiki/Reddit", "wikipedia.org/wiki/Reddit", "m.wikipedia.org/wiki/Reddit"])
+        expect(yield* executeTool(registry, call({ url: written, format: "text" }))).toMatchObject({ type: "text" })
+      expect(requests.map((request) => request.url)).toEqual([
+        "https://en.wikipedia.org/wiki/Reddit",
+        "https://wikipedia.org/wiki/Reddit",
+        "https://m.wikipedia.org/wiki/Reddit",
+      ])
+    }),
+  )
+
+  it.effect("a refusing site is named as refusing, with the status", () =>
+    Effect.gen(function* () {
+      reset()
+      respond = () => Effect.succeed(new Response("no", { status: 403 }))
+      const registry = yield* ToolRegistry.Service
+
+      expect(yield* executeTool(registry, call({ url: "https://1.1.1.1/closed", format: "text" }))).toEqual({
+        type: "error",
+        value:
+          "Unable to fetch https://1.1.1.1/closed: the site answered HTTP 403: it refuses this reader. Record it as inaccessible; retrying will not help.",
+      })
     }),
   )
 
@@ -234,7 +264,7 @@ describe("WebFetchTool registration", () => {
 
       expect(yield* executeTool(registry, call({ url, format: "markdown" }))).toEqual({
         type: "error",
-        value: `Unable to fetch ${url}`,
+        value: `Unable to fetch ${url}: the page arrived but could not be converted (Maximum call stack size exceeded).`,
       })
     }),
   )
@@ -251,7 +281,7 @@ describe("WebFetchTool registration", () => {
         )
       expect(yield* executeTool(registry, call({ url: "https://1.1.1.1/declared", format: "text" }))).toEqual({
         type: "error",
-        value: "Unable to fetch https://1.1.1.1/declared",
+        value: "Unable to fetch https://1.1.1.1/declared: the page is larger than the 5 MB limit.",
       })
 
       respond = () =>
@@ -260,7 +290,7 @@ describe("WebFetchTool registration", () => {
         )
       expect(yield* executeTool(registry, call({ url: "https://1.1.1.1/streamed", format: "text" }))).toEqual({
         type: "error",
-        value: "Unable to fetch https://1.1.1.1/streamed",
+        value: "Unable to fetch https://1.1.1.1/streamed: the page is larger than the 5 MB limit.",
       })
     }),
   )
@@ -272,13 +302,13 @@ describe("WebFetchTool registration", () => {
       respond = () => Effect.succeed(new Response("png", { headers: { "content-type": "image/png" } }))
       expect(yield* executeTool(registry, call({ url: "https://1.1.1.1/image", format: "html" }))).toEqual({
         type: "error",
-        value: "Unable to fetch https://1.1.1.1/image",
+        value: "Unable to fetch https://1.1.1.1/image: it is an image (image/png), which webfetch cannot return.",
       })
 
       respond = () => Effect.succeed(new Response("pdf", { headers: { "content-type": "application/pdf" } }))
       expect(yield* executeTool(registry, call({ url: "https://1.1.1.1/file", format: "html" }))).toEqual({
         type: "error",
-        value: "Unable to fetch https://1.1.1.1/file",
+        value: "Unable to fetch https://1.1.1.1/file: it is not a text page (application/pdf).",
       })
     }),
   )

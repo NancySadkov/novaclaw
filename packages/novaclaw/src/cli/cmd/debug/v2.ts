@@ -14,18 +14,9 @@ export const V2Command = effectCmd({
     Effect.gen(function* () {
       const catalog = yield* Catalog.Service
       const providers = (yield* catalog.provider.available()).sort((a, b) => a.id.localeCompare(b.id))
-      const all = (yield* catalog.provider.all()).sort((a, b) => a.id.localeCompare(b.id))
       const result = {
         providers,
-        default: catalog.model.default().pipe(Effect.map((item) => item?.id)),
-        small: Object.fromEntries(
-          yield* Effect.all(
-            all.map((provider) =>
-              Effect.map(catalog.model.small(provider.id), (model) => [provider.id, model?.id] as const),
-            ),
-            { concurrency: "unbounded" },
-          ),
-        ),
+        default: (yield* catalog.model.default())?.id,
       }
       process.stdout.write(JSON.stringify(result, null, 2) + EOL)
     }).pipe(

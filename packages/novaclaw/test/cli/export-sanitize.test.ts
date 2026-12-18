@@ -68,7 +68,6 @@ const assistant: SessionMessage.Assistant = {
     },
   ],
   error: { type: "unknown", message: "provider exploded" },
-  cost: 0,
   tokens: { input: 1, output: 2, reasoning: 3, cache: { read: 0, write: 0 } },
   time: { created },
 }

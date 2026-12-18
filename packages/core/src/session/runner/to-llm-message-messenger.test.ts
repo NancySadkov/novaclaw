@@ -49,12 +49,14 @@ describe("a contact's message reaches a colleague with messenger viscerals as a 
 
   test("the prompt teaches the sense only when message is enabled, and messenger itself is never a definition", () => {
     const on = Visceral.enabled({ ...Visceral.NONE, messenger: true, blockOperator: true })
-    expect(on.map((definition) => definition.name)).toEqual(["message", "block", "block_operator"])
+    expect(on.map((definition) => definition.name)).toEqual(["message", "block", "history", "block_operator"])
     const section = Visceral.promptSection(on, "Nancy")!
     expect(section).toContain("~message <platform> <contact> <text>~ sends text to contact on that messenger")
     expect(section).toContain("~block_operator <minutes>~ stops Nancy messaging you")
     expect(section).toContain("~messenger telegram Jason `are you free tonight?`~")
     expect(section).toContain("arrives as word tilde")
+    expect(section).toContain("~history <platform> <contact>~ the last 20 messages between you and contact")
+    expect(section).toContain("A last word first_contact means no message ever passed between you and that sender")
     expect(Visceral.promptSection(Visceral.enabled({ ...Visceral.NONE, calc: true }), "Nancy")).not.toContain("messenger")
   })
 })
@@ -77,5 +79,35 @@ describe("the operator timeout", () => {
     expect(canonical(await Effect.runPromise(Visceral.run([Visceral.blockOperator], call("15m"), host)))).toBe(" Success.")
     expect(canonical(await Effect.runPromise(Visceral.run([Visceral.blockOperator], call("later"), host)))).toBe(" Failed: write the minutes like 5m or 30m, not later.")
     expect(asked).toEqual([15])
+  })
+
+  test("a sender with no history arrives marked first_contact, in both the sense and the bracketed header", () => {
+    const stranger = SessionMessage.User.make({
+      ...fromContact("client", "It is me, new phone"),
+      origin: { ...fromContact("client", "").origin!, firstContact: true },
+    } as never)
+    const firstSensed: Sensed = {
+      messenger: (origin, text) =>
+        Visceral.messengerSense(Visceral.platformOf(origin.driver), origin.senderName, text, origin.firstContact === true),
+    }
+    expect(wire(stranger, firstSensed)).toContain("~messenger telegram Jason `It is me, new phone` first_contact~")
+    expect(wire(stranger)).toContain("first contact, no history]")
+    expect(wire(fromContact("client", "hi"), firstSensed)).not.toContain("first_contact")
+  })
+
+  test("history answers oldest first with who spoke, nothing for a stranger, and its outcome is masked from training", () => {
+    const at = new Date(2026, 11, 2, 9, 14, 2).getTime()
+    const answered = Visceral.historyAnswer({
+      lines: [
+        { at, author: "Jason", text: "are you free `tonight`?" },
+        { at: at + 60_000, author: undefined, text: "maybe. who ~asks~" },
+      ],
+    })
+    const rendered = Visceral.render(answered, () => 0)
+    expect(rendered).toBe(" History `2026-12-02 09:14:02 Jason: are you free 'tonight'?` `2026-12-02 09:15:02 you: maybe. who tildeaskstilde`.")
+    expect(Visceral.historyAnswer({ lines: [] })).toEqual({ nothing: true })
+    expect(Visceral.historyAnswer({ failed: "no telegram contact called Bob" })).toEqual({ failed: "no telegram contact called Bob" })
+    const masked = new RegExp(Visceral.OUTCOME)
+    expect(masked.exec(`~history telegram Jason~${rendered} Then I answer.`)?.[0]).toBe(rendered)
   })
 })

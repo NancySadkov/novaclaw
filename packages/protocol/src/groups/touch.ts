@@ -11,6 +11,7 @@ export const TouchKind = Schema.Struct({
   felt: Schema.String,
   manner: Schema.String,
   action: Schema.optional(Schema.String),
+  userOnly: Schema.optional(Schema.Boolean),
   builtin: Schema.Boolean,
   changed: Schema.Boolean,
 })
@@ -23,6 +24,7 @@ export const TouchKindInput = Schema.Struct({
   felt: Schema.optional(Schema.String),
   manner: Schema.optional(Schema.String),
   action: Schema.optional(Schema.String),
+  userOnly: Schema.optional(Schema.Boolean),
 })
 
 export const TouchGroup = HttpApiGroup.make("server.touch")
@@ -52,7 +54,7 @@ export const TouchGroup = HttpApiGroup.make("server.touch")
         summary: "Make or change a touch",
         description:
           "Saves a touch under this id: its emoji or a small picture (a png, jpeg, webp or gif data URL up to 128 KB), its " +
-          "label, how it is worded given (\"waves at you\") and felt (\"waved at you\") and its usual manner (gently, casually, sensually, intensely or roughly), and an optional action: hold, release, mute or unmute (empty for none). Changing a " +
+          "label, how it is worded given (\"waves at you\") and felt (\"waved at you\") and its usual manner (gently, casually, sensually, intensely or roughly), and an optional action: hold, release, mute or unmute (empty for none). A touch marked userOnly stays the operator's alone: colleagues are never offered it. Changing a " +
           "built-in touch keeps it on the palette with the changes; at most 64 touches of your own.",
       }),
     ),

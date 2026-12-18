@@ -113,7 +113,6 @@ describe("createNativeMessageStore", () => {
         type: "assistant",
         model: MODEL,
         content: [],
-        cost: 0,
         tokens: { input: 9_000, output: 10, reasoning: 0, cache: { read: 0, write: 0 } },
         time: { created: 2, completed: 3 },
       },
@@ -175,7 +174,6 @@ describe("createNativeMessageStore", () => {
       type: "assistant",
       model: MODEL,
       content: [],
-      cost: 0,
       tokens: { input: 30_000, output: 10, reasoning: 0, cache: { read: 0, write: 0 } },
       context: { window: 100_000, estimatedTokens: 30_000, findings: [] },
       time: { created: 3, completed: 4 },
@@ -185,7 +183,6 @@ describe("createNativeMessageStore", () => {
       type: "assistant",
       model: MODEL,
       content: [],
-      cost: 0,
       tokens: { input: 90_000, output: 10, reasoning: 0, cache: { read: 0, write: 0 } },
       context: { window: 100_000, estimatedTokens: 90_000, findings: [] },
       time: { created: 2, completed: 3 },
@@ -366,7 +363,6 @@ describe("recovering a transcript after the stream dropped", () => {
         sessionID: "s",
         assistantMessageID: "msg_answer",
         finish: "stop",
-        cost: 0,
         tokens: { input: 1, output: 1, reasoning: 0, cache: { read: 0, write: 0 } },
       }),
     )
@@ -476,7 +472,6 @@ describe("recovering a transcript after the stream dropped", () => {
         sessionID: "s",
         assistantMessageID: "msg_answer",
         finish: "stop",
-        cost: 0,
         tokens: { input: 1, output: 1, reasoning: 0, cache: { read: 0, write: 0 } },
       }),
     )
@@ -511,7 +506,6 @@ describe("recovering a transcript after the stream dropped", () => {
         sessionID: "s",
         assistantMessageID: "msg_answer",
         finish: "stop",
-        cost: 0,
         tokens: { input: 1, output: 1, reasoning: 0, cache: { read: 0, write: 0 } },
       }),
     )
@@ -641,7 +635,6 @@ describe("recovering a transcript after the stream dropped", () => {
         sessionID: "s",
         assistantMessageID: "msg_answer",
         finish: "stop",
-        cost: 0,
         tokens: { input: 1, output: 1, reasoning: 0, cache: { read: 0, write: 0 } },
       }),
     )

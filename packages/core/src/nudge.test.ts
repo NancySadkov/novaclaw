@@ -22,7 +22,6 @@ describe("Nudge", () => {
       [Nudge.LOW_RESOURCE_ID, true, true],
       [Nudge.JAVASCRIPT_TIME_ID, true, true],
       [Nudge.BLOATED_TODO_ID, true, true],
-      [Nudge.NEW_DAY_ID, true, true],
       [Nudge.STUCK_ID, true, true],
       [Nudge.DOOM_LOOP_ID, true, true],
       [Nudge.FAILURE_STREAK_ID, true, true],
@@ -266,7 +265,7 @@ describe("Nudge", () => {
       Nudge.STEP_REASONING_ID,
     ])
       expect(byId.get(id)!.stuckDetected).toBe(true)
-    expect(byId.get(Nudge.NEW_DAY_ID)!.stuckDetected).toBeUndefined()
+    expect(byId.get(Nudge.LOW_RESOURCE_ID)!.stuckDetected).toBeUndefined()
   })
 
   test("🔴 NO shipped nudge may wake an officer, and the cleanup nudge is the one that decides scratch-cleanup", () => {
@@ -778,8 +777,6 @@ describe("the Markdown budget", () => {
       expect(rendered.failure, nudge.id).toBeUndefined()
       expect(rendered.text, nudge.id).not.toContain("#<")
     }
-    const day = NudgeDefinition.defaults().find((nudge) => nudge.id === NudgeDefinition.NEW_DAY_ID)!
-    expect((await Template.render(day.text ?? "", { context: { operatorName: "Nancy", now } })).text).toBe("Today is 2026-03-14, Saturday.")
   })
 
   test("🔴 every shipped nudge text is on record, so a stored untouched copy can always be recognised and upgraded", () => {

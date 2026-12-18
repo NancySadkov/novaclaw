@@ -58,20 +58,6 @@ export const Capabilities = Schema.Struct({
   output: Schema.Array(Schema.String),
 }).annotate({ identifier: "Model.Capabilities" })
 
-export interface Cost extends Schema.Schema.Type<typeof Cost> {}
-export const Cost = Schema.Struct({
-  tier: Schema.Struct({
-    type: Schema.Literal("context"),
-    size: Schema.Int,
-  }).pipe(optional),
-  input: Schema.Finite,
-  output: Schema.Finite,
-  cache: Schema.Struct({
-    read: Schema.Finite,
-    write: Schema.Finite,
-  }),
-}).annotate({ identifier: "Model.Cost" })
-
 export const Api = Schema.Union([
   Schema.Struct({
     id: ID,
@@ -118,7 +104,6 @@ export const Info = Schema.Struct({
   time: Schema.Struct({
     released: Schema.Finite,
   }),
-  cost: Schema.Array(Cost),
   status: Schema.Literals(["alpha", "beta", "deprecated", "active"]),
   enabled: Schema.Boolean,
   limit: Schema.Struct({
@@ -141,7 +126,6 @@ export const Info = Schema.Struct({
           request: { headers: {}, body: {} },
           variants: [],
           time: { released: 0 },
-          cost: [],
           status: "active",
           enabled: true,
           retry: { attempts: 3 },

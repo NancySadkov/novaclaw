@@ -236,6 +236,27 @@ describe("SessionRunnerLLM — local tool execution", () => {
     ],
   ]
 
+  test("a chat begins by feeling the date and time, and the time a tool finished is felt by the next step", async () => {
+    const harness = makeRunnerHarness({ turns: failingToolTurns("call-clock", "missing", "text-after-clock"), toolClock: true })
+    const context = await drive(
+      harness,
+      Effect.gen(function* () {
+        const session = yield* SessionV2.Service
+        yield* session.prompt({ sessionID: HARNESS_SESSION, prompt: Prompt.make({ text: "Call missing" }), resume: false })
+        yield* resumeUntil("Recovered")
+        return yield* session.context(HARNESS_SESSION)
+      }),
+      "claim — the clock after a tool is felt",
+    )
+    expect(context.map((message) => message.type)).toEqual(["user", "synthetic", "assistant", "synthetic", "assistant"])
+    expect((context[1] as { readonly text: string }).text).toMatch(/^It is [A-Z][a-z]+day \d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.$/)
+    expect(JSON.stringify(harness.requests[0]!.messages.at(-1))).toContain('"name":"feel"')
+    expect((context[3] as { readonly text: string }).text).toMatch(/^(It is|Now is|The clock says|Time check:) \d\d:\d\d:\d\d\.$/)
+    const second = JSON.stringify(harness.requests[1]!.messages.at(-1))
+    expect(second).toContain('"name":"feel"')
+    expect(second).toMatch(/\d\d:\d\d:\d\d\./)
+  })
+
   test("durably settles local tool failures before continuing", async () => {
     const harness = makeRunnerHarness({ turns: failingToolTurns("call-missing", "missing", "text-after-error") })
 

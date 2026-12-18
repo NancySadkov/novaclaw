@@ -62,7 +62,6 @@ export const Info = Schema.Struct({
   shortChat: Schema.Boolean.pipe(optional),
   providerRecovery: SessionProviderRecovery.Info.pipe(optional),
   result: Schema.Unknown.pipe(optional),
-  cost: Schema.Finite,
   tokens: Schema.Struct({
     input: Schema.Finite,
     output: Schema.Finite,

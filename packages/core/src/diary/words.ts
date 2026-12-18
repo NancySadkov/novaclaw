@@ -81,12 +81,18 @@ const STAMPED = /(^|\s)(\d{2}:\d{2}:\d{2}) - ([\s\S]*?)(?=\s\d{2}:\d{2}:\d{2} - 
 
 export const stampsIn = (page: string): readonly string[] => [...page.matchAll(STAMPED)].map((match) => match[2]!)
 
+export const CORRECTION = "Correction:"
+export const CORRECTION_CHARS = 300
+
+export const correctionOf = (at: number, written: string): string =>
+  `${stampOf(at)} ${CORRECTION} ${written.replace(/\s+/g, " ").trim().replace(/[\s.]+$/, "")}.`
+
 export type Correction =
   | { readonly kind: "corrected"; readonly stamp: string; readonly entry: string; readonly text: string }
   | { readonly kind: "unfound"; readonly stamps: readonly string[] }
   | { readonly kind: "ambiguous"; readonly stamp: string }
 
-export const corrected = (page: string, time: string, written: string): Correction => {
+export const corrected = (page: string, time: string, written: string, at: number): Correction => {
   const stamps = stampsIn(page)
   const asked = /^(\d{1,2}):(\d{2})(?::(\d{2}))?$/.exec(time.trim())
   const hour = asked?.[1]?.padStart(2, "0")
@@ -97,8 +103,10 @@ export const corrected = (page: string, time: string, written: string): Correcti
   if (chosen.length === 0) return { kind: "unfound", stamps }
   if (chosen.length > 1) return { kind: "ambiguous", stamp: chosen[0]! }
   const stamp = chosen[0]!
-  const entry = `${stamp} - ${written.replace(/\s+/g, " ").trim().replace(/[\s.]+$/, "")}.`
-  const text = page.replace(STAMPED, (whole, lead: string, at: string) => (at === stamp ? `${lead}${entry}` : whole))
+  const entry = correctionOf(at, written)
+  const text = page.replace(STAMPED, (whole, lead: string, found: string, body: string) =>
+    found === stamp ? `${lead}${found} - ${body.trimEnd()} ${entry}` : whole,
+  )
   return { kind: "corrected", stamp, entry, text }
 }
 
@@ -183,6 +191,41 @@ export const latestWithin = <P extends { readonly text: string }>(
     first = index
   }
   return { shown: pages.slice(first), left: pages.slice(0, first) }
+}
+
+const ENTRIES = /(?=(?:^|\s)\d{2}:\d{2}:\d{2} - )/
+
+export const entriesIn = (page: string): readonly string[] =>
+  page
+    .split(ENTRIES)
+    .map((entry) => entry.trim())
+    .filter((entry) => entry !== "")
+
+export const latestEntries = <P extends { readonly text: string }>(page: P, chars: number): { readonly page: P; readonly left: number } => {
+  if (page.text.length <= chars) return { page, left: 0 }
+  const entries = entriesIn(page.text)
+  let used = 0
+  let first = entries.length
+  for (let index = entries.length - 1; index >= 0; index--) {
+    const size = entries[index]!.length + 1
+    if (first < entries.length && used + size > chars) break
+    used += size
+    first = index
+  }
+  return { page: { ...page, text: entries.slice(first).join(" ") }, left: first }
+}
+
+export const focusedOn = <P extends { readonly day: string; readonly text: string }>(
+  page: P,
+  pattern: RegExp,
+  words: readonly RegExp[],
+  chars: number,
+): P => {
+  if (page.text.length <= chars) return page
+  const entries = entriesIn(page.text)
+  const matching = entries.filter((entry) => pattern.test(entry) || words.some((word) => word.test(entry)))
+  const kept = matching.length === 0 ? page : { ...page, text: matching.join(" ") }
+  return latestEntries(kept, chars).page
 }
 
 export const patternOf = (written: string): RegExp | string => {

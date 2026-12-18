@@ -142,6 +142,30 @@ test("🔴 nudges and feelings between steps join the run instead of splitting i
   expect(firstStepPartID([text("x", "only words")])).toBeUndefined()
 })
 
+test("🔴 a compaction is a step of the run, counted in Used like a tool, and the clock felt after it joins too", () => {
+  const compacted = (id: string) =>
+    ({
+      id,
+      type: "compaction",
+      reason: "auto",
+      summary: "work so far",
+      recent: "",
+      time: { created: 3, completed: 4 },
+    }) as SessionMessage
+  const compacting = { id: "c3", type: "compaction-status", reason: "auto", status: "running", generatedChars: 9, time: { created: 7 } } as SessionMessage
+  const felt = { id: `${FELT_PREFIX}9`, type: "synthetic", text: "It is 14:05:09.", time: { created: 5 } } as SessionMessage
+  const rows = groupToolRuns([
+    message("a1", [tool("b1", "bash")]),
+    compacted("c1"),
+    felt,
+    message("a2", [tool("b2", "bash")]),
+    compacted("c2"),
+    compacting,
+  ])
+  expect(rows.map((row) => row.kind)).toEqual(["tools"])
+  expect(toolRunSummary(run(rows[0]).steps)).toBe("Bash 2x, Compaction 3x, Feel")
+})
+
 test("viscerals are named in Used, never lumped as Visceral", () => {
   const touch = { id: `${VISCERAL_THOUGHT_PREFIX}1`, type: "reasoning" as const, text: "~touch hug 3~ Success." }
   const handed = {

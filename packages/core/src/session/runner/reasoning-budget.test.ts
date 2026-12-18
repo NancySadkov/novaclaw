@@ -4,6 +4,7 @@ import { LLM, LLMEvent, Message, Model, SystemPart, Usage, type LLMRequest, type
 import * as OpenAIChat from "@novaclaw/llm/protocols/openai-compatible-chat"
 import { ReasoningBudget } from "@novaclaw/core/session/runner/reasoning-budget"
 import { CloseThinking } from "@novaclaw/core/session/runner/close-thinking"
+import { Token } from "@novaclaw/core/util/token"
 
 const model = Model.make({ id: "fake", provider: "fake", route: OpenAIChat.route })
 const base = LLM.request({ model, messages: [Message.user("solve it")] })
@@ -148,7 +149,7 @@ describe("ReasoningBudget", () => {
     }
   })
 
-  test("marks checkpoint-aborted consumption unreported without fabricating zero usage", () => {
+  test("🔴 thought streamed in a phase the provider never reported still counts, estimated from what streamed", () => {
     const reported = new Usage({
       inputTokens: 80,
       outputTokens: 12,
@@ -162,18 +163,20 @@ describe("ReasoningBudget", () => {
     )
     const terminal = events.find(LLMEvent.is.stepFinish)!
 
+    const streamed = Token.estimateFromChars(300)
     expect(terminal.usage).toMatchObject({
       inputTokens: 80,
-      outputTokens: 12,
+      outputTokens: 12 + streamed,
       nonCachedInputTokens: 20,
       cacheReadInputTokens: 60,
-      totalTokens: 92,
+      reasoningTokens: streamed,
+      totalTokens: 92 + streamed,
     })
     expect(terminal.usage?.cacheWriteInputTokens).toBeUndefined()
-    expect(terminal.usage?.reasoningTokens).toBeUndefined()
     expect(terminal.usage?.providerMetadata?.["novaclaw"]?.["reasoningBudget"]).toMatchObject({
       reportedPhases: 1,
       unreportedPhases: 1,
+      estimatedUnreportedOutputTokens: streamed,
     })
   })
 

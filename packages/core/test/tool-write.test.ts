@@ -1,3 +1,4 @@
+import { projectFolders } from "./lib/access"
 import fs from "fs/promises"
 import { createHash } from "crypto"
 import path from "path"
@@ -5,6 +6,8 @@ import { fileURLToPath } from "url"
 import { describe, expect, test } from "bun:test"
 import { Effect, Layer } from "effect"
 import { FileMutation } from "@novaclaw/core/file-mutation"
+import { Database } from "@novaclaw/core/database/database"
+import { SessionMessageTable, SessionTable } from "@novaclaw/core/session/sql"
 import { FileObservation } from "@novaclaw/core/file-observation"
 import { Image } from "@novaclaw/core/image"
 import { AppNodeBuilder } from "@novaclaw/core/effect/app-node-builder"
@@ -35,8 +38,9 @@ const observations = Layer.succeed(
   FileObservation.Service.of({
     snapshot: () => Effect.die("unused"),
     record: () => Effect.die("unused"),
-    validate: ({ token, target }) =>
-      token === "observed"
+    wrote: () => Effect.void,
+    validate: ({ target }) =>
+      !path.basename(target.canonical).startsWith("unobserved")
         ? Effect.promise(() => fs.readFile(target.canonical)).pipe(
             Effect.map((content) => createHash("sha256").update(content).digest("hex")),
             Effect.orDie,
@@ -48,6 +52,7 @@ const observations = Layer.succeed(
 const permission = Layer.succeed(
   Access.Service,
   Access.Service.of({
+    folders: () => projectFolders(),
     check: (request) =>
       Effect.sync(() => {
         checks.push(request)
@@ -146,12 +151,25 @@ const withObservedTools = <A, E, R>(
     Location.Service.of(location({ directory: AbsolutePath.make(directory) })),
   )
   return Effect.gen(function* () {
+    const { db } = yield* Database.Service
+    yield* db
+      .insert(SessionTable)
+      .values({ id: sessionID, slug: sessionID, directory, title: "t", version: "t" })
+      .onConflictDoNothing()
+      .run()
+      .pipe(Effect.orDie)
+    yield* db
+      .insert(SessionMessageTable)
+      .values({ id: toolIdentity.assistantMessageID, session_id: sessionID, type: "assistant", seq: 1, data: {} as never })
+      .onConflictDoNothing()
+      .run()
+      .pipe(Effect.orDie)
     return yield* body(yield* ToolRegistry.Service)
   }).pipe(
     Effect.provideService(SessionExecutionAttempt.Current, current),
     Effect.provide(
       AppNodeBuilder.build(
-        LayerNode.group([ToolRegistry.node, ToolRegistry.toolsNode, ReadTool.node, WriteTool.node]),
+        LayerNode.group([Database.node, ToolRegistry.node, ToolRegistry.toolsNode, ReadTool.node, WriteTool.node]),
         [
           [FSUtil.node, filesystem],
           [Location.node, activeLocation],
@@ -238,7 +256,7 @@ describe("WriteTool", () => {
         return Effect.promise(() => fs.writeFile(path.join(tmp.path, "existing.txt"), "before")).pipe(
           Effect.andThen(
             withTool(tmp.path, (registry) =>
-              settleTool(registry, call({ path: "existing.txt", content: "after", observation: "observed" })),
+              settleTool(registry, call({ path: "existing.txt", content: "after", })),
             ),
           ),
           Effect.andThen((settled) =>
@@ -257,7 +275,7 @@ describe("WriteTool", () => {
     ),
   )
 
-  it.live("refuses an existing-file replacement without a complete observation token", () =>
+  it.live("refuses an existing-file replacement the session has not read in full", () =>
     Effect.acquireUseRelease(
       Effect.promise(() => tmpdir()),
       (tmp) => {
@@ -272,7 +290,7 @@ describe("WriteTool", () => {
           Effect.andThen((settled) =>
             Effect.gen(function* () {
               expect(settled.result).toMatchObject({ type: "error" })
-              expect(String(settled.result.value)).toContain("complete, current read")
+              expect(String(settled.result.value)).toContain("needs a complete read of this exact file earlier in this same turn")
               expect(yield* Effect.promise(() => fs.readFile(target, "utf8"))).toBe("before")
               expect(checks.map((request) => request.need)).toEqual(["write"])
               expect(writes).toEqual([])
@@ -284,7 +302,7 @@ describe("WriteTool", () => {
     ),
   )
 
-  it.live("carries a real complete-read token into the locked whole-file replacement", () =>
+  it.live("a complete read in the same turn lets write replace the file, with nothing for the model to carry", () =>
     Effect.acquireUseRelease(
       Effect.promise(() => tmpdir()),
       (tmp) => {
@@ -299,21 +317,43 @@ describe("WriteTool", () => {
                   ...toolIdentity,
                   call: { type: "tool-call", id: "call-observe", name: "read", input: { path: "roundtrip.txt" } },
                 })
-                const structured = read.output?.structured as { observation?: FileObservation.Token } | undefined
-                expect(structured?.observation).toMatchObject({ coverage: "full" })
-                const write = yield* settleTool(
-                  registry,
-                  call({
-                    path: "roundtrip.txt",
-                    content: "replacement",
-                    observation: structured?.observation?.token,
-                  }),
-                )
+                const structured = read.output?.structured as { observation?: FileObservation.Observed } | undefined
+                expect(structured?.observation).toEqual({ coverage: "full" })
+                const write = yield* settleTool(registry, call({ path: "roundtrip.txt", content: "replacement" }))
                 expect(write.result).toEqual({ type: "text", value: "Wrote file successfully: roundtrip.txt" })
               }),
             ),
           ),
           Effect.andThen(Effect.promise(async () => expect(await fs.readFile(target, "utf8")).toBe("replacement"))),
+        )
+      },
+      (tmp) => Effect.promise(() => tmp[Symbol.asyncDispose]()),
+    ),
+  )
+
+  it.live("a read of only part of the file is named as such, and the file stays untouched", () =>
+    Effect.acquireUseRelease(
+      Effect.promise(() => tmpdir()),
+      (tmp) => {
+        reset()
+        const target = path.join(tmp.path, "long.txt")
+        const original = Array.from({ length: 50 }, (_, index) => `line ${index + 1}`).join("\n")
+        return Effect.promise(() => fs.writeFile(target, original)).pipe(
+          Effect.andThen(
+            withObservedTools(tmp.path, (registry) =>
+              Effect.gen(function* () {
+                yield* settleTool(registry, {
+                  sessionID,
+                  ...toolIdentity,
+                  call: { type: "tool-call", id: "call-part", name: "read", input: { path: "long.txt", offset: 1, limit: 5 } },
+                })
+                const write = yield* settleTool(registry, call({ path: "long.txt", content: "replacement" }))
+                expect(write.result).toMatchObject({ type: "error" })
+                expect(String(write.result.value)).toContain("Only part of this file was read in this turn")
+              }),
+            ),
+          ),
+          Effect.andThen(Effect.promise(async () => expect(await fs.readFile(target, "utf8")).toBe(original))),
         )
       },
       (tmp) => Effect.promise(() => tmp[Symbol.asyncDispose]()),
@@ -335,12 +375,12 @@ describe("WriteTool", () => {
               Effect.gen(function* () {
                 yield* settleTool(
                   registry,
-                  call({ path: "preserved.txt", content: "after", observation: "observed" }, "call-preserved"),
+                  call({ path: "preserved.txt", content: "after", }, "call-preserved"),
                 )
                 yield* settleTool(
                   registry,
                   call(
-                    { path: "deduplicated.txt", content: "\uFEFFafter", observation: "observed" },
+                    { path: "deduplicated.txt", content: "\uFEFFafter", },
                     "call-deduplicated",
                   ),
                 )
@@ -437,5 +477,5 @@ test("keeps the locked write schema", async () => {
   )
   const schema = definition[0]?.inputSchema as { readonly properties?: Record<string, unknown> }
 
-  expect(Object.keys(schema.properties ?? {}).sort()).toEqual(["content", "observation", "path"])
+  expect(Object.keys(schema.properties ?? {}).sort()).toEqual(["content", "path"])
 })

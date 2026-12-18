@@ -1,47 +1,42 @@
 import { Directory } from "../util/directory"
-import { createReadStream, createWriteStream, existsSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs"
+import { createReadStream, createWriteStream, existsSync, rmSync } from "node:fs"
 import { Readable } from "node:stream"
 import { pipeline as pipeStreams } from "node:stream/promises"
 import path from "node:path"
-import { and, asc, eq, gte, lte } from "drizzle-orm"
 import { Context, Duration, Effect, Layer, Schedule } from "effect"
 import { Log } from "@novaclaw/schema/log"
-import { AgentV2 } from "../agent"
 import { AgentConfigStore } from "../agent-config-store"
 import { CatalogStore } from "../catalog-store"
 import type { ConfigProvider } from "../config/provider"
 import { ProviderV2 } from "../provider"
 import { ConfigStoreWrite } from "../config-store-write"
 import { Database } from "../database/database"
-import { Diary } from "../diary"
 import { makeGlobalNode } from "../effect/app-node"
 import { Global } from "../global"
 import { InstanceClock } from "../instance-clock"
-import { SessionMessageTable, SessionTable } from "../session/sql"
-import { SessionToolContent } from "../session/tool-content"
-import type * as Dataset from "./dataset"
-import * as DatasetText from "./dataset"
-import * as DatasetCheck from "./dataset-check"
-import { DatasetTemplate } from "./dataset-template"
+import * as Genome from "../genome/genome"
+import * as GenomeFiles from "../genome/files"
+import * as GenomeCheck from "../genome/check"
+import * as GenomeConversation from "../genome/conversation"
+import * as GenomeLink from "../genome/link"
+import * as GenomeRecombine from "../genome/recombine"
 import { exec, feed, stream as streamExec, type Streamed } from "./exec"
 import * as TrainBox from "./box"
 import { type BoxStep, type Parsed, type Pipeline, mark, minutesFor, parse, providerOf, servedModelOf } from "./pipeline"
 import { LoraPackage } from "./lora-package"
 import { TrainMemory } from "./memory"
 import { TEMPLATES, template, valuesOf } from "./templates"
-import * as TrainPersona from "./persona"
 import * as TrainRun from "./run"
 import * as TrainStore from "./store"
 import { Visceral } from "../visceral"
 
 export const RUNNER_TICK_SECONDS = 5
-export const WRITER_TIMEOUT_MS = 15 * 60_000
 
-export type PlanDataset = DatasetCheck.Check | { readonly error: string }
+export type PlanGenome = GenomeCheck.Check | { readonly error: string }
 
 export interface Status {
   readonly pipelines: readonly TrainStore.Stored[]
-  readonly plans: readonly (TrainStore.Plan & { readonly agentName: string; readonly datasetCheck?: PlanDataset })[]
+  readonly plans: readonly (TrainStore.Plan & { readonly agentName: string; readonly genomeCheck?: PlanGenome })[]
   readonly active?: TrainStore.Run
   readonly queued: readonly TrainStore.Run[]
   readonly recent: readonly TrainStore.Run[]
@@ -53,14 +48,6 @@ export interface PlanInput {
   readonly model?: string
   readonly sleepAt?: string | null
   readonly enabled?: boolean
-  readonly identity?: TrainStore.PlanIdentity
-  readonly memoryBudget?: number | null
-  readonly noThinkShare?: number | null
-  readonly epochs?: number | null
-  readonly eraseIdentity?: boolean
-  readonly testAfter?: boolean
-  readonly unlearn?: boolean
-  readonly unlearnPhrases?: readonly string[]
 }
 
 export interface Interface {
@@ -84,12 +71,17 @@ export interface Interface {
   readonly start: (input: TrainRun.Start) => Effect.Effect<TrainRun.Begun>
   readonly cancel: (runID: string) => Effect.Effect<boolean>
   readonly run: (runID: string) => Effect.Effect<TrainStore.Run | undefined>
-  readonly exportPersona: (agent: string) => Effect.Effect<TrainPersona.Persona | undefined>
-  readonly importPersona: (agent: string, raw: unknown, file?: string) => Effect.Effect<Imported>
-  readonly chooseDataset: (agent: string, file: string) => Effect.Effect<Chosen>
-  readonly exampleDataset: (agent: string) => Effect.Effect<ExampleDataset>
-  readonly datasetDocument: (agent: string) => Effect.Effect<DatasetDocument>
-  readonly saveDatasetDocument: (agent: string, document: unknown) => Effect.Effect<SavedDataset>
+  readonly chooseGenome: (agent: string, file: string) => Effect.Effect<Chosen>
+  readonly exampleGenome: (agent: string) => Effect.Effect<ExampleGenome>
+  readonly genomeDocument: (agent: string) => Effect.Effect<GenomeDocument>
+  readonly openGenome: (agent: string, file: string) => Effect.Effect<GenomeDocument>
+  readonly genomeDescription: (agent: string) => Effect.Effect<GenomeDescription>
+  readonly saveGenomeDocument: (agent: string, document: unknown) => Effect.Effect<SavedGenome>
+  readonly saveGenomeParts: (agent: string, parts: GenomeParts) => Effect.Effect<SavedGenome>
+  readonly exportGenome: (agent: string) => Effect.Effect<ExportedGenome>
+  readonly importGenome: (agent: string, source: ImportSource, file?: string) => Effect.Effect<SavedGenome>
+  readonly genomeEpoch: (agent: string, input: EpochInput) => Effect.Effect<EpochPreview>
+  readonly recombineGenome: (agent: string, input: RecombineInput) => Effect.Effect<Recombined>
   readonly lora: (agent: string) => Effect.Effect<LoraView | undefined>
   readonly runsOn: (agent: string, model: string) => Effect.Effect<RunsOn>
   readonly runOn: (agent: string, model: string, use: RunOn) => Effect.Effect<Forgot>
@@ -418,89 +410,138 @@ export type Chosen =
   | { readonly ok: true; readonly file: string; readonly examples: number; readonly name: string }
   | { readonly ok: false; readonly error: string }
 
-export type ExampleDataset = { readonly ok: true; readonly file: string } | { readonly ok: false; readonly error: string }
+export type ExampleGenome = { readonly ok: true; readonly file: string } | { readonly ok: false; readonly error: string }
 
-export type DatasetDocument =
+export type GenomeDocument =
   | {
       readonly ok: true
       readonly file?: string
       readonly convertedFrom?: string
-      readonly document: Record<string, unknown>
-      readonly agentName: string
-      readonly userName: string
+      readonly document: Genome.Document
     }
   | { readonly ok: false; readonly error: string }
 
-export type SavedDataset =
+export type GenomeDescription =
+  | { readonly ok: true; readonly file: string; readonly description?: string }
+  | { readonly ok: false; readonly error: string }
+
+export interface GenomeParts {
+  readonly header?: unknown
+  readonly genes?: readonly unknown[]
+  readonly removed?: readonly string[]
+}
+
+export type ImportSource = { readonly text: string } | { readonly zip: Uint8Array }
+
+export type ExportedGenome = { readonly ok: true; readonly zip: Uint8Array; readonly filename: string } | { readonly ok: false; readonly error: string }
+
+export type SavedGenome =
   | { readonly ok: true; readonly file: string; readonly examples?: number; readonly problem?: string }
+  | { readonly ok: false; readonly error: string }
+
+export interface EpochInput {
+  readonly document?: unknown
+  readonly seed?: number
+  readonly date?: string
+  readonly splice?: number
+  readonly noThink?: number
+}
+
+export interface EpochSection {
+  readonly id: string
+  readonly title: string
+  readonly kind: string
+  readonly on: boolean
+  readonly conversations: number
+  readonly linked: number
+}
+
+export type EpochPreview =
+  | {
+      readonly ok: true
+      readonly examples: number
+      readonly spliced: number
+      readonly duplicates: number
+      readonly withoutThinking: number
+      readonly byModel: number
+      readonly germline: number
+      readonly sections: readonly EpochSection[]
+      readonly warnings: readonly GenomeLink.Warning[]
+      readonly jsonl: string
+    }
+  | { readonly ok: false; readonly error: string }
+
+export interface RecombineInput {
+  readonly partner: string
+  readonly name: string
+  readonly seed?: number
+}
+
+export type Recombined =
+  | { readonly ok: true; readonly file: string; readonly name: string; readonly generation: number; readonly conversations: number }
   | { readonly ok: false; readonly error: string }
 
 const isRecord = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === "object" && !Array.isArray(value)
 
-const personaDocumentIn = (file: string): Record<string, unknown> | undefined => {
-  try {
-    const parsed: unknown = JSON.parse(readFileSync(file, "utf8"))
-    return isRecord(parsed) && parsed["format"] === TrainPersona.FORMAT ? parsed : undefined
-  } catch {
-    return undefined
-  }
+const genomeFolder = (owner: string, stem: string): string =>
+  GenomeFiles.freeFolder(path.join(Global.Path.data, "train", slugOf(owner)), stem)
+
+const linkedSave = async (folder: string): Promise<SavedGenome> => {
+  const linked = await GenomeLink.linkFile(folder)
+  return linked.ok
+    ? { ok: true, file: folder, examples: linked.examples.length }
+    : { ok: true, file: folder, problem: linked.error.startsWith(`${folder}: `) ? linked.error.slice(folder.length + 2) : linked.error }
 }
 
-const conversationOf = (example: Dataset.Example): Record<string, unknown> => ({
-  ...(example.system === undefined ? {} : { system_prompt: example.system }),
-  ...(example.tools === undefined ? {} : { tools: example.tools }),
-  messages: example.messages,
-})
+export const NO_PIPELINE = "no trainable model has a training pipeline yet; ask Nova to set one up, then choose this colleague's genome"
 
-const freeFile = (folder: string, stem: string): string => {
-  for (let index = 1; ; index++) {
-    const file = path.join(folder, index === 1 ? `${stem}.persona.json` : `${stem}-${index}.persona.json`)
-    if (!existsSync(file)) return file
-  }
-}
+const DATE = /^\d{4}-\d{2}-\d{2}$/
 
-export type Imported =
-  | { readonly ok: true; readonly conversations: number; readonly memories: number }
-  | { readonly ok: false; readonly error: string }
-
-const examplesAt = (file: string | undefined): Dataset.Example[] => {
-  if (file === undefined) return []
-  try {
-    return DatasetText.examplesIn(readFileSync(file, "utf8"))
-  } catch {
-    return []
-  }
-}
+const conversationCount = (document: Genome.Document): number =>
+  document.sections.reduce((total, section) => total + section.segments.length, 0)
 
 export class Service extends Context.Service<Service, Interface>()("@novaclaw/Train") {}
 
 export class Runner extends Context.Service<Runner, { readonly running: true }>()("@novaclaw/TrainRunner") {}
 
 const SLEEP_AT = /^([01]?\d|2[0-3]):[0-5]\d$/
-export const STYLE_CHARS = 1000
-const CHUNK_CHARS = 8_000
 
-const withoutTrainedHash = ({ datasetHash: _trained, ...plan }: TrainStore.Plan): TrainStore.Plan => plan
+const testsAfterTraining = (plan: TrainStore.Plan): boolean => {
+  if (plan.genomeFile === undefined) return false
+  const opened = GenomeFiles.open(plan.genomeFile)
+  return opened.ok && opened.document.train.test_after
+}
 
-const checks = new Map<string, { readonly stamp: string; readonly check: PlanDataset }>()
+const withoutTrainedHash = ({ genomeHash: _trained, ...plan }: TrainStore.Plan): TrainStore.Plan => plan
 
-export const datasetCheckOf = (plan: TrainStore.Plan, pipeline: Pipeline | undefined): PlanDataset | undefined => {
-  const file = plan.datasetFile
+const checks = new Map<string, { readonly stamp: string; readonly check: PlanGenome }>()
+
+export const genomeCheckOf = async (plan: TrainStore.Plan, pipeline: Pipeline | undefined): Promise<PlanGenome | undefined> => {
+  const file = plan.genomeFile
   if (file === undefined) return undefined
-  const epochs = TrainRun.epochsOf(pipeline, plan)
-  const share = plan.noThinkShare ?? DatasetText.NO_THINK_SHARE
   const budget = pipeline === undefined ? undefined : TrainMemory.budgetOf(valuesOf(pipeline))
-  let stamp: string
-  try {
-    const stat = statSync(file)
-    stamp = `${stat.mtimeMs}:${stat.size}:${epochs}:${share}:${JSON.stringify(budget ?? null)}`
-  } catch {
-    return { error: `${file} cannot be read on this machine` }
-  }
+  const today = new Date().toISOString().slice(0, 10)
+  const changed = GenomeFiles.stampOf(file)
+  if (changed === undefined) return { error: `${file} cannot be read on this machine` }
+  const stamp = `${changed}:${today}:${JSON.stringify(budget ?? null)}:${JSON.stringify(pipeline?.steps ?? null)}`
   const cached = checks.get(file)
   if (cached?.stamp === stamp) return cached.check
-  const read = TrainPersona.readDataset(file)
-  const check: PlanDataset = read.ok ? DatasetCheck.checked(DatasetText.mixedWithoutThinking(read.examples, share).examples, epochs, budget) : { error: read.error }
+  const linked = await GenomeLink.linkFile(file)
+  const check: PlanGenome = linked.ok
+    ? (() => {
+        const checked = GenomeCheck.checked(linked.examples, TrainRun.epochsOf(linked.train), budget)
+        const unpassed = pipeline === undefined ? undefined : TrainRun.optedRefusal(pipeline, linked.train)
+        const untested =
+          linked.train.test_after && pipeline !== undefined && pipeline.steps.test === undefined
+            ? `The genome asks to test after training, but the pipeline of ${pipeline.model} has no test step, so no test will run.`
+            : undefined
+        const refusals = [
+          ...(unpassed === undefined ? [] : [{ level: "strong" as const, text: `Training will be refused: ${unpassed}.` }]),
+          ...(untested === undefined ? [] : [{ level: "info" as const, text: untested }]),
+        ]
+        return { ...checked, warnings: [...refusals, ...linked.warnings, ...checked.warnings] }
+      })()
+    : { error: linked.error }
   checks.set(file, { stamp, check })
   return check
 }
@@ -513,88 +554,6 @@ export const slugOf = (name: string): string =>
     .toLowerCase()
     .slice(0, 40) || "agent"
 
-interface StoredPart {
-  readonly type?: string
-  readonly text?: unknown
-  readonly name?: unknown
-  readonly state?: {
-    readonly status?: unknown
-    readonly input?: unknown
-    readonly content?: SessionToolContent.Result["content"]
-    readonly structured?: unknown
-    readonly error?: { readonly message?: unknown }
-  }
-}
-
-const resultOf = (part: StoredPart): string => {
-  const shown = SessionToolContent.serialize({ content: part.state?.content ?? [], structured: part.state?.structured })
-  const failure = part.state?.status === "error" && typeof part.state.error?.message === "string" ? part.state.error.message : ""
-  return [failure, shown].filter((text) => text.trim() !== "").join(": ")
-}
-
-const toolsOf = (type: string, data: unknown): readonly StoredPart[] => {
-  const value = data as { content?: readonly StoredPart[] }
-  if (type !== "assistant" || !Array.isArray(value.content)) return []
-  return value.content
-}
-
-export const ACTION_CHARS = 240
-
-const briefly = (text: string, limit: number): string => {
-  const flat = text.replace(/\s+/g, " ").trim()
-  return flat.length <= limit ? flat : `${flat.slice(0, limit - 3)}...`
-}
-
-export const actionLinesOf = (type: string, data: unknown): string[] =>
-  toolsOf(type, data).flatMap((part) => {
-    if (part.type !== "tool" || part.name === "visceral") return []
-    const status = part.state?.status
-    if (status !== "completed" && status !== "error") return []
-    const wrapped = part.name === "tool_call" ? (part.state?.input as { name?: unknown; input?: unknown } | undefined) : undefined
-    const name = String(wrapped?.name ?? part.name)
-    const input = wrapped === undefined ? part.state?.input : wrapped.input
-    return [
-      `${name} ${briefly(JSON.stringify(input ?? {}), ACTION_CHARS)} -> ${status === "error" ? "failed: " : ""}${briefly(resultOf(part), ACTION_CHARS) || "(no output)"}`,
-    ]
-  })
-
-export const TOOL_SEEN_CHARS = 60_000
-
-export const documentsOf = (type: string, data: unknown): Dataset.Document[] =>
-  toolsOf(type, data).flatMap((part) => {
-    if (part.type !== "tool" || part.state?.status !== "completed") return []
-    const wrapped = part.name === "tool_call" ? (part.state?.input as { name?: unknown } | undefined) : undefined
-    if (String(wrapped?.name ?? part.name) !== "read") return []
-    const file = part.state?.structured as { name?: unknown; uri?: unknown; content?: unknown; encoding?: unknown } | undefined
-    if (typeof file?.content !== "string" || file.content.trim() === "" || (file.encoding !== undefined && file.encoding !== "utf8")) return []
-    const name = typeof file.name === "string" && file.name !== "" ? file.name : String(file.uri ?? "a file")
-    return [{ name, text: file.content, ...(typeof file.uri === "string" ? { uri: file.uri } : {}) }]
-  })
-
-export const latestDocuments = (found: readonly (Dataset.Document & { readonly uri?: string })[]): Dataset.Document[] => {
-  const byKey = new Map<string, Dataset.Document>()
-  for (const document of found) {
-    const key = document.uri ?? document.name
-    byKey.delete(key)
-    byKey.set(key, { name: document.name, text: document.text })
-  }
-  return [...byKey.values()]
-}
-
-export const experienceLinesOf = (type: string, data: unknown): string[] => {
-  const text = (data as { text?: unknown }).text
-  if (type === "user") return typeof text === "string" && text.trim() !== "" ? [`They said: ${text.trim()}`] : []
-  const out: string[] = []
-  let said = ""
-  for (const part of toolsOf(type, data)) {
-    if (part.type === "text" && typeof part.text === "string") said += part.text
-    if (part.type !== "tool" || part.state?.status !== "completed" || part.name === "visceral") continue
-    const seen = resultOf(part).trim()
-    if (seen !== "") out.push(`I used ${String(part.name)} and saw:\n${seen.slice(0, TOOL_SEEN_CHARS)}`)
-  }
-  return said.trim() === "" ? out : [...out, `I said: ${said.trim()}`]
-}
-
 export const runnerLayer = Layer.effect(
   Runner,
   Effect.gen(function* () {
@@ -602,80 +561,13 @@ export const runnerLayer = Layer.effect(
     const agents = yield* AgentConfigStore.Service
     const catalog = yield* CatalogStore.Service
     const folder = path.join(Global.Path.data, "train")
-    const diary = Diary.store(db)
 
     const configured = (agent: string) => agents.agents().pipe(Effect.map((all) => AgentConfigStore.fold(all[agent] ?? [])))
     const operatorName = AgentConfigStore.resolvedOperatorName(agents)
 
-    const write = (agent: string, prompt: string, extra: string | undefined, temperature: number, model?: string) =>
-      Effect.gen(function* () {
-        const ref = model ?? (yield* configured(agent))?.model
-        if (ref === undefined) return { failed: "the colleague has no model" } satisfies TrainRun.Written
-        const cut = ref.indexOf("/")
-        const providerID = ref.slice(0, cut)
-        const modelID = ref.slice(cut + 1)
-        const layers = (yield* catalog.providers())[providerID] ?? []
-        const entry = layers
-          .map((layer) => (layer as { models?: Record<string, { api?: { id?: string; url?: string } }> }).models?.[modelID])
-          .findLast((found) => found !== undefined)
-        const url = entry?.api?.url
-        if (url === undefined) return { failed: `${ref} is not in the model catalog` } satisfies TrainRun.Written
-        const key = (yield* catalog.getCredentials())[url.replace(/\/+$/, "")]
-        const body: Record<string, unknown> = {
-          model: entry?.api?.id ?? modelID,
-          messages: [{ role: "user", content: prompt }],
-          max_tokens: 8_000,
-          temperature,
-        }
-        if (extra !== undefined && extra.trim() !== "") Object.assign(body, JSON.parse(extra) as Record<string, unknown>)
-        return yield* Effect.promise(async (): Promise<TrainRun.Written> => {
-          try {
-            const reply = await fetch(`${url.replace(/\/+$/, "")}/chat/completions`, {
-              method: "POST",
-              headers: { "Content-Type": "application/json", ...(key ? { Authorization: `Bearer ${key}` } : {}) },
-              body: JSON.stringify(body),
-              signal: AbortSignal.timeout(WRITER_TIMEOUT_MS),
-            })
-            if (!reply.ok) return { failed: `${reply.status} ${(await reply.text()).slice(0, 300)}` }
-            const parsed = (await reply.json()) as { choices?: { message?: { content?: string } }[] }
-            return { text: parsed.choices?.[0]?.message?.content ?? "" }
-          } catch (error) {
-            return { failed: error instanceof Error ? error.message : String(error) }
-          }
-        })
-      })
-
-    const experiences = (agent: string, since: number, until: number) =>
-      db
-        .select({ type: SessionMessageTable.type, data: SessionMessageTable.data })
-        .from(SessionMessageTable)
-        .innerJoin(SessionTable, eq(SessionTable.id, SessionMessageTable.session_id))
-        .where(
-          and(
-            eq(SessionTable.agent, AgentV2.ID.make(agent)),
-            gte(SessionMessageTable.time_created, since),
-            lte(SessionMessageTable.time_created, until),
-          ),
-        )
-        .orderBy(asc(SessionMessageTable.time_created), asc(SessionMessageTable.seq))
-        .all()
-        .pipe(
-          Effect.map((rows): TrainRun.Experience => {
-            const lines = rows
-              .flatMap((row) => experienceLinesOf(row.type, row.data))
-              .filter((line) => !/^They said: \[(Automated NovaClaw|NovaClaw harness)/.test(line))
-            return {
-              chunks: DatasetText.chunksOf(lines.join("\n\n"), CHUNK_CHARS),
-              ...(rows.length === 0 ? {} : { actions: rows.flatMap((row) => actionLinesOf(row.type, row.data)) }),
-              documents: latestDocuments(rows.flatMap((row) => documentsOf(row.type, row.data))),
-            }
-          }),
-          Effect.orElseSucceed((): TrainRun.Experience => ({ chunks: [] })),
-        )
-
     const switchModel = modelsOf(agents, catalog).toLora
 
-    const hostFor = (writerBody: string | undefined): TrainRun.Host => ({
+    const baseHost: TrainRun.Host = {
       db,
       folder,
       now: () => Date.now(),
@@ -690,21 +582,10 @@ export const runnerLayer = Layer.effect(
             name,
             slug: slugOf(name),
             operatorName: yield* operatorName,
-            ...(config.personality === undefined ? {} : { personality: config.personality }),
             ...(config.model === undefined ? {} : { model: config.model }),
-            ...(config.visceralMode === true && config.visceralDiary !== false
-              ? { diary: true }
-              : {}),
-            ...(plan?.identity ?? {}),
           }
           return identity
         }),
-      pages: (agent, from, to) =>
-        diary.list(agent, { ...(from === undefined ? {} : { from }), to }).pipe(
-          Effect.map((pages) => pages.map((page): Dataset.Page => ({ day: page.day, text: page.text }))),
-        ),
-      experiences,
-      write: (agent, prompt, options) => write(agent, prompt, writerBody, options?.temperature ?? TrainRun.WRITING_TEMPERATURE, options?.model),
       switchModel,
       install: (pipeline) =>
         Effect.gen(function* () {
@@ -719,11 +600,11 @@ export const runnerLayer = Layer.effect(
           })
         }),
       exec,
-    })
+    }
 
-    const clockedHost = (writerBody: string | undefined) =>
+    const clockedHost = () =>
       InstanceClock.offset(db).pipe(
-        Effect.map((offset): TrainRun.Host => ({ ...hostFor(writerBody), now: InstanceClock.clockOf(offset) })),
+        Effect.map((offset): TrainRun.Host => ({ ...baseHost, now: InstanceClock.clockOf(offset) })),
       )
 
     const performNext = Effect.gen(function* () {
@@ -741,11 +622,11 @@ export const runnerLayer = Layer.effect(
       if (next === undefined) return
       const plan = yield* TrainStore.plan(db, next.agent)
       const pipeline = plan === undefined ? undefined : yield* TrainStore.pipeline(db, plan.model)
-      const host = yield* clockedHost(pipeline?.values["WRITER_BODY"])
+      const host = yield* clockedHost()
       yield* Log.event("agent.train.started", { "agent.id": next.agent, "agent.train.priming": next.kind === "priming" })
       const done = yield* TrainRun.perform(host, next.id)
       yield* Log.event("agent.train.finished", { "agent.id": next.agent, "agent.train.succeeded": done?.state === "succeeded" })
-      if (done?.state === "succeeded" && TrainRun.testsAfter(done.kind) && plan?.testAfter === true && pipeline?.steps.test !== undefined)
+      if (done?.state === "succeeded" && TrainRun.testsAfter(done.kind) && pipeline?.steps.test !== undefined && plan !== undefined && testsAfterTraining(plan))
         yield* TrainRun.begin(host, { agent: next.agent, kind: "test" })
       if (done?.state === "succeeded" && (done.kind === "priming" || done.kind === "nightly"))
         yield* pruneAdapters({
@@ -757,9 +638,7 @@ export const runnerLayer = Layer.effect(
         }).pipe(Effect.catchCause((cause) => Log.event("agent.train.prune.failed", { "instance.cause": Log.fault(cause) })))
     })
 
-    const interrupted = yield* TrainStore.abandon(db, Date.now())
-    const restartHost = yield* clockedHost(undefined)
-    for (const run of interrupted) yield* TrainRun.requeue(restartHost, run)
+    yield* TrainStore.resumeInterrupted(db, Date.now())
     yield* performNext.pipe(
       Effect.catchCause((cause) => Log.event("agent.train.sweep.failed", { "instance.cause": Log.fault(cause) })),
       Effect.repeat(Schedule.spaced(Duration.seconds(RUNNER_TICK_SECONDS))),
@@ -780,6 +659,7 @@ export const layer = Layer.effect(
     const models = modelsOf(agents, catalog)
     const configured = (agent: string) => agents.agents().pipe(Effect.map((all) => AgentConfigStore.fold(all[agent] ?? [])))
     const operatorName = AgentConfigStore.resolvedOperatorName(agents)
+    const genomePlan = (agent: string, model: string | undefined) => TrainStore.planFor(db, agent, model, Date.now())
     const boxStep = (pipeline: Pipeline, step: BoxStep, values?: Readonly<Record<string, string>>) =>
       Effect.gen(function* () {
         return yield* TrainBox.run({
@@ -952,7 +832,7 @@ export const layer = Layer.effect(
           readonly label: string
           readonly model: string
           readonly archive: () => { readonly chunks: AsyncIterable<Uint8Array>; readonly done: Promise<string | undefined>; readonly stop: () => void }
-          readonly dataset?: () => AsyncIterable<Uint8Array>
+          readonly epoch?: () => AsyncIterable<Uint8Array>
           readonly facts: Pick<TrainStore.Run, "loss" | "validationLoss" | "epochs" | "examples">
         }
         let source: Source
@@ -964,7 +844,7 @@ export const layer = Layer.effect(
             label: `${manifest.adapter}${manifest.trainedBy === undefined ? "" : ` (trained by ${manifest.trainedBy})`} from a saved file`,
             model: manifest.model,
             archive: () => ({ chunks: opened.archive(), done: Promise.resolve(undefined), stop: () => undefined }),
-            ...(opened.dataset === undefined ? {} : { dataset: opened.dataset }),
+            ...(opened.epoch === undefined ? {} : { epoch: opened.epoch }),
             facts: {
               ...(manifest.loss === undefined ? {} : { loss: manifest.loss }),
               ...(manifest.validationLoss === undefined ? {} : { validationLoss: manifest.validationLoss }),
@@ -982,7 +862,7 @@ export const layer = Layer.effect(
           const pack = yield* renderStep(pipeline, "pack", { ADAPTER: from.adapter })
           if ("failure" in pack) return { ok: false as const, error: pack.failure }
           const ownerName = (yield* agentNames)(owner)
-          const datasetFile = produced.dataset
+          const epochFile = produced.epoch
           source = {
             label: `${ownerName}'s ${from.adapter}`,
             model: produced.model,
@@ -990,7 +870,7 @@ export const layer = Layer.effect(
               const streamed = streamExec({ command: pack.command, cwd: pack.folder })
               return { chunks: chunksOf(streamed.stdout), done: streamed.failure, stop: streamed.stop }
             },
-            ...(datasetFile !== undefined && existsSync(datasetFile) ? { dataset: () => createReadStream(datasetFile) } : {}),
+            ...(epochFile !== undefined && existsSync(epochFile) ? { epoch: () => createReadStream(epochFile) } : {}),
             facts: {
               ...(produced.loss === undefined ? {} : { loss: produced.loss }),
               ...(produced.validationLoss === undefined ? {} : { validationLoss: produced.validationLoss }),
@@ -1028,18 +908,18 @@ export const layer = Layer.effect(
         }
 
         const id = `tr_${TrainRun.stampOf(now)}_${Math.random().toString(36).slice(2, 7)}`
-        let dataset: string | undefined
-        if (source.dataset !== undefined) {
+        let epoch: string | undefined
+        if (source.epoch !== undefined) {
           const target = path.join(Global.Path.data, "train", slug, `${id}.jsonl`)
           const copied = yield* Effect.promise(() =>
             Directory.ensure(path.dirname(target))
-              .then(() => pipeStreams(Readable.from(source.dataset!()), createWriteStream(target)))
+              .then(() => pipeStreams(Readable.from(source.epoch!()), createWriteStream(target)))
               .then(
                 () => true,
                 () => false,
               ),
           )
-          if (copied) dataset = target
+          if (copied) epoch = target
         }
         const message = `${adapter} is ${source.label}, loaded for ${name}`
         yield* TrainStore.recordLoaded(db, {
@@ -1051,7 +931,7 @@ export const layer = Layer.effect(
           message,
           log: [...lines, `loaded ${source.label} as ${adapter}`].join("\n"),
           ...(plan.adapter === undefined ? {} : { previousAdapter: plan.adapter }),
-          ...(dataset === undefined ? {} : { dataset }),
+          ...(epoch === undefined ? {} : { epoch }),
           ...source.facts,
         })
         return started(yield* begin({ agent, kind: "restore", adapter }), `${message}; it is being served`)
@@ -1202,14 +1082,15 @@ export const layer = Layer.effect(
         Effect.gen(function* () {
           const all = yield* agents.agents()
           const stored = yield* TrainStore.stored(db)
-          const plans = (yield* TrainStore.plans(db)).map((plan) => {
-            const check = datasetCheckOf(plan, stored.find((item) => item.pipeline.model === plan.model)?.pipeline)
-            return {
-              ...plan,
-              agentName: AgentConfigStore.fold(all[plan.agent] ?? [])?.name?.trim() || plan.agent,
-              ...(check === undefined ? {} : { datasetCheck: check }),
-            }
-          })
+          const plans = yield* Effect.forEach(yield* TrainStore.plans(db), (plan) =>
+            Effect.promise(() => genomeCheckOf(plan, stored.find((item) => item.pipeline.model === plan.model)?.pipeline)).pipe(
+              Effect.map((check) => ({
+                ...plan,
+                agentName: AgentConfigStore.fold(all[plan.agent] ?? [])?.name?.trim() || plan.agent,
+                ...(check === undefined ? {} : { genomeCheck: check }),
+              })),
+            ),
+          )
           const active = yield* TrainStore.active(db)
           return {
             pipelines: yield* Effect.forEach(stored, (item) =>
@@ -1339,7 +1220,7 @@ export const layer = Layer.effect(
             LoraPackage.write({
               file,
               manifest: LoraPackage.manifestOf({ adapter, model: source.model, run: source, trainedBy: name, now }),
-              ...(source.dataset === undefined ? {} : { dataset: source.dataset }),
+              ...(source.epoch === undefined ? {} : { epoch: source.epoch }),
               archive: chunksOf(archive.stdout),
             }).then(
               async () => await archive.failure,
@@ -1367,234 +1248,196 @@ export const layer = Layer.effect(
           if (model === undefined) return { ok: false as const, error: "name the trainable model this colleague trains with" }
           const pipeline = yield* TrainStore.pipeline(db, model)
           if (pipeline === undefined) return { ok: false as const, error: `${model} is not a trainable model: it has no training pipeline` }
-          const unlearn = (input.unlearn ?? current?.unlearn) === true
-          const unlearnPhrases = input.unlearnPhrases === undefined ? (current?.unlearnPhrases ?? []) : TrainStore.unlearnPhrasesOf(input.unlearnPhrases)
-          const unpassed = TrainRun.optedRefusal(pipeline, {
-            ...(input.eraseIdentity === true ? { eraseIdentity: true } : {}),
-            ...(input.unlearn === true ? { unlearn, unlearnPhrases } : {}),
-          })
-          if (unpassed !== undefined) return { ok: false as const, error: unpassed }
           const sleepAt = input.sleepAt === undefined ? current?.sleepAt : input.sleepAt ?? undefined
           if (sleepAt !== undefined && !SLEEP_AT.test(sleepAt)) return { ok: false as const, error: "sleepAt is a time of day like 03:00" }
-          const identity = input.identity === undefined ? current?.identity : { ...current?.identity, ...input.identity }
-          if (identity?.born !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(identity.born))
-            return { ok: false as const, error: "born is a date like 2026-11-24" }
-          if ((identity?.reasoningStyle?.length ?? 0) > STYLE_CHARS || (identity?.answerStyle?.length ?? 0) > STYLE_CHARS)
-            return { ok: false as const, error: `a style is at most ${STYLE_CHARS} characters` }
-          const memoryBudget = input.memoryBudget === undefined ? current?.memoryBudget : input.memoryBudget ?? undefined
-          if (memoryBudget !== undefined && (!Number.isInteger(memoryBudget) || memoryBudget < 50 || memoryBudget > 100_000))
-            return { ok: false as const, error: "the memory budget is a whole number of examples, from 50 to 100000" }
-          const noThinkShare = input.noThinkShare === undefined ? current?.noThinkShare : input.noThinkShare ?? undefined
-          if (noThinkShare !== undefined && (!Number.isInteger(noThinkShare) || noThinkShare < 0 || noThinkShare > DatasetText.NO_THINK_SHARE_MAX))
-            return { ok: false as const, error: `the share of answers without thinking is a whole percent, from 0 to ${DatasetText.NO_THINK_SHARE_MAX}` }
-          const epochs = input.epochs === undefined ? current?.epochs : input.epochs ?? undefined
-          if (epochs !== undefined && (!Number.isInteger(epochs) || epochs < 1 || epochs > TrainRun.EPOCHS_MAX))
-            return { ok: false as const, error: `epochs is a whole number from 1 to ${TrainRun.EPOCHS_MAX}` }
-          if (input.testAfter === true && pipeline.steps.test === undefined)
-            return { ok: false as const, error: `the pipeline of ${model} has no test step, so it cannot test after training` }
-          const { sleepAt: _sleep, memoryBudget: _budget, noThinkShare: _share, epochs: _epochs, eraseIdentity: _erase, testAfter: _test, unlearn: _unlearn, unlearnPhrases: _phrases, ...kept } = { ...(current ?? {}) } as TrainStore.Plan
+          const { sleepAt: _sleep, ...kept } = { ...(current ?? {}) } as TrainStore.Plan
           const saved: TrainStore.Plan = {
             ...kept,
             agent,
             model,
             enabled: input.enabled ?? current?.enabled ?? true,
             ...(sleepAt === undefined ? {} : { sleepAt }),
-            ...(identity === undefined ? {} : { identity }),
-            ...(memoryBudget === undefined ? {} : { memoryBudget }),
-            ...(noThinkShare === undefined ? {} : { noThinkShare }),
-            ...(epochs === undefined ? {} : { epochs }),
-            ...((input.eraseIdentity ?? current?.eraseIdentity) === true ? { eraseIdentity: true } : {}),
-            ...((input.testAfter ?? current?.testAfter) === true ? { testAfter: true } : {}),
-            ...(unlearn ? { unlearn: true } : {}),
-            ...(unlearnPhrases.length === 0 ? {} : { unlearnPhrases }),
           }
           yield* TrainStore.savePlan(db, saved, Date.now())
           return { ok: true as const, plan: saved }
         }),
       removePlan: (agent) => TrainStore.removePlan(db, agent),
-      exportPersona: (agent) =>
-        Effect.gen(function* () {
-          const config = yield* configured(agent)
-          const plan = yield* TrainStore.plan(db, agent)
-          if (config === undefined || plan === undefined) return undefined
-          const imported = yield* TrainStore.importedPersonality(db, agent)
-          if (imported === undefined) return undefined
-          return {
-            format: TrainPersona.FORMAT,
-            name: config.name?.trim() || agent,
-            exported: Date.now(),
-            conversations: examplesAt(imported.path),
-            memories: [],
-          } satisfies TrainPersona.Persona
-        }),
-      importPersona: (agent, raw, file) =>
+      chooseGenome: (agent, file) =>
         Effect.gen(function* () {
           const config = yield* configured(agent)
           if (config === undefined) return { ok: false as const, error: `no colleague ${agent}` }
-          const plan = yield* TrainStore.plan(db, agent)
-          if (plan === undefined) return { ok: false as const, error: "set up this colleague's training plan first, so it has a pipeline to train with" }
           const open = yield* TrainStore.open(db, agent)
-          if (open !== undefined)
-            return { ok: false as const, error: `run ${open.id} is ${open.state}; wait for it to finish or cancel it, then import, so the run does not train on a set you are replacing` }
-          const read = TrainPersona.read(raw)
-          if (!read.ok) return read
-          const persona = read.persona
-          const now = Date.now()
-          const stamp = `import_${now}`
-          const target = path.join(Global.Path.data, "train", slugOf(config.name?.trim() || agent))
-          Directory.ensureSync(target)
-          const today = new Date(now).toISOString().slice(0, 10)
-          const records: TrainStore.Memory[] = []
-          if (persona.conversations.length > 0) {
-            const file = path.join(target, `personality_${stamp}.jsonl`)
-            writeFileSync(file, DatasetText.jsonl(persona.conversations), "utf8")
-            records.push({ id: `personality_${stamp}`, agent, kind: "personality", fromDay: today, toDay: today, path: file, examples: persona.conversations.length, edits: [], created: now })
-          }
-          for (const [index, memory] of persona.memories.entries()) {
-            const id = `mem_${stamp}_${index + 1}`
-            const file = path.join(target, `${id}.jsonl`)
-            writeFileSync(file, DatasetText.jsonl(memory.examples), "utf8")
-            records.push({ id, agent, kind: memory.kind, fromDay: memory.fromDay, toDay: memory.toDay, path: file, examples: memory.examples.length, edits: memory.edits ?? [], created: now + index })
-          }
-          if (records.length > 0) yield* TrainStore.replaceAll(db, agent, stamp, records)
-          yield* TrainStore.savePlan(
-            db,
-            {
-              ...plan,
-              ...(persona.identity === undefined ? {} : { identity: { ...plan.identity, ...persona.identity } }),
-              ...(persona.memoryBudget === undefined ? {} : { memoryBudget: persona.memoryBudget }),
-              ...(persona.conversations.length > 0
-                ? { persona: { file: file?.trim().slice(0, 200) || "persona.json", at: now } }
-                : {}),
-            },
-            now,
-          )
-          return { ok: true as const, conversations: persona.conversations.length, memories: persona.memories.length }
-        }),
-      chooseDataset: (agent, file) =>
-        Effect.gen(function* () {
-          const config = yield* configured(agent)
-          if (config === undefined) return { ok: false as const, error: `no colleague ${agent}` }
-          const plan = yield* TrainStore.plan(db, agent)
-          if (plan === undefined) return { ok: false as const, error: "set up this colleague's training plan first, so it has a pipeline to train with" }
-          const open = yield* TrainStore.open(db, agent)
-          if (open !== undefined) return { ok: false as const, error: `run ${open.id} is ${open.state}; wait for it to finish or cancel it, then choose a dataset` }
+          if (open !== undefined) return { ok: false as const, error: `run ${open.id} is ${open.state}; wait for it to finish or cancel it, then choose a genome` }
           const chosen = file.trim()
-          if (chosen === "") return { ok: false as const, error: "no dataset file was named" }
-          const read = TrainPersona.readDataset(chosen)
-          if (!read.ok) return { ok: false as const, error: read.error }
-          yield* TrainStore.savePlan(
-            db,
-            { ...withoutTrainedHash(plan), datasetFile: chosen },
-            Date.now(),
-          )
-          return { ok: true as const, file: chosen, examples: read.examples.length, name: read.name ?? config.name?.trim() ?? agent }
+          if (chosen === "") return { ok: false as const, error: "no genome file was named" }
+          const opened = GenomeFiles.open(chosen)
+          if (!opened.ok) return { ok: false as const, error: opened.error }
+          const plan = yield* genomePlan(agent, config.model)
+          if (plan === undefined) return { ok: false as const, error: NO_PIPELINE }
+          const kept = opened.folder ?? chosen
+          yield* TrainStore.savePlan(db, { ...withoutTrainedHash(plan), genomeFile: kept }, Date.now())
+          return { ok: true as const, file: kept, examples: conversationCount(opened.document), name: opened.document.name }
         }),
-      exampleDataset: (agent) =>
+      exampleGenome: (agent) =>
         Effect.gen(function* () {
           const config = yield* configured(agent)
           if (config === undefined) return { ok: false as const, error: `no colleague ${agent}` }
-          const folder = path.join(Global.Path.data, "train", slugOf(config.name?.trim() || agent))
-          Directory.ensureSync(folder)
-          const file = path.join(folder, "example-persona.json")
-          const example =
-            JSON.stringify(
-              {
-                format: TrainPersona.FORMAT,
-                name: config.name?.trim() || agent,
-                exported: Date.now(),
-                tools: [
-                  {
-                    type: "function",
-                    function: {
-                      name: "websearch",
-                      description: "Search the web for current information.",
-                      parameters: { type: "object", properties: { query: { type: "string", description: "What to search the web for" } }, required: ["query"] },
-                    },
-                  },
-                ],
-                conversations: [
-                  { messages: [{ role: "user", content: "Who are you?" }, { role: "assistant", content: `I'm ${config.name?.trim() || agent}.` }] },
-                  {
-                    messages: [
-                      { role: "user", content: "What is in the news today?" },
-                      {
-                        role: "assistant",
-                        content: "",
-                        reasoning_content: "I should look it up rather than guess.",
-                        tool_calls: [{ type: "function", function: { name: "websearch", arguments: { query: "top news today" } } }],
-                      },
-                      { role: "tool", content: "1. Example headline - Example News" },
-                      { role: "assistant", content: "The top story today is the example headline." },
-                    ],
-                  },
-                ],
-              },
-              null,
-              2,
-            ) + "\n"
-          try {
-            writeFileSync(file, example, { encoding: "utf8", flag: "wx" })
-          } catch (error) {
-            if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error
-          }
-          return { ok: true as const, file }
-        }),
-      datasetDocument: (agent) =>
-        Effect.gen(function* () {
-          const config = yield* configured(agent)
-          if (config === undefined) return { ok: false as const, error: `no colleague ${agent}` }
-          const plan = yield* TrainStore.plan(db, agent)
-          if (plan === undefined) return { ok: false as const, error: "set up this colleague's training plan first, so it has a pipeline to train with" }
           const agentName = config.name?.trim() || agent
-          const userName = yield* operatorName
-          const fresh = (conversations: readonly Record<string, unknown>[]): Record<string, unknown> => ({
-            format: TrainPersona.FORMAT,
-            name: agentName,
-            exported: Date.now(),
-            agent_name: agentName,
-            user_name: userName,
-            description: "",
-            system_prompt: "",
-            variables: [],
-            tools: [],
-            conversations,
-          })
-          const file = plan.datasetFile
-          if (file === undefined) return { ok: true as const, document: fresh([]), agentName, userName }
-          const persona = personaDocumentIn(file)
-          if (persona !== undefined) return { ok: true as const, file, document: TrainPersona.withCurrentSections(persona), agentName, userName }
-          const read = TrainPersona.readDataset(file)
-          if (!read.ok) return { ok: false as const, error: read.error }
-          return { ok: true as const, convertedFrom: file, document: fresh(read.examples.map(conversationOf)), agentName, userName }
+          const folder = path.join(Global.Path.data, "train", slugOf(agentName), "example")
+          if (!GenomeFiles.isFolder(folder)) GenomeFiles.write(folder, Genome.example(agentName, yield* operatorName))
+          return { ok: true as const, file: folder }
         }),
-      saveDatasetDocument: (agent, raw) =>
+      genomeDescription: (agent) =>
+        Effect.gen(function* () {
+          const plan = yield* TrainStore.plan(db, agent)
+          if (plan?.genomeFile === undefined) return { ok: false as const, error: "no genome is chosen" }
+          const file = plan.genomeFile
+          const linked = yield* Effect.promise(() => GenomeLink.linkFile(file))
+          if (!linked.ok) return { ok: false as const, error: linked.error }
+          const description = linked.description?.trim()
+          return { ok: true as const, file, ...(description === undefined || description === "" ? {} : { description }) }
+        }),
+      genomeDocument: (agent) =>
         Effect.gen(function* () {
           const config = yield* configured(agent)
           if (config === undefined) return { ok: false as const, error: `no colleague ${agent}` }
-          const plan = yield* TrainStore.plan(db, agent)
-          if (plan === undefined) return { ok: false as const, error: "set up this colleague's training plan first, so it has a pipeline to train with" }
-          if (!isRecord(raw)) return { ok: false as const, error: "a dataset is an object" }
-          const document: Record<string, unknown> = { ...raw, format: TrainPersona.FORMAT }
-          const variables = DatasetTemplate.variablesOf(document["variables"])
-          if (!variables.ok) return { ok: false as const, error: variables.error }
+          const file = (yield* TrainStore.plan(db, agent))?.genomeFile
+          if (file === undefined) return { ok: true as const, document: Genome.blank(config.name?.trim() || agent, yield* operatorName) }
+          const opened = GenomeFiles.open(file)
+          if (!opened.ok) return { ok: false as const, error: opened.error }
+          return opened.folder !== undefined
+            ? { ok: true as const, file: opened.folder, document: opened.document }
+            : { ok: true as const, convertedFrom: file, document: opened.document }
+        }),
+      openGenome: (agent, file) =>
+        Effect.gen(function* () {
+          const config = yield* configured(agent)
+          if (config === undefined) return { ok: false as const, error: `no colleague ${agent}` }
+          const opened = GenomeFiles.open(file.trim())
+          if (!opened.ok) return { ok: false as const, error: opened.error }
+          return { ok: true as const, file: opened.folder ?? file.trim(), document: opened.document, ...(opened.folder !== undefined ? {} : { convertedFrom: file.trim() }) }
+        }),
+      saveGenomeDocument: (agent, raw) =>
+        Effect.gen(function* () {
+          const config = yield* configured(agent)
+          if (config === undefined) return { ok: false as const, error: `no colleague ${agent}` }
+          const plan = yield* genomePlan(agent, config.model)
+          if (plan === undefined) return { ok: false as const, error: NO_PIPELINE }
+          if (!isRecord(raw)) return { ok: false as const, error: "a genome is an object" }
+          const read = Genome.documentOf({ ...raw, format: Genome.FORMAT })
+          if (!read.ok) return { ok: false as const, error: read.error }
           const agentName = config.name?.trim() || agent
-          const userName = yield* operatorName
-          const current = plan.datasetFile !== undefined && personaDocumentIn(plan.datasetFile) !== undefined ? plan.datasetFile : undefined
+          const current = plan.genomeFile === undefined ? undefined : GenomeFiles.folderOf(plan.genomeFile)
           const open = yield* TrainStore.open(db, agent)
           if (current === undefined && open !== undefined)
-            return { ok: false as const, error: `run ${open.id} is ${open.state}; wait for it to finish or cancel it, then save this dataset as a new file` }
-          const folder = path.join(Global.Path.data, "train", slugOf(agentName))
-          const target = current ?? freeFile(folder, slugOf(agentName))
-          Directory.ensureSync(path.dirname(target))
-          const staging = `${target}.${process.pid}.saving`
-          writeFileSync(staging, `${JSON.stringify(document, null, 2)}\n`, "utf8")
-          renameSync(staging, target)
-          if (current === undefined) yield* TrainStore.savePlan(db, { ...withoutTrainedHash(plan), datasetFile: target }, Date.now())
-          const read = yield* Effect.promise(() => TrainPersona.readExpanded(target, { agentName, userName }))
-          return read.ok
-            ? { ok: true as const, file: target, examples: read.examples.length }
-            : { ok: true as const, file: target, problem: read.error.startsWith(`${target}: `) ? read.error.slice(target.length + 2) : read.error }
+            return { ok: false as const, error: `run ${open.id} is ${open.state}; wait for it to finish or cancel it, then save this genome as a new folder` }
+          const target = current ?? genomeFolder(agentName, slugOf(read.value.name === "genome" ? agentName : read.value.name))
+          GenomeFiles.write(target, read.value)
+          if (current === undefined) yield* TrainStore.savePlan(db, { ...withoutTrainedHash(plan), genomeFile: target }, Date.now())
+          return yield* Effect.promise(() => linkedSave(target))
+        }),
+      saveGenomeParts: (agent, parts) =>
+        Effect.gen(function* () {
+          const config = yield* configured(agent)
+          if (config === undefined) return { ok: false as const, error: `no colleague ${agent}` }
+          const plan = yield* TrainStore.plan(db, agent)
+          const folder = plan?.genomeFile === undefined ? undefined : GenomeFiles.folderOf(plan.genomeFile)
+          if (folder === undefined) return { ok: false as const, error: "this genome is not a folder yet; save the whole genome once to make it one" }
+          const opened = GenomeFiles.open(folder)
+          if (!opened.ok) return { ok: false as const, error: opened.error }
+          const removed = new Set(parts.removed ?? [])
+          const genes: Record<string, unknown>[] = []
+          for (const gene of parts.genes ?? []) {
+            if (!isRecord(gene) || typeof gene.id !== "string") return { ok: false as const, error: "each saved gene names its id" }
+            genes.push(gene)
+          }
+          const replaced = new Map(genes.map((gene) => [gene.id as string, gene]))
+          const sections: unknown[] = [
+            ...opened.document.sections.filter((section) => !removed.has(section.id)).map((section) => replaced.get(section.id) ?? section),
+            ...genes.filter((gene) => !opened.document.sections.some((section) => section.id === gene.id)),
+          ]
+          const header = parts.header === undefined ? GenomeFiles.headerOf(opened.document) : parts.header
+          if (!isRecord(header)) return { ok: false as const, error: "a genome header is an object" }
+          const { sections: _listed, ...headerFields } = header
+          const read = Genome.documentOf({ ...headerFields, format: Genome.FORMAT, sections })
+          if (!read.ok) return { ok: false as const, error: read.error }
+          if (parts.header !== undefined) GenomeFiles.writeHeader(folder, read.value)
+          for (const section of read.value.sections) if (replaced.has(section.id)) GenomeFiles.writeGene(folder, section)
+          for (const id of removed) if (!replaced.has(id)) GenomeFiles.removeGene(folder, id)
+          return yield* Effect.promise(() => linkedSave(folder))
+        }),
+      exportGenome: (agent) =>
+        Effect.gen(function* () {
+          const plan = yield* TrainStore.plan(db, agent)
+          if (plan?.genomeFile === undefined) return { ok: false as const, error: "no genome is chosen" }
+          const opened = GenomeFiles.open(plan.genomeFile)
+          if (!opened.ok) return { ok: false as const, error: opened.error }
+          return { ok: true as const, zip: GenomeFiles.zipOf(opened.document), filename: `${slugOf(opened.document.name)}.genome.zip` }
+        }),
+      importGenome: (agent, source, file) =>
+        Effect.gen(function* () {
+          const config = yield* configured(agent)
+          if (config === undefined) return { ok: false as const, error: `no colleague ${agent}` }
+          const plan = yield* genomePlan(agent, config.model)
+          if (plan === undefined) return { ok: false as const, error: NO_PIPELINE }
+          const open = yield* TrainStore.open(db, agent)
+          if (open !== undefined)
+            return { ok: false as const, error: `run ${open.id} is ${open.state}; wait for it to finish or cancel it, then import, so the run does not train on a genome you are replacing` }
+          const opened = "zip" in source ? GenomeFiles.fromZip(source.zip) : Genome.parse(source.text, config.name?.trim() || agent)
+          if (!opened.ok) return { ok: false as const, error: file === undefined ? opened.error : `${file}: ${opened.error}` }
+          const target = genomeFolder(config.name?.trim() || agent, slugOf(opened.document.name))
+          GenomeFiles.write(target, opened.document)
+          yield* TrainStore.savePlan(db, { ...withoutTrainedHash(plan), genomeFile: target }, Date.now())
+          return yield* Effect.promise(() => linkedSave(target))
+        }),
+      genomeEpoch: (agent, input) =>
+        Effect.gen(function* () {
+          const plan = yield* TrainStore.plan(db, agent)
+          if (input.date !== undefined && !DATE.test(input.date)) return { ok: false as const, error: "the date is YYYY-MM-DD" }
+          const now = input.date === undefined ? Date.now() : new Date(`${input.date}T12:00:00`).getTime()
+          const options = {
+            now,
+            ...(input.noThink === undefined ? {} : { noThink: input.noThink }),
+            ...(input.seed === undefined ? {} : { seed: input.seed }),
+            ...(input.splice === undefined ? {} : { splice: input.splice }),
+          }
+          const linked =
+            input.document !== undefined
+              ? yield* Effect.promise(async () => {
+                  const read = Genome.documentOf(isRecord(input.document) ? { ...input.document, format: Genome.FORMAT } : input.document)
+                  return read.ok ? GenomeLink.link(read.value, options) : ({ ok: false as const, error: read.error })
+                })
+              : plan?.genomeFile === undefined
+                ? ({ ok: false as const, error: "no genome is chosen" })
+                : yield* Effect.promise(() => GenomeLink.linkFile(plan.genomeFile!, options))
+          if (!linked.ok) return { ok: false as const, error: linked.error }
+          return {
+            ok: true as const,
+            examples: linked.examples.length,
+            spliced: linked.spliced,
+            duplicates: linked.duplicates,
+            withoutThinking: linked.withoutThinking,
+            byModel: linked.byModel,
+            germline: linked.germline,
+            sections: linked.sections,
+            warnings: linked.warnings,
+            jsonl: GenomeConversation.jsonl(linked.examples),
+          }
+        }),
+      recombineGenome: (agent, input) =>
+        Effect.gen(function* () {
+          const plan = yield* TrainStore.plan(db, agent)
+          if (plan?.genomeFile === undefined) return { ok: false as const, error: "choose this colleague's genome first; it is one of the two parents" }
+          const name = input.name.trim()
+          if (name === "") return { ok: false as const, error: "name the child" }
+          const own = GenomeFiles.open(plan.genomeFile)
+          if (!own.ok) return { ok: false as const, error: own.error }
+          const partner = GenomeFiles.open(input.partner.trim())
+          if (!partner.ok) return { ok: false as const, error: partner.error }
+          const child = GenomeRecombine.recombine(own.document, partner.document, { name, seed: input.seed ?? Date.now() })
+          const target = genomeFolder(name, slugOf(name))
+          GenomeFiles.write(target, child)
+          return { ok: true as const, file: target, name, generation: child.lineage.generation, conversations: conversationCount(child) }
         }),
       start: begin,
       cancel: (runID) => TrainStore.requestCancel(db, runID, Date.now()).pipe(Effect.map((outcome) => outcome !== "none")),

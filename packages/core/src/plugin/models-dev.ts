@@ -9,33 +9,6 @@ function released(date: string) {
   return Number.isFinite(time) ? time : 0
 }
 
-function cost(input: ModelsDev.Model["cost"]) {
-  const base = {
-    input: input?.input ?? 0,
-    output: input?.output ?? 0,
-    cache: {
-      read: input?.cache_read ?? 0,
-      write: input?.cache_write ?? 0,
-    },
-  }
-  if (!input?.context_over_200k) return [base]
-  return [
-    base,
-    {
-      tier: {
-        type: "context" as const,
-        size: 200_000,
-      },
-      input: input.context_over_200k.input,
-      output: input.context_over_200k.output,
-      cache: {
-        read: input.context_over_200k.cache_read ?? 0,
-        write: input.context_over_200k.cache_write ?? 0,
-      },
-    },
-  ]
-}
-
 function variants(model: ModelsDev.Model) {
   return Object.entries(model.experimental?.modes ?? {}).map(([id, item]) => ({
     id: ModelV2.VariantID.make(id),
@@ -112,7 +85,6 @@ export const ModelsDevPlugin = define({
               }
               draft.variants = variants(model)
               draft.time.released = released(model.release_date)
-              draft.cost = cost(model.cost)
               draft.status = model.status ?? "active"
               draft.enabled = true
               draft.limit = {

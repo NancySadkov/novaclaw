@@ -1,5 +1,6 @@
+import { projectFolders } from "./lib/access"
 import fs from "fs/promises"
-import { realpathSync } from "node:fs"
+import { realpathSync, writeFileSync } from "node:fs"
 import path from "path"
 import { afterAll, describe, expect, test } from "bun:test"
 import { Effect, Layer, Stream } from "effect"
@@ -55,6 +56,7 @@ let refuse = false
 const permission = Layer.succeed(
   Access.Service,
   Access.Service.of({
+    folders: () => projectFolders(),
     check: (request) =>
       Effect.sync(() => {
         checks.push(request)
@@ -758,6 +760,58 @@ describe("BashTool", () => {
         (tmp) => Effect.promise(() => tmp[Symbol.asyncDispose]()),
       ),
     10_000,
+  )
+
+  itShippedShell("🔴 a /c/ drive path reaches the agent with a note that this shell writes drives as C:/", () =>
+    Effect.acquireUseRelease(
+      Effect.promise(() => tmpdir()),
+      (tmp) => {
+        reset()
+        return withTool(
+          tmp.path,
+          (registry) =>
+            Effect.gen(function* () {
+              const settled = yield* settleTool(registry, call({ command: "ls /c/Windows", timeout: 30_000 }, "call-drive"))
+              const text = JSON.stringify(settled.output)
+              if (process.platform === "win32") expect(text).toContain("Write drive paths as C:/")
+              else expect(text).not.toContain("Write drive paths")
+            }),
+          LayerNode.compile(AppProcess.node),
+        )
+      },
+      (tmp) => Effect.promise(() => tmp[Symbol.asyncDispose]()),
+    ),
+  )
+
+  itShippedShell(
+    "🔴 a program that crashes reaches the agent as a crash, not as a missing command",
+    () =>
+      Effect.acquireUseRelease(
+        Effect.promise(() => tmpdir()),
+        (tmp) => {
+          reset()
+          writeFileSync(
+            path.join(tmp.path, "crash.c"),
+            "#include <stdlib.h>\n#include <string.h>\nint main(void){char*p=malloc(8);memset(p,7,4096);free(p);return 0;}\n",
+          )
+          return withTool(
+            tmp.path,
+            (registry) =>
+              Effect.gen(function* () {
+                const settled = yield* settleTool(
+                  registry,
+                  call({ command: "gcc -O0 crash.c -o crash.exe && ./crash.exe", timeout: 60_000 }, "call-crash"),
+                )
+                const text = JSON.stringify(settled.output)
+                if (process.platform === "win32") expect(text).toMatch(/0xc0000374|0xc0000005/i)
+                expect(text).not.toMatch(/Command exited with code 127/)
+              }),
+            LayerNode.compile(AppProcess.node),
+          )
+        },
+        (tmp) => Effect.promise(() => tmp[Symbol.asyncDispose]()),
+      ),
+    60_000,
   )
 })
 

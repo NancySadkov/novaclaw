@@ -160,7 +160,7 @@ export const LoraLevers: Component<{ ctx: ServerCtx; agent: string; agentName: s
                       options={[...lora().adapters]}
                       current={lora().adapters.find((adapter) => adapter.name === (chosen() ?? lora().live)) ?? lora().adapters[0]}
                       value={(adapter) => adapter.name}
-                      label={(adapter) => (adapter.coversTo === undefined ? adapter.name : `${adapter.name} · ${adapter.coversTo.slice(0, 10)}`)}
+                      label={(adapter) => adapter.name}
                       placement="bottom-end"
                       gutter={6}
                       onSelect={(adapter) => adapter && setChosen(adapter.name)}

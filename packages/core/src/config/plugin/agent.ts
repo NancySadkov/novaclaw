@@ -95,9 +95,17 @@ function applyFields(agent: AgentRecord, item: ConfigAgent.Info) {
   if (item.strict !== undefined) agent.strict = item.strict
   if (item.exitReminders !== undefined) agent.exitReminders = item.exitReminders
   if (item.waitForInput !== undefined) agent.waitForInput = item.waitForInput
+  if (item.toolClock !== undefined) agent.toolClock = item.toolClock
+  if (item.wakeFeeling !== undefined) agent.wakeFeeling = item.wakeFeeling
+  if (item.wakeMinutes !== undefined) agent.wakeMinutes = item.wakeMinutes
+  if (item.wakeClock !== undefined) agent.wakeClock = item.wakeClock
+  if (item.newDayFeeling !== undefined) agent.newDayFeeling = item.newDayFeeling
+  if (item.perplexity !== undefined) agent.perplexity = item.perplexity
+  if (item.perplexityThreshold !== undefined) agent.perplexityThreshold = item.perplexityThreshold
+  if (item.perplexitySelfAssess !== undefined) agent.perplexitySelfAssess = item.perplexitySelfAssess
+  if (item.geneStatistics !== undefined) agent.geneStatistics = item.geneStatistics
   if (item.introspection !== undefined) agent.introspection = item.introspection
   if (item.waitReply !== undefined) agent.waitReply = item.waitReply
-  if (item.waitReplyAs !== undefined) agent.waitReplyAs = item.waitReplyAs
   const runtime = agent as unknown as Record<string, unknown>
   if (item.kind !== undefined) runtime["kind"] = item.kind
   if (item.operationMode !== undefined) runtime["operationMode"] = item.operationMode
@@ -131,7 +139,9 @@ function applyFields(agent: AgentRecord, item: ConfigAgent.Info) {
   if (item.soundAutoplay !== undefined) runtime["soundAutoplay"] = item.soundAutoplay
   if (item.outcomeWords !== undefined) runtime["outcomeWords"] = item.outcomeWords
   if (item.diaryPageChars !== undefined) runtime["diaryPageChars"] = item.diaryPageChars
-  if (item.compactionDiaryLines !== undefined) runtime["compactionDiaryLines"] = item.compactionDiaryLines
+  if (item.diaryKeywordsMin !== undefined) runtime["diaryKeywordsMin"] = item.diaryKeywordsMin
+  if (item.diaryKeywordsMax !== undefined) runtime["diaryKeywordsMax"] = item.diaryKeywordsMax
+  if (item.recentDiaryTokens !== undefined) runtime["recentDiaryTokens"] = item.recentDiaryTokens
   if (item.context !== undefined) runtime["context"] = item.context
   if (item.compaction !== undefined) runtime["compaction"] = item.compaction
   if (item.affective !== undefined) runtime["affective"] = item.affective

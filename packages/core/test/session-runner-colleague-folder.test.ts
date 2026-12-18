@@ -18,6 +18,7 @@ import {
   HARNESS_SESSION,
   completeTurn,
   drive,
+  injectedText,
   isHarnessInjected,
   makeRunnerHarness,
   resumeUntil,
@@ -101,7 +102,7 @@ const groundingFor = async (input: {
     .flatMap((request) => [
       ...(request.system ?? []).map((part) => part.text),
       ...request.messages.flatMap((message) =>
-        message.content.flatMap((part) => (part.type === "text" ? [part.text] : [])),
+        injectedText(message),
       ),
     ])
     .join("\n")
@@ -110,7 +111,7 @@ const groundingFor = async (input: {
     system: (harness.requests[0]?.system ?? []).map((part) => part.text),
     injected: injected.length,
     text: injected
-      .flatMap((message) => message.content.flatMap((part) => (part.type === "text" ? [part.text] : [])))
+      .flatMap(injectedText)
       .join("\n"),
     everything,
   }

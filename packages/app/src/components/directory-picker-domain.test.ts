@@ -18,6 +18,7 @@ import {
   createPriorityTaskQueue,
   displayPickerPath,
   pickerParent,
+  pickerTypedFile,
   pickerRoot,
   pickerAbsoluteInput,
 } from "./directory-picker-domain"
@@ -73,6 +74,23 @@ test("uses the minimal host-directory listing for path autocomplete", async () =
   const search = createDirectorySearch({ sdk, home: () => "/home/luke", base: () => "/repo" })
   expect(await search("./s")).toEqual(["/repo/src"])
   expect(listed).toEqual(["/repo"])
+})
+
+test("a folder picker that also takes some files lists and selects only those files", () => {
+  const genome = pickerMode("directory", undefined, [".zip"])
+  expect(genome.includeFiles).toBeTrue()
+  expect(
+    genome.entries("", [
+      { name: "elara", type: "directory" },
+      { name: "elara.genome.ZIP", type: "file" },
+      { name: "_genome.json", type: "file" },
+    ]),
+  ).toEqual(["elara/", "elara.genome.ZIP"])
+  expect(genome.selection("/genomes", "elara/")).toBe("/genomes/elara")
+  expect(genome.selection("/genomes", "elara.genome.ZIP")).toBe("/genomes/elara.genome.ZIP")
+  expect(genome.selection("/genomes", "_genome.json")).toBeUndefined()
+  expect(genome.result("/genomes/elara", "")).toBe("/genomes/elara")
+  expect(pickerMode("directory").accepts("elara.zip")).toBeFalse()
 })
 
 test("centralizes file and directory selection policy", () => {
@@ -249,4 +267,12 @@ test("returns absolute directories and relative files", () => {
   expect(selectedTreePath("/home/luke/repo", "src/index.ts", "file")).toBe("/home/luke/repo/src/index.ts")
   expect(selectedTreePath("/home/luke/repo/src", "index.ts", "file", "/home/luke/repo")).toBe("src/index.ts")
   expect(selectedTreePath("/home/luke/repo", "src/", "file")).toBeUndefined()
+})
+
+test("a typed path splits into the folder to open and the file to select", () => {
+  expect(pickerTypedFile("C:/Users/nangl/tmp/orrin.genome.json")).toEqual({ parent: "C:/Users/nangl/tmp", name: "orrin.genome.json" })
+  expect(pickerTypedFile("/home/nancy/notes.txt")).toEqual({ parent: "/home/nancy", name: "notes.txt" })
+  expect(pickerTypedFile("C:/")).toBeUndefined()
+  expect(pickerTypedFile("/")).toBeUndefined()
+  expect(pickerTypedFile("//Server/Share")).toBeUndefined()
 })

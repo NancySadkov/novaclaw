@@ -1,3 +1,4 @@
+import { projectFolders } from "./lib/access"
 import { describe, expect } from "bun:test"
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import os from "node:os"
@@ -64,7 +65,7 @@ const withTool = <A, E>(exportFile: string, body: (registry: ToolRegistry.Interf
         [AgentV2.node, rosterStub],
         [ToolOutputStore.node, Layer.mock(ToolOutputStore.Service, { bound: (input) => Effect.succeed({ output: input.output, outputPaths: [] }) })],
         [ToolPolicyGate.node, bypassedPolicyGate],
-        [Access.node, Layer.succeed(Access.Service, Access.Service.of({ check: () => Effect.void, fullAccess: () => Effect.succeed(true) }))],
+        [Access.node, Layer.succeed(Access.Service, Access.Service.of({ check: () => Effect.void, fullAccess: () => Effect.succeed(true), folders: () => projectFolders(true) }))],
         [Config.node, Layer.succeed(Config.Service, Config.Service.of({ entries: () => Effect.succeed([]) }))],
         [
           CapabilityRegistry.node,

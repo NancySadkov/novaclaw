@@ -1,7 +1,7 @@
 export * as ShellApproval from "./shell-approval"
 
 import path from "path"
-import { fromBashDrive } from "../util/host-path"
+import { fromBashDrive, fromHome } from "../util/host-path"
 
 export interface Redirect {
   readonly target: string
@@ -31,7 +31,10 @@ const familyOf = (shell: string): Family => {
 }
 
 export function hostPath(value: string, shell: string, platform: NodeJS.Platform = process.platform): string {
-  return familyOf(shell) === "posix" ? fromBashDrive(value, platform) : value
+  const family = familyOf(shell)
+  if (family === "posix") return fromBashDrive(fromHome(value), platform)
+  if (family === "powershell") return fromHome(value)
+  return value
 }
 
 const unquote = (value: string) => {

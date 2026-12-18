@@ -86,3 +86,23 @@ export const MessengerInitiationTable = sqliteTable("messenger_initiation", {
   count: integer().notNull(),
   ...Timestamps,
 })
+
+export const MessengerMessageTable = sqliteTable(
+  "messenger_message",
+  {
+    id: integer().primaryKey({ autoIncrement: true }),
+    account_id: text().$type<Messenger.AccountID>().notNull(),
+    chat_id: text().notNull(),
+    message_id: text(),
+    sender_id: text(),
+    author: text(),
+    direction: text().$type<"in" | "out">().notNull(),
+    text: text().notNull(),
+    at: integer().notNull(),
+  },
+  (table) => [
+    uniqueIndex("messenger_message_delivery_idx").on(table.account_id, table.chat_id, table.message_id),
+    index("messenger_message_chat_idx").on(table.account_id, table.chat_id, table.at),
+    index("messenger_message_sender_idx").on(table.account_id, table.sender_id),
+  ],
+)

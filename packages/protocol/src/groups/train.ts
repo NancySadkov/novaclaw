@@ -2,7 +2,7 @@ import { Schema } from "effect"
 import { HttpApiEndpoint, HttpApiGroup, HttpApiSchema, OpenApi } from "effect/unstable/httpapi"
 import { InvalidRequestError } from "../errors"
 
-export const TrainKind = Schema.Literals(["priming", "nightly", "continue", "restore", "bake", "write", "test", "import"])
+export const TrainKind = Schema.Literals(["priming", "nightly", "continue", "restore", "bake", "test", "import"])
 export const TrainState = Schema.Literals(["queued", "running", "succeeded", "failed", "cancelled"])
 
 export const TrainHealth = Schema.Struct({
@@ -43,15 +43,6 @@ export const TrainBoxAdapter = Schema.Struct({
   role: Schema.Literals(["live", "candidate", "earlier", "unknown"]),
 })
 
-export const TrainIdentity = Schema.Struct({
-  relation: Schema.optional(Schema.String),
-  addressOperatorAs: Schema.optional(Schema.String),
-  born: Schema.optional(Schema.String),
-  goal: Schema.optional(Schema.String),
-  reasoningStyle: Schema.optional(Schema.String),
-  answerStyle: Schema.optional(Schema.String),
-})
-
 export const TrainPlan = Schema.Struct({
   agent: Schema.String,
   model: Schema.String,
@@ -59,23 +50,12 @@ export const TrainPlan = Schema.Struct({
   enabled: Schema.Boolean,
   adapter: Schema.optional(Schema.String),
   servedModel: Schema.optional(Schema.String),
-  trainedThrough: Schema.optional(Schema.String),
   lastSleepDay: Schema.optional(Schema.String),
-  experiencedUntil: Schema.optional(Schema.Finite),
-  identity: Schema.optional(TrainIdentity),
-  memoryBudget: Schema.optional(Schema.Finite),
-  noThinkShare: Schema.optional(Schema.Finite),
-  epochs: Schema.optional(Schema.Finite),
-  eraseIdentity: Schema.optional(Schema.Boolean),
-  testAfter: Schema.optional(Schema.Boolean),
-  unlearn: Schema.optional(Schema.Boolean),
-  unlearnPhrases: Schema.optional(Schema.Array(Schema.String)),
-  datasetFile: Schema.optional(Schema.String),
+  genomeFile: Schema.optional(Schema.String),
   hold: Schema.optional(Schema.Boolean),
   candidate: Schema.optional(Schema.String),
   selfAccess: Schema.optional(Schema.Boolean),
   baked: Schema.optional(Schema.String),
-  persona: Schema.optional(Schema.Struct({ file: Schema.String, at: Schema.Finite })),
 })
 
 export const TrainMessage = Schema.Struct({
@@ -108,29 +88,7 @@ export const TrainExample = Schema.Struct({
   tools: Schema.optional(Schema.Array(TrainTool)),
 })
 
-export const TrainPersona = Schema.Struct({
-  format: Schema.String,
-  name: Schema.String,
-  exported: Schema.Finite,
-  description: Schema.optional(Schema.String),
-  system_prompt: Schema.optional(Schema.String),
-  identity: Schema.optional(TrainIdentity),
-  memoryBudget: Schema.optional(Schema.Finite),
-  tools: Schema.optional(Schema.Array(TrainTool)),
-  conversations: Schema.Array(TrainExample),
-  memories: Schema.Array(
-    Schema.Struct({
-      kind: Schema.Literals(["night", "folded"]),
-      fromDay: Schema.String,
-      toDay: Schema.String,
-      examples: Schema.Array(TrainExample),
-      edits: Schema.optional(Schema.Array(Schema.Struct({ key: Schema.String, text: Schema.optional(Schema.String), drop: Schema.optional(Schema.Boolean) }))),
-    }),
-  ),
-  dataset: Schema.optional(Schema.Array(TrainExample)),
-})
-
-export const TrainDatasetCheck = Schema.Union([
+export const TrainGenomeCheck = Schema.Union([
   Schema.Struct({
     conversations: Schema.Finite,
     thinking: Schema.Finite,
@@ -153,10 +111,26 @@ export const TrainDatasetCheck = Schema.Union([
   Schema.Struct({ error: Schema.String }),
 ])
 
+export const TrainGenomeOpened = Schema.Struct({
+  ok: Schema.Boolean,
+  file: Schema.optional(Schema.String),
+  convertedFrom: Schema.optional(Schema.String),
+  document: Schema.optional(Schema.Unknown),
+  error: Schema.optional(Schema.String),
+})
+
+export const TrainGenomeSaved = Schema.Struct({
+  ok: Schema.Boolean,
+  file: Schema.optional(Schema.String),
+  examples: Schema.optional(Schema.Finite),
+  problem: Schema.optional(Schema.String),
+  error: Schema.optional(Schema.String),
+})
+
 export const TrainPlanView = Schema.Struct({
   ...TrainPlan.fields,
   agentName: Schema.String,
-  datasetCheck: Schema.optional(TrainDatasetCheck),
+  genomeCheck: Schema.optional(TrainGenomeCheck),
 })
 
 export const TrainRunSummary = Schema.Struct({
@@ -172,7 +146,7 @@ export const TrainRunSummary = Schema.Struct({
   epochs: Schema.optional(Schema.Finite),
   continues: Schema.optional(Schema.String),
   message: Schema.optional(Schema.String),
-  dataset: Schema.optional(Schema.String),
+  epoch: Schema.optional(Schema.String),
   examples: Schema.optional(Schema.Finite),
   adapter: Schema.optional(Schema.String),
   adapterRemoved: Schema.optional(Schema.Boolean),
@@ -181,8 +155,6 @@ export const TrainRunSummary = Schema.Struct({
   score: Schema.optional(Schema.Finite),
   scoreOf: Schema.optional(Schema.Finite),
   previousAdapter: Schema.optional(Schema.String),
-  coversFrom: Schema.optional(Schema.String),
-  coversTo: Schema.optional(Schema.String),
   cancelRequested: Schema.Boolean,
   attempt: Schema.Finite,
   started: Schema.Finite,
@@ -205,7 +177,7 @@ export const TrainLora = Schema.Struct({
   canRestore: Schema.Boolean,
   canBake: Schema.Boolean,
   adapters: Schema.Array(
-    Schema.Struct({ name: Schema.String, run: Schema.String, trained: Schema.Finite, coversTo: Schema.optional(Schema.String) }),
+    Schema.Struct({ name: Schema.String, run: Schema.String, trained: Schema.Finite }),
   ),
 })
 
@@ -419,7 +391,7 @@ export const TrainGroup = HttpApiGroup.make("server.train")
         summary: "Save a colleague's LoRA as a file",
         description:
           "One of the colleague's adapters as a .nova-lora.zip: nova-lora.json (base model, adapter, who trained it, epochs, losses), " +
-          "dataset.jsonl (the exact training set its run sent to the GPU box, when it is still on this computer) and adapter.tar " +
+          "epoch.jsonl (the exact epoch its run sent to the GPU box, when it is still on this computer) and adapter.tar " +
           "(the adapter's files from the GPU box). A backup, or a LoRA to load onto another colleague on the same base model.",
       }),
     ),
@@ -441,7 +413,7 @@ export const TrainGroup = HttpApiGroup.make("server.train")
         summary: "Load a LoRA file onto a colleague",
         description:
           "Takes a .nova-lora.zip, as saved from any colleague trained on the same base model, stores its adapter on the GPU box " +
-          "under a new name, keeps its training set as that adapter's dataset, and serves it for this colleague. The adapter it " +
+          "under a new name, keeps its epoch as that adapter's epoch, and serves it for this colleague. The adapter it " +
           "replaces stays, so Undo puts it back.",
       }),
     ),
@@ -529,14 +501,6 @@ export const TrainGroup = HttpApiGroup.make("server.train")
         model: Schema.optional(Schema.String),
         sleepAt: Schema.optional(Schema.NullOr(Schema.String)),
         enabled: Schema.optional(Schema.Boolean),
-        identity: Schema.optional(TrainIdentity),
-        memoryBudget: Schema.optional(Schema.NullOr(Schema.Finite)),
-        noThinkShare: Schema.optional(Schema.NullOr(Schema.Finite)),
-        epochs: Schema.optional(Schema.NullOr(Schema.Finite)),
-        eraseIdentity: Schema.optional(Schema.Boolean),
-        testAfter: Schema.optional(Schema.Boolean),
-        unlearn: Schema.optional(Schema.Boolean),
-        unlearnPhrases: Schema.optional(Schema.Array(Schema.String)),
       }),
       success: Schema.Struct({
         ok: Schema.Boolean,
@@ -549,9 +513,8 @@ export const TrainGroup = HttpApiGroup.make("server.train")
         summary: "Set a colleague's training plan",
         description:
           "Creates or changes one colleague's plan: the trainable model it trains on, the time of night it sleep-trains " +
-          "(like 03:00; null clears it), whether the plan is on, the identity facts its priming uses, and the " +
-          "memory budget: how many diary-memory examples a night may train on before the oldest are folded into " +
-          "summaries (null returns to the default). " +
+          "(like 03:00; null clears it), whether the plan is on, epochs, the share of answers without thinking, " +
+          "and the opt-in levers (erase identity, test after, unlearn). " +
           "Fields left out keep their value.",
       }),
     ),
@@ -573,7 +536,6 @@ export const TrainGroup = HttpApiGroup.make("server.train")
       payload: Schema.Struct({
         agent: Schema.String,
         kind: TrainKind,
-        materials: Schema.optional(Schema.Array(Schema.Struct({ topic: Schema.String, text: Schema.String }))),
         adapter: Schema.optional(Schema.String),
         epochs: Schema.optional(Schema.Finite),
       }),
@@ -583,9 +545,9 @@ export const TrainGroup = HttpApiGroup.make("server.train")
         identifier: "v2.train.run.start",
         summary: "Train a colleague now",
         description:
-          "Starts a priming run (personality) or a nightly run (the diary since the last one) for a colleague " +
+          "Starts a priming run (the first adapter) or a nightly run (the next one) for a colleague " +
           "with a plan, or a continue run: adapter names an earlier run's adapter, which trains `epochs` more " +
-          "epochs on the chosen dataset. epochs (1 to 50) overrides the plan's for this run. Only one run happens " +
+          "epochs on the epoch linked from the chosen genome. epochs (1 to 50) overrides the plan's for this run. Only one run happens " +
           "at a time; a start that cannot happen is refused with the reason.",
       }),
     ),
@@ -640,22 +602,7 @@ export const TrainGroup = HttpApiGroup.make("server.train")
     ),
   )
   .add(
-    HttpApiEndpoint.get("train.persona.export", "/api/train/persona/:agentID", {
-      params: { agentID: Schema.String },
-      success: Schema.Struct({ persona: Schema.optional(TrainPersona) }),
-    }).annotateMerge(
-      OpenApi.annotations({
-        identifier: "v2.train.persona.export",
-        summary: "Export a colleague's persona",
-        description:
-          "Everything this colleague is trained on, as a file to archive or share: its identity and styles, its " +
-          "conversations, every memory set, and the exact training set of its last successful run. " +
-          "Training sets work with any base model; trained adapters do not. Absent when the colleague has no plan.",
-      }),
-    ),
-  )
-  .add(
-    HttpApiEndpoint.put("train.dataset.choose", "/api/train/dataset/:agentID", {
+    HttpApiEndpoint.put("train.genome.choose", "/api/train/genome/:agentID", {
       params: { agentID: Schema.String },
       payload: Schema.Struct({ file: Schema.String }),
       success: Schema.Struct({
@@ -667,91 +614,210 @@ export const TrainGroup = HttpApiGroup.make("server.train")
       }),
     }).annotateMerge(
       OpenApi.annotations({
-        identifier: "v2.train.dataset.choose",
-        summary: "Choose the dataset file a colleague trains from",
+        identifier: "v2.train.genome.choose",
+        summary: "Choose the genome a colleague trains from",
         description:
-          "Names a file on the machine running NovaClaw. Every training run sends this file to the GPU box, with its " +
-          "variables expanded. Only the dataset editor writes it; if it disappears training refuses until another is chosen.",
+          "Names a genome file on the machine running NovaClaw. Every training run links it into an epoch, the flat set " +
+          "of conversations sent to the GPU box. If the file disappears, training refuses until another is chosen. " +
+          "A colleague with no training plan gets one here, on its own model when that is trainable, else the first trainable model.",
       }),
     ),
   )
   .add(
-    HttpApiEndpoint.get("train.dataset.document", "/api/train/dataset/:agentID/document", {
+    HttpApiEndpoint.get("train.genome.document", "/api/train/genome/:agentID/document", {
+      params: { agentID: Schema.String },
+      success: TrainGenomeOpened,
+    }).annotateMerge(
+      OpenApi.annotations({
+        identifier: "v2.train.genome.document",
+        summary: "Open a colleague's genome for editing",
+        description:
+          "The chosen genome as stored. With none chosen it is a new genome with an identity and a skills section, whose " +
+          "YOU and MATE variables hold the colleague's and the operator's names. A persona, JSONL or list file " +
+          "comes back converted, with convertedFrom naming it, and is saved as a new genome file.",
+      }),
+    ),
+  )
+  .add(
+    HttpApiEndpoint.post("train.genome.open", "/api/train/genome/:agentID/open", {
+      params: { agentID: Schema.String },
+      payload: Schema.Struct({ file: Schema.String }),
+      success: TrainGenomeOpened,
+    }).annotateMerge(
+      OpenApi.annotations({
+        identifier: "v2.train.genome.open",
+        summary: "Read another genome file",
+        description:
+          "Opens any genome, persona, JSONL or list file on this machine without choosing it, so the editor can copy " +
+          "sections out of it or pick it as the partner of a recombination.",
+      }),
+    ),
+  )
+  .add(
+    HttpApiEndpoint.get("train.genome.description", "/api/train/genome/:agentID/description", {
       params: { agentID: Schema.String },
       success: Schema.Struct({
         ok: Schema.Boolean,
         file: Schema.optional(Schema.String),
-        convertedFrom: Schema.optional(Schema.String),
-        document: Schema.optional(Schema.Unknown),
-        agentName: Schema.optional(Schema.String),
-        userName: Schema.optional(Schema.String),
+        description: Schema.optional(Schema.String),
         error: Schema.optional(Schema.String),
       }),
     }).annotateMerge(
       OpenApi.annotations({
-        identifier: "v2.train.dataset.document",
-        summary: "Open a colleague's dataset for editing",
+        identifier: "v2.train.genome.description",
+        summary: "Read the chosen genome's description, as training will see it",
         description:
-          "The chosen persona file exactly as stored, unknown fields included. With no file chosen it is a new, empty " +
-          "dataset named after the colleague and the operator; a JSONL or list file comes back converted, with " +
-          "convertedFrom naming it, and is saved as a new persona file.",
+          "The description of the colleague's chosen genome with its variables expanded the way linking expands them. " +
+          "Train shows it before a run starts, so the operator reads exactly what they agree to. Absent when the genome " +
+          "has none; error when it cannot be linked.",
       }),
     ),
   )
   .add(
-    HttpApiEndpoint.put("train.dataset.save", "/api/train/dataset/:agentID/document", {
+    HttpApiEndpoint.put("train.genome.save", "/api/train/genome/:agentID/document", {
       params: { agentID: Schema.String },
       payload: Schema.Struct({ document: Schema.Unknown }),
-      success: Schema.Struct({
-        ok: Schema.Boolean,
-        file: Schema.optional(Schema.String),
-        examples: Schema.optional(Schema.Finite),
-        problem: Schema.optional(Schema.String),
-        error: Schema.optional(Schema.String),
-      }),
+      success: TrainGenomeSaved,
     }).annotateMerge(
       OpenApi.annotations({
-        identifier: "v2.train.dataset.save",
-        summary: "Save a colleague's edited dataset",
+        identifier: "v2.train.genome.save",
+        summary: "Save a colleague's edited genome",
         description:
-          "Writes the dataset to the chosen persona file, or to a new persona file in NovaClaw's data folder that " +
-          "becomes the chosen one. It is saved even when it cannot train yet; problem then says why, after its " +
-          "variables are expanded the way training expands them.",
+          "Writes the genome into the chosen genome folder: _genome.json for the header every gene shares and one " +
+          "<id>.json per gene, rewriting only the files that changed and removing genes no longer in it. With no " +
+          "folder chosen yet, or a zip or single file chosen, it becomes a new folder in NovaClaw's data folder that " +
+          "becomes the chosen one. It is saved even when it cannot train yet; problem then says why, as linking finds it.",
       }),
     ),
   )
   .add(
-    HttpApiEndpoint.post("train.dataset.example", "/api/train/dataset/:agentID/example", {
+    HttpApiEndpoint.put("train.genome.parts", "/api/train/genome/:agentID/parts", {
+      params: { agentID: Schema.String },
+      payload: Schema.Struct({
+        header: Schema.optional(Schema.Unknown),
+        genes: Schema.optional(Schema.Array(Schema.Unknown)),
+        removed: Schema.optional(Schema.Array(Schema.String)),
+      }),
+      success: TrainGenomeSaved,
+    }).annotateMerge(
+      OpenApi.annotations({
+        identifier: "v2.train.genome.parts",
+        summary: "Save only the changed genes or header of a colleague's genome folder",
+        description:
+          "header replaces _genome.json; each of genes, a section with its id, is written to <id>.json; each id in " +
+          "removed deletes that gene. The rest of the folder is left untouched. Refused until the chosen genome is a folder.",
+      }),
+    ),
+  )
+  .add(
+    HttpApiEndpoint.get("train.genome.zip", "/api/train/genome/:agentID/zip", {
+      params: { agentID: Schema.String },
+      success: Schema.Uint8Array.pipe(HttpApiSchema.asUint8Array()),
+      error: InvalidRequestError,
+    }).annotateMerge(
+      OpenApi.annotations({
+        identifier: "v2.train.genome.zip",
+        summary: "Save a colleague's genome as a zip",
+        description: "The chosen genome as a .genome.zip holding _genome.json and one <id>.json per gene, to keep or to open on another NovaClaw.",
+      }),
+    ),
+  )
+  .add(
+    HttpApiEndpoint.post("train.genome.example", "/api/train/genome/:agentID/example", {
       params: { agentID: Schema.String },
       success: Schema.Struct({ ok: Schema.Boolean, file: Schema.optional(Schema.String), error: Schema.optional(Schema.String) }),
     }).annotateMerge(
       OpenApi.annotations({
-        identifier: "v2.train.dataset.example",
-        summary: "Save an example dataset to edit",
+        identifier: "v2.train.genome.example",
+        summary: "Save an example genome to edit",
         description:
-          "Writes a starter persona file with one conversation, so the operator has something to edit. Never " +
-          "overwrites an example that already exists.",
+          "Writes a starter genome with an identity section and a tool-calling skills section, so the operator has " +
+          "something to edit. Never overwrites an example that already exists.",
       }),
     ),
   )
   .add(
-    HttpApiEndpoint.put("train.persona.import", "/api/train/persona/:agentID", {
+    HttpApiEndpoint.put("train.genome.import", "/api/train/genome/:agentID/import", {
       params: { agentID: Schema.String },
-      payload: Schema.Struct({ persona: Schema.Unknown, file: Schema.optional(Schema.String) }),
+      payload: Schema.Struct({ source: Schema.optional(Schema.String), zip: Schema.optional(Schema.String), file: Schema.optional(Schema.String) }),
+      success: TrainGenomeSaved,
+    }).annotateMerge(
+      OpenApi.annotations({
+        identifier: "v2.train.genome.import",
+        summary: "Import a genome into a colleague",
+        description:
+          "Takes the text of a genome, persona, JSONL or list file as source, or a genome zip as base64 in zip, saves " +
+          "it as a new genome folder in NovaClaw's data folder and chooses it. file is the name it came from, quoted in any error.",
+      }),
+    ),
+  )
+  .add(
+    HttpApiEndpoint.post("train.genome.epoch", "/api/train/genome/:agentID/epoch", {
+      params: { agentID: Schema.String },
+      payload: Schema.Struct({
+        document: Schema.optional(Schema.Unknown),
+        seed: Schema.optional(Schema.Finite),
+        date: Schema.optional(Schema.String),
+        splice: Schema.optional(Schema.Finite),
+        noThink: Schema.optional(Schema.Finite),
+      }),
       success: Schema.Struct({
         ok: Schema.Boolean,
-        conversations: Schema.optional(Schema.Finite),
-        memories: Schema.optional(Schema.Finite),
+        examples: Schema.optional(Schema.Finite),
+        spliced: Schema.optional(Schema.Finite),
+        duplicates: Schema.optional(Schema.Finite),
+        withoutThinking: Schema.optional(Schema.Finite),
+        byModel: Schema.optional(Schema.Finite),
+        germline: Schema.optional(Schema.Finite),
+        sections: Schema.optional(
+          Schema.Array(
+            Schema.Struct({
+              id: Schema.String,
+              title: Schema.String,
+              kind: Schema.String,
+              on: Schema.Boolean,
+              conversations: Schema.Finite,
+              linked: Schema.Finite,
+            }),
+          ),
+        ),
+        warnings: Schema.optional(Schema.Array(Schema.Struct({ level: Schema.Literals(["info", "weak", "strong"]), text: Schema.String }))),
+        jsonl: Schema.optional(Schema.String),
         error: Schema.optional(Schema.String),
       }),
     }).annotateMerge(
       OpenApi.annotations({
-        identifier: "v2.train.persona.import",
-        summary: "Import a persona into a colleague",
+        identifier: "v2.train.genome.epoch",
+        summary: "Preview the epoch a genome links into",
         description:
-          "Replaces this colleague's conversations and memory sets with the ones in a persona file (the old ones are " +
-          "kept as history); its identity and styles are merged into the plan. The next run trains on them from " +
-          "the pipeline's base model. A file holding only a training set is taken as the conversations. file is the name of the file it came from; the plan keeps it and the time of import, so the owner can see that the imported conversations, not the written ones, are what the next run trains.",
+          "Links the given genome, or the chosen one, exactly as a training run would: variables expanded for date " +
+          "(YYYY-MM-DD, today when absent), sections that are off left out, weights applied, identity exchanges " +
+          "spliced into tasks at the splice share, copies without thinking added, all shuffled by seed. Returns the " +
+          "counts per section, warnings, and the epoch itself as JSONL, which is what the trainer receives.",
+      }),
+    ),
+  )
+  .add(
+    HttpApiEndpoint.post("train.genome.recombine", "/api/train/genome/:agentID/recombine", {
+      params: { agentID: Schema.String },
+      payload: Schema.Struct({ partner: Schema.String, name: Schema.String, seed: Schema.optional(Schema.Finite) }),
+      success: Schema.Struct({
+        ok: Schema.Boolean,
+        file: Schema.optional(Schema.String),
+        name: Schema.optional(Schema.String),
+        generation: Schema.optional(Schema.Finite),
+        conversations: Schema.optional(Schema.Finite),
+        error: Schema.optional(Schema.String),
+      }),
+    }).annotateMerge(
+      OpenApi.annotations({
+        identifier: "v2.train.genome.recombine",
+        summary: "Make a child genome from this colleague's genome and a partner",
+        description:
+          "Recombines the chosen genome with the partner genome file into a new genome for a child called name. " +
+          "Germline sections keep every conversation of both parents; a skill comes whole from one parent; other " +
+          "sections take each conversation from either parent; lineage records both parents. The child is only " +
+          "written to a new file: nothing trains on it, and no colleague uses it, until the operator chooses it.",
       }),
     ),
   )
@@ -770,6 +836,6 @@ export const TrainGroup = HttpApiGroup.make("server.train")
   .annotateMerge(
     OpenApi.annotations({
       title: "train",
-      description: "Sleep training: colleagues learn their personality, then each night their diary, on a GPU box.",
+      description: "Sleep training: each night a colleague trains on the epoch its genome links into, on a GPU box.",
     }),
   )

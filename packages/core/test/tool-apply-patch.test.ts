@@ -1,3 +1,4 @@
+import { projectFolders } from "./lib/access"
 import fs from "fs/promises"
 import path from "path"
 import { describe, expect } from "bun:test"
@@ -33,6 +34,7 @@ let afterEditApproval = (): Effect.Effect<void> => Effect.void
 const permission = Layer.succeed(
   Access.Service,
   Access.Service.of({
+    folders: () => projectFolders(),
     check: (request) =>
       Effect.sync(() => {
         checks.push(request)
@@ -338,7 +340,7 @@ describe("ApplyPatchTool", () => {
                   "*** Begin Patch\n*** Add File: created.txt\n+created\n*** Update File: missing.txt\n@@\n-before\n+after\n*** End Patch",
                 ),
               ),
-            ).toEqual({ type: "error", value: "Unable to apply patch at missing.txt" })
+            ).toEqual({ type: "error", value: expect.stringMatching(/^Unable to apply patch at missing\.txt: .*no such file/) })
             expect(yield* exists(path.join(tmp.path, "created.txt"))).toBe(false)
           }),
         )
@@ -362,7 +364,7 @@ describe("ApplyPatchTool", () => {
                     registry,
                     call("*** Begin Patch\n*** Add File: existing.txt\n+replacement\n*** End Patch"),
                   ),
-                ).toEqual({ type: "error", value: "Unable to apply patch at existing.txt" })
+                ).toEqual({ type: "error", value: "Unable to apply patch at existing.txt: target exists." })
                 expect(yield* Effect.promise(() => fs.readFile(target, "utf8"))).toBe("sentinel\n")
               }),
             ),
@@ -387,7 +389,7 @@ describe("ApplyPatchTool", () => {
                 registry,
                 call("*** Begin Patch\n*** Add File: appeared.txt\n+replacement\n*** End Patch"),
               ),
-            ).toEqual({ type: "error", value: "Unable to apply patch at appeared.txt" })
+            ).toEqual({ type: "error", value: "Unable to apply patch at appeared.txt: target exists." })
             expect(yield* Effect.promise(() => fs.readFile(target, "utf8"))).toBe("winner\n")
           }),
         )

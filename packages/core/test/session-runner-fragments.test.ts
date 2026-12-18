@@ -7,6 +7,7 @@ import { EventV2 } from "@novaclaw/core/event"
 import { EventTable } from "@novaclaw/core/event/sql"
 import { SessionV2 } from "@novaclaw/core/session"
 import { Prompt } from "@novaclaw/core/session/prompt"
+import { SessionNotice } from "@novaclaw/core/session/notice"
 import { SessionRunner } from "@novaclaw/core/session/runner"
 import { HARNESS_SESSION, completeTurn, drive, makeLatch, makeRunnerHarness, resumeUntil } from "./fixture/runner-harness"
 import { fragmentFixture, fragmentID, fragmentKinds, type FragmentKind } from "./fixture/fragments"
@@ -59,8 +60,8 @@ describe("SessionRunnerLLM — streamed fragments", () => {
           (m) =>
             (m.type === "user" || m.type === "assistant") && !String(m.text ?? "").startsWith("[Automated NovaClaw"),
         )
-      const nudged = (before as Array<{ text?: string }>).some((message) =>
-        String(message.text ?? "").startsWith("[Automated NovaClaw"),
+      const nudged = (before as Array<{ type: string; id?: string }>).some(
+        (message) => message.type === "synthetic" && SessionNotice.isFelt(message.id),
       )
       const expected = [
         { type: "user", text: prompt },
