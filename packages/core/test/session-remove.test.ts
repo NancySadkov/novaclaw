@@ -2,7 +2,7 @@ import { JhController } from "@novaclaw/core/jh/controller"
 import { AgentV2 } from "@novaclaw/core/agent"
 import { describe, expect } from "bun:test"
 import { Deferred, Effect, Fiber, Layer } from "effect"
-import { eq } from "drizzle-orm"
+import { eq, sql } from "drizzle-orm"
 import { Database } from "@novaclaw/core/database/database"
 import { AppNodeBuilder } from "@novaclaw/core/effect/app-node-builder"
 import { LayerNode } from "@novaclaw/core/effect/layer-node"
@@ -19,6 +19,8 @@ import { SessionProjector } from "@novaclaw/core/session/projector"
 import { SessionScheduler } from "@novaclaw/core/session/scheduler"
 import { SessionComponentTable, SessionTable } from "@novaclaw/core/session/sql"
 import { SessionStore } from "@novaclaw/core/session/store"
+import { Restraint } from "@novaclaw/core/visceral/restraint"
+import { Senses } from "@novaclaw/core/visceral/senses"
 import { testEffect } from "./lib/effect"
 
 
@@ -85,6 +87,28 @@ describe("removeSessionRecord — scheduler eviction", () => {
       yield* session.remove(created.id)
 
       expect(yield* db.select().from(SessionComponentTable).where(eq(SessionComponentTable.session_id, created.id)).all()).toEqual([])
+    }),
+  )
+
+  it.effect("clearing a held, touched chat leaves its successor free, with no touch, feeling or nudge claim carried over", () =>
+    Effect.gen(function* () {
+      const session = yield* SessionV2.Service
+      const { db } = yield* Database.Service
+      const created = yield* session.create({ location, agent: rootAgent })
+      yield* Restraint.apply(db, created.id, "hold", 1)
+      yield* Senses.feel(db, created.id, { source: "touch", text: "released" }, 2)
+      yield* db.run(sql`INSERT INTO session_nudge_delivery (session_id, nudge_id, occurrence, fired_at) VALUES (${created.id}, 'n', 'o', 3)`)
+      yield* db.run(sql`INSERT INTO session_affect (session_id, state, updated_at) VALUES (${created.id}, '{}', 4)`)
+
+      yield* session.remove(created.id)
+
+      expect(yield* Restraint.of(db, created.id)).toEqual(Restraint.FREE)
+      expect(yield* Senses.wakes(db, created.id, 2)).toBe(false)
+      for (const table of ["session_nudge_delivery", "session_affect", "session_sense", "session_restraint"])
+        expect(
+          (yield* db.all<{ n: number }>(sql`SELECT count(*) AS n FROM ${sql.identifier(table)} WHERE session_id = ${created.id}`))[0]?.n,
+          table,
+        ).toBe(0)
     }),
   )
 

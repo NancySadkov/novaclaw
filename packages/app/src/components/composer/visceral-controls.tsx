@@ -468,6 +468,33 @@ export const bubbleFlash = (manner: Touch.Manner) => {
 export const pushBubble = (bubbles: readonly TouchBubble[], next: TouchBubble): TouchBubble[] =>
   [...bubbles.map((bubble) => ({ ...bubble, fading: "fast" as const })), next].slice(-MAX_BUBBLES)
 
+export interface Touched {
+  readonly touch?: unknown
+  readonly emoji?: unknown
+  readonly image?: unknown
+  readonly label?: unknown
+  readonly given?: unknown
+  readonly manner?: unknown
+}
+
+const text = (value: unknown): string => (typeof value === "string" ? value.trim() : "")
+
+export const touchOf = (touched: Touched): Touch.Kind | undefined => {
+  const id = text(touched.touch)
+  const given = text(touched.given)
+  if (id === "" || given === "") return undefined
+  const image = text(touched.image)
+  return {
+    id,
+    emoji: text(touched.emoji),
+    ...(image === "" ? {} : { image }),
+    label: text(touched.label) || id,
+    given,
+    felt: given,
+    manner: Touch.named(id)?.manner ?? Touch.DEFAULT_MANNER,
+  }
+}
+
 export const createTouchBubbles = (schedule: (run: () => void, ms: number) => unknown = setTimeout) => {
   const [bubbles, setBubbles] = createSignal<readonly TouchBubble[]>([])
   let serial = 0
@@ -476,9 +503,10 @@ export const createTouchBubbles = (schedule: (run: () => void, ms: number) => un
     setBubbles((shown) =>
       shown.map((bubble) => (bubble.id === id && bubble.fading === "no" ? { ...bubble, fading } : bubble)),
     )
-  const show = (touchID: string, rawManner: unknown) => {
-    const touch = Touch.named(touchID)
+  const show = (touched: Touched) => {
+    const touch = touchOf(touched)
     if (touch === undefined) return
+    const rawManner = touched.manner
     const id = ++serial
     const manner = Touch.mannerOf(rawManner) ?? touch.manner
     const strength = MANNER_STRENGTH[manner]
@@ -575,7 +603,9 @@ export const TouchBubbles: Component<{ bubbles: readonly TouchBubble[]; name?: s
                   class="nc-touch-emoji relative leading-none"
                   style={{ "font-size": `${flash.emojiPx}px`, "animation-duration": `${flash.beatMs}ms` }}
                 >
-                  {bubble.touch.emoji}
+                  <Show when={bubble.touch.image} fallback={bubble.touch.emoji}>
+                    {(image) => <img src={image()} alt={bubble.touch.label} class="inline-block size-[1em] rounded-sm object-cover" />}
+                  </Show>
                 </span>
               </span>
               <span class="relative [text-shadow:0_0_10px_rgba(212,175,55,.45)]">

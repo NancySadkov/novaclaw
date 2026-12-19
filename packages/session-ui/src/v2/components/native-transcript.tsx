@@ -30,7 +30,8 @@ import type {
 } from "@novaclaw/sdk/v2"
 import { isSteerText, stripSteerProvenance, readerText } from "@novaclaw/core/session/steer-provenance"
 import { SummaryText } from "@novaclaw/core/session/summary-text"
-import { FELT_PART_PREFIX, isFelt, isNotice, isOutage, isVisceralThoughtRecord } from "@novaclaw/core/session/notice"
+import { FELT_PART_PREFIX, isFelt, isNotice, isOutage, isVisceralPart } from "@novaclaw/core/session/notice"
+import { visceralRecord } from "../visceral-record"
 import { SessionOrigin } from "@novaclaw/core/session/origin"
 import { Token } from "@novaclaw/core/util/token"
 import { isInFlightAssistant, isOptimistic, unqueuedPending } from "../message-fold"
@@ -51,6 +52,7 @@ import {
 } from "../tool-runs"
 import { foldFaultRuns, type FaultRun } from "../fault-runs"
 import { foldNoticeRuns, type NoticeRun } from "../notice-runs"
+import { BASE_GENE, combined, keysOfParts, lastOfKind, type StatsIndex, type StatsKey } from "../item-stats"
 import { reasoningTokenLabel } from "./reasoning-count"
 import { colleagueRow, incomingColleagueRow } from "./colleague-row"
 import { toolIcon } from "./tool-icon"
@@ -145,6 +147,7 @@ type TranscriptActions = {
   shown?: (messageID: string, part: number, text: string) => { readonly text: string; readonly pending: boolean }
 }
 const TranscriptActionsContext = createContext<Accessor<TranscriptActions>>(() => ({}))
+const ItemStatsContext = createContext<Accessor<StatsIndex | undefined>>(() => undefined)
 
 const useAgentName = () => {
   const actions = useContext(TranscriptActionsContext)
@@ -189,6 +192,7 @@ export function NativeTranscript(props: {
   maxToolTimeoutMs?: number
   showCommandTiming?: boolean
   foldStateKey?: string
+  itemStats?: StatsIndex
   pending?: readonly {
     id: string
     text: string
@@ -302,6 +306,7 @@ export function NativeTranscript(props: {
             })}
           >
             <TranscriptMessagesContext.Provider value={() => props.messages}>
+              <ItemStatsContext.Provider value={() => props.itemStats}>
               <TranscriptActionsContext.Provider
                 value={() => ({
                   agentName: props.agentName,
@@ -396,6 +401,7 @@ export function NativeTranscript(props: {
                   </Show>
                 </div>
               </TranscriptActionsContext.Provider>
+              </ItemStatsContext.Provider>
             </TranscriptMessagesContext.Provider>
           </ToolContext.Provider>
         </TranscriptDirectoryContext.Provider>
@@ -471,6 +477,12 @@ function Turn(props: {
     }
     return false
   }
+  const workStats = () =>
+    body().flatMap((message) =>
+      message.type !== "assistant"
+        ? []
+        : keysOfParts(message.id, message === closing() ? message.content.slice(0, split()) : message.content),
+    )
   const workOpen = () => toolFoldState().get(turnKey()) ?? innerExplicitOpen() ?? false
   const toggleWork = (event: Event) => {
     event.preventDefault()
@@ -498,6 +510,7 @@ function Turn(props: {
                       {(time) => i18n.t("ui.transcript.doneIn", { time: time() })}
                     </Show>
                   </span>
+                  <ItemStats keys={workStats()} />
                 </span>
               </summary>
               <div data-slot="native-turn-work-body">
@@ -539,6 +552,7 @@ function Turn(props: {
                     created={closingMessage.time.created}
                     reactions={closingMessage.reactions}
                     timing={firstStepPartID(closingMessage.content) === undefined ? closingMessage.timing : undefined}
+                    stats={[{ messageID: closingMessage.id, channel: "you" }]}
                   />
                 </div>
                 )
@@ -576,6 +590,7 @@ function AnswerActions(props: {
   created: number
   reactions?: readonly ReactionEntry[]
   timing?: TurnTiming
+  stats?: readonly StatsKey[]
 }) {
   const i18n = useI18n()
   const actions = useContext(TranscriptActionsContext)
@@ -619,6 +634,7 @@ function AnswerActions(props: {
           {liked() ? `${i18n.t("ui.message.liked")} 👍` : i18n.t("ui.message.like")}
         </button>
       </Show>
+      <ItemStats keys={props.stats ?? []} />
       <StepProfile timing={props.timing} />
       <MessageTimestamp created={props.created} />
     </div>
@@ -760,6 +776,7 @@ function ToolRunGroup(props: { run: ToolRun; developer?: boolean; liveTiming?: b
           <span data-slot="native-tool-run-tools">
             {i18n.t("ui.transcript.usedTools")} {toolRunSummary(props.run.steps, stepName)}
           </span>
+          <ItemStats keys={props.run.fragments.flatMap((fragment) => keysOfParts(fragment.message.id, fragment.content))} />
           <Show when={running()}>
             <span data-slot="native-working-dot" role="status" aria-label={i18n.t("ui.transcript.working")} />
           </Show>
@@ -1276,12 +1293,20 @@ function AssistantMessage(props: {
                     tokens={reasoningTokens()}
                     timing={timingOf(p().id)}
                     cacheKey={`${props.message.id}:${p().id}`}
+                    stats={lastOfKind(props.message.content, p()) ? [{ messageID: props.message.id, channel: "reason" }] : undefined}
                   />
                 </Show>
               )}
             </Match>
             <Match when={part.type === "tool" && part}>
-              {(p) => <ToolPart part={p()} timing={timingOf(p().id)} developer={props.developer} />}
+              {(p) => (
+                <ToolPart
+                  part={p()}
+                  timing={timingOf(p().id)}
+                  developer={props.developer}
+                  stats={lastOfKind(props.message.content, p()) ? [{ messageID: props.message.id, channel: "other" }] : undefined}
+                />
+              )}
             </Match>
           </Switch>
         )}
@@ -1325,6 +1350,7 @@ function AssistantMessage(props: {
           created={props.message.time.created}
           reactions={props.message.reactions}
           timing={profiledPartID() === undefined ? props.message.timing : undefined}
+          stats={[{ messageID: props.message.id, channel: "you" }]}
         />
       </Show>
     </div>
@@ -1434,6 +1460,109 @@ function StepProfile(props: { timing?: TurnTiming; live?: boolean; developer?: b
   )
 }
 
+function ItemStats(props: { keys: readonly StatsKey[] }) {
+  const i18n = useI18n()
+  const index = useContext(ItemStatsContext)
+  const measured = createMemo(() => {
+    const current = index()
+    return current === undefined || props.keys.length === 0 ? undefined : combined(current, props.keys)
+  })
+  const [open, setOpen] = createSignal(false)
+  let openAtPress = false
+  const stop = (event: Event) => event.stopPropagation()
+  return (
+    <Show when={measured()}>
+      {(stats) => {
+        const genes = () => stats().genes
+        const shownGenes = () => genes()?.slice(0, GENES_SHOWN) ?? []
+        const share = (weight: number) => `${Math.round((weight / Math.max(1, stats().tokens)) * 100)}%`
+        return (
+          <KobaltePopover placement="bottom-start" gutter={6} modal={false} open={open()} onOpenChange={setOpen}>
+            <KobaltePopover.Anchor
+              as="span"
+              role="button"
+              tabIndex={0}
+              data-slot="native-item-stats"
+              data-open={open() ? "" : undefined}
+              aria-label={i18n.t("ui.transcript.stats")}
+              aria-expanded={open()}
+              title={i18n.t("ui.transcript.stats")}
+              onPointerDown={(event: PointerEvent) => {
+                event.stopPropagation()
+                openAtPress = open()
+              }}
+              onClick={(event: MouseEvent) => {
+                event.preventDefault()
+                event.stopPropagation()
+                setOpen(!openAtPress)
+              }}
+              onKeyDown={(event: KeyboardEvent) => {
+                event.stopPropagation()
+                if (event.key !== "Enter" && event.key !== " ") return
+                event.preventDefault()
+                setOpen(!open())
+              }}
+            >
+              <svg aria-hidden="true" viewBox="0 0 12 12" width="11" height="11" fill="currentColor">
+                <rect x="1.5" y="6" width="2" height="4.5" rx="0.5" />
+                <rect x="5" y="2" width="2" height="8.5" rx="0.5" />
+                <rect x="8.5" y="4.5" width="2" height="6" rx="0.5" />
+              </svg>
+            </KobaltePopover.Anchor>
+            <KobaltePopover.Portal>
+              <KobaltePopover.Content data-component="native-item-stats-popup" onClick={stop}>
+                <div data-slot="native-step-profile-head">
+                  <span>{i18n.t("ui.transcript.stats")}</span>
+                  <span>{i18n.t("ui.transcript.stats.tokens", { count: stats().tokens })}</span>
+                </div>
+                <div data-slot="native-item-stats-row" title={i18n.t("ui.transcript.stats.perplexity.hint")}>
+                  <span>{i18n.t("ui.transcript.stats.perplexity")}</span>
+                  <strong>{stats().perplexity.toFixed(2)}</strong>
+                </div>
+                <Show when={genes()}>
+                  {(list) => (
+                    <>
+                      <div data-slot="native-item-stats-section" title={i18n.t("ui.transcript.stats.genes.hint")}>
+                        {i18n.t("ui.transcript.stats.genes")}
+                      </div>
+                      <Show
+                        when={list().length > 0}
+                        fallback={<div data-slot="native-item-stats-empty">{i18n.t("ui.transcript.stats.genes.none")}</div>}
+                      >
+                        <ul data-slot="native-item-stats-genes">
+                          <For each={shownGenes()}>
+                            {([gene, weight]) => (
+                              <li data-base={gene === BASE_GENE ? "" : undefined}>
+                                <span data-slot="native-item-stats-gene">
+                                  {gene === BASE_GENE ? i18n.t("ui.transcript.stats.base") : gene}
+                                </span>
+                                <span data-slot="native-item-stats-weight">
+                                  {weight.toFixed(1)} · {share(weight)}
+                                </span>
+                              </li>
+                            )}
+                          </For>
+                        </ul>
+                        <Show when={list().length > GENES_SHOWN}>
+                          <div data-slot="native-item-stats-empty">
+                            {i18n.t("ui.transcript.stats.more", { count: list().length - GENES_SHOWN })}
+                          </div>
+                        </Show>
+                      </Show>
+                    </>
+                  )}
+                </Show>
+              </KobaltePopover.Content>
+            </KobaltePopover.Portal>
+          </KobaltePopover>
+        )
+      }}
+    </Show>
+  )
+}
+
+const GENES_SHOWN = 12
+
 function LiveWorking(props: { timing: TurnTiming; developer?: boolean; runStartedAt?: number; tokens?: string }) {
   const i18n = useI18n()
   const messages = useContext(TranscriptMessagesContext)
@@ -1527,14 +1656,43 @@ export const RECEIPT_LIVE_KEY = "receipt:live"
 
 export const receiptFoldKey = (messageID: string | undefined): string => `receipt:${messageID ?? "live"}`
 
+function VisceralRecordRow(props: { part: SessionMessageAssistantReasoning; owner: string; timing?: TurnTiming }) {
+  const toolFold = useContext(ToolFoldContext)
+  const stepName = useStepName()
+  const record = () => visceralRecord(readerText(props.part.text))
+  const key = () => reasoningFoldKey(props.owner, props.part.id)
+  return (
+    <Show when={record()}>
+      {(found) => (
+        <BasicToolV2
+          data-slot="native-visceral"
+          data-visceral={found().name}
+          status="completed"
+          open={toolFold().get(key()) ?? false}
+          onOpenChange={(value) => toolFold().set(key(), value)}
+          trigger={{
+            icon: toolIcon(found().name),
+            title: stepName(found().name),
+            subtitle: found().detail,
+            action: <StepProfile timing={props.timing} />,
+          }}
+        >
+          <div data-slot="native-visceral-outcome">{found().outcome}</div>
+        </BasicToolV2>
+      )}
+    </Show>
+  )
+}
+
 function ReasoningPart(props: {
   part: SessionMessageAssistantReasoning
   owner: string
   tokens?: number
   timing?: TurnTiming
   cacheKey?: string
+  stats?: readonly StatsKey[]
 }) {
-  if (isVisceralThoughtRecord(props.part.id)) return null
+  if (isVisceralPart(props.part.id)) return <VisceralRecordRow part={props.part} owner={props.owner} timing={props.timing} />
   if (props.part.id.startsWith(FELT_PART_PREFIX))
     return <FeltMessage id={props.part.id} text={props.part.text.replace(/^\*|\*$/g, "")} timing={props.timing} />
   const i18n = useI18n()
@@ -1557,7 +1715,12 @@ function ReasoningPart(props: {
         icon: "brain",
         title: i18n.t(completed() ? "ui.transcript.step.reason" : "ui.transcript.reasoning.live"),
         subtitle: tokenLabel(),
-        action: <StepProfile timing={props.timing} />,
+        action: (
+          <>
+            <ItemStats keys={props.stats ?? []} />
+            <StepProfile timing={props.timing} />
+          </>
+        ),
       }}
     >
       <div data-slot="native-reasoning-body">
@@ -1573,6 +1736,7 @@ function ToolPart(props: {
   part: SessionMessageAssistantTool
   timing?: TurnTiming
   developer?: boolean
+  stats?: readonly StatsKey[]
 }) {
   const i18n = useI18n()
   const messages = useContext(TranscriptMessagesContext)
@@ -1605,7 +1769,12 @@ function ToolPart(props: {
           toolTimeoutMs(props.part.name, input(), toolContext().maxTimeoutMs),
         )
       : undefined
-  const profile = () => <StepProfile timing={props.timing} developer={props.developer} />
+  const profile = () => (
+    <>
+      <ItemStats keys={props.stats ?? []} />
+      <StepProfile timing={props.timing} developer={props.developer} />
+    </>
+  )
   return (
     <Switch>
       <Match when={props.part.name === "todowrite"}>

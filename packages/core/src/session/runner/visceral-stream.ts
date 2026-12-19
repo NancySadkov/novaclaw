@@ -8,14 +8,16 @@ import type { ReasoningBudget } from "./reasoning-budget"
 
 export const oneWay = <E, R>(
   stream: Stream.Stream<LLMEvent, E, R>,
-  viscera: Pick<ReasoningBudget.Viscera, "arity" | "run" | "writing">,
+  viscera: Pick<ReasoningBudget.Viscera, "arity" | "run" | "writing" | "words">,
 ): Stream.Stream<LLMEvent, E, R> => {
   const scanners: Record<ReasoningBudget.Channel, VisceralScan.Scanner> = {
-    thinking: VisceralScan.scanner(new Map([...viscera.arity, [Visceral.RESULT, 1]])),
-    speaking: VisceralScan.scanner(new Map([...viscera.arity, [Visceral.RESULT, 1]])),
+    thinking: VisceralScan.scanner(new Map([...viscera.arity, [Visceral.RESULT, 1]]), { strangers: true }),
+    speaking: VisceralScan.scanner(new Map([...viscera.arity, [Visceral.RESULT, 1]]), { strangers: true }),
   }
   let textID: string | undefined
   let ended = false
+  const failed: VisceralScan.Call[] = []
+  let handed = false
 
   const scanned = (channel: ReasoningBudget.Channel, text: string) => {
     const calls: VisceralScan.Call[] = []
@@ -31,8 +33,28 @@ export const oneWay = <E, R>(
     return { calls, visible }
   }
 
+  const runOne = (call: VisceralScan.Call, channel: ReasoningBudget.Channel) =>
+    viscera.run(call, channel).pipe(
+      Effect.tap((result) => Effect.sync(() => void (Visceral.failedOutcome(result, viscera.words) && failed.push(call)))),
+    )
+
   const ran = (channel: ReasoningBudget.Channel, calls: readonly VisceralScan.Call[]) =>
-    Effect.forEach(calls, (call) => viscera.run(call, channel), { discard: true })
+    Effect.forEach(calls, (call) => runOne(call, channel), { discard: true })
+
+  const handOver = (event: LLMEvent): LLMEvent[] => {
+    if (failed.length === 0 || handed) return [event]
+    if (!LLMEvent.is.stepFinish(event) && !LLMEvent.is.finish(event)) return [event]
+    const call = LLMEvent.toolCall({
+      id: `${Visceral.TOOL}_${Date.now().toString(36)}`,
+      name: Visceral.TOOL,
+      input: { written: failed.map((found) => found.source).join(" ") },
+    })
+    if (LLMEvent.is.stepFinish(event)) {
+      handed = true
+      return [call, LLMEvent.stepFinish({ ...event, reason: "tool-calls" })]
+    }
+    return [call, LLMEvent.finish({ ...event, reason: "tool-calls" })]
+  }
 
   const finish = (): Effect.Effect<LLMEvent[]> =>
     Effect.gen(function* () {
@@ -40,8 +62,8 @@ export const oneWay = <E, R>(
       ended = true
       const thought = scanners.thinking.end()
       const spoken = scanners.speaking.end()
-      if (thought.call !== undefined && thought.call.name !== Visceral.RESULT) yield* viscera.run(thought.call, "thinking")
-      if (spoken.call !== undefined && spoken.call.name !== Visceral.RESULT) yield* viscera.run(spoken.call, "speaking")
+      if (thought.call !== undefined && thought.call.name !== Visceral.RESULT) yield* runOne(thought.call, "thinking")
+      if (spoken.call !== undefined && spoken.call.name !== Visceral.RESULT) yield* runOne(spoken.call, "speaking")
       return spoken.visible === "" || textID === undefined ? [] : [LLMEvent.textDelta({ id: textID, text: spoken.visible })]
     })
 
@@ -60,7 +82,7 @@ export const oneWay = <E, R>(
       }
       if (LLMEvent.is.textStart(event) || LLMEvent.is.reasoningStart(event) || LLMEvent.is.stepStart(event))
         return Stream.make(event)
-      return Stream.unwrap(finish().pipe(Effect.map((released) => Stream.fromIterable([...released, event]))))
+      return Stream.unwrap(finish().pipe(Effect.map((released) => Stream.fromIterable([...released, ...handOver(event)]))))
     }),
   )
 }

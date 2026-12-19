@@ -13,11 +13,15 @@ export interface Budget {
   readonly maxTokens: number
 }
 
+export type Limit = "GPU_GB" | "MAX_TOKENS"
+
 export interface Fit {
   readonly longest: number
   readonly needGb: number
   readonly gpuGb: number
+  readonly maxTokens: number
   readonly fitTokens: number
+  readonly limit: Limit
   readonly over: number
 }
 
@@ -41,8 +45,17 @@ export const tokensOf = (example: Example): number => Math.ceil(JSON.stringify(e
 
 export const needGb = (tokens: number, budget: Budget): number => budget.baseGb + (budget.gbPer1k * tokens) / 1000
 
-export const fitTokens = (budget: Budget): number =>
-  Math.max(0, Math.min(budget.maxTokens, Math.floor(((budget.gpuGb - budget.baseGb) / budget.gbPer1k) * 1000)))
+export const memoryTokens = (budget: Budget): number =>
+  Math.max(0, Math.floor(((budget.gpuGb - budget.baseGb) / budget.gbPer1k) * 1000))
+
+export const fitTokens = (budget: Budget): number => Math.min(budget.maxTokens, memoryTokens(budget))
+
+export const limitOf = (budget: Budget): Limit => (memoryTokens(budget) < budget.maxTokens ? "GPU_GB" : "MAX_TOKENS")
+
+export const shortenedBecause = (fit: Fit): string =>
+  fit.limit === "GPU_GB"
+    ? `to fit the ${fit.gpuGb} GB the GPU box gives training (GPU_GB)`
+    : `to MAX_TOKENS (${fit.maxTokens}), the longest example the pipeline trains on`
 
 export const fitOf = (examples: readonly Example[], budget: Budget): Fit => {
   const lengths = examples.map(tokensOf)
@@ -52,7 +65,9 @@ export const fitOf = (examples: readonly Example[], budget: Budget): Fit => {
     longest,
     needGb: Math.round(needGb(longest, budget) * 10) / 10,
     gpuGb: budget.gpuGb,
+    maxTokens: budget.maxTokens,
     fitTokens: fit,
+    limit: limitOf(budget),
     over: lengths.filter((length) => length > fit).length,
   }
 }

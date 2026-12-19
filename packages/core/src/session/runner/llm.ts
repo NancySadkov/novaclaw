@@ -2601,6 +2601,10 @@ export const layer = Layer.effect(
             .publish(SessionVisceral.Event.Touched, {
               sessionID: session.id,
               touch: kind.id,
+              emoji: kind.emoji,
+              ...(kind.image === undefined ? {} : { image: kind.image }),
+              label: kind.label,
+              given: kind.given,
               manner,
               at: Date.now(),
             })
@@ -2645,7 +2649,12 @@ export const layer = Layer.effect(
                 Effect.suspend(() => {
                   const repeated = sameAct(session.id, call.source, Date.now())
                   if (repeated !== undefined) return Effect.succeed(repeated)
-                  const ran = Restraint.ACTING_VISCERALS.has(call.name)
+                  const nativeOnly =
+                    !visceralDefinitions.some((definition) => definition.name === call.name) &&
+                    stableDefinitions.some((tool) => tool.name === call.name)
+                  const ran = nativeOnly
+                    ? Effect.succeed(Visceral.render(Visceral.failed(Visceral.toolNotVisceral(call.name)), undefined, outcomeWords))
+                    : Restraint.ACTING_VISCERALS.has(call.name)
                     ? Restraint.of(db, session.id).pipe(
                         Effect.flatMap((restraint) =>
                           restraint.held

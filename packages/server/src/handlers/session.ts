@@ -62,6 +62,7 @@ import { Operator } from "@novaclaw/core/operator"
 import { SessionMessageRead } from "@novaclaw/core/session/message-read"
 import { ConversationExport } from "@novaclaw/core/train/conversation-export"
 import { TokenTrace } from "@novaclaw/core/token-trace/token-trace"
+import { ItemStatistics } from "@novaclaw/core/item-statistics/item-statistics"
 import { Steering } from "@novaclaw/core/session/steering"
 import { SessionEvent } from "@novaclaw/core/session/event"
 import { resolveConfigView } from "./session-config"
@@ -1428,6 +1429,25 @@ const SessionObservationHandler = handlerLayer(
                 }),
               },
             }
+          }),
+        )
+        .handle(
+          "session.itemStatistics",
+          Effect.fn(function* (ctx) {
+            const target = yield* session.get(ctx.params.sessionID).pipe(
+              Effect.catchTag("Session.NotFoundError", (error) =>
+                Effect.fail(
+                  new SessionNotFoundError({ sessionID: error.sessionID, message: `Session not found: ${error.sessionID}` }),
+                ),
+              ),
+            )
+            const agents = yield* AgentV2.Service
+            const officer = target.agent === undefined ? undefined : yield* agents.get(target.agent)
+            const { db } = yield* Database.Service
+            const items = ItemStatistics.itemsOf(yield* TokenTrace.written(db, ctx.params.sessionID)).flatMap((item) =>
+              item.channel === "read" ? [] : [{ ...item, channel: item.channel, ...(item.genes === undefined ? {} : { genes: [...item.genes] }) }],
+            )
+            return { on: ItemStatistics.on(officer), items }
           }),
         )
         .handle(

@@ -10,6 +10,7 @@ import {
   createSignal,
   onCleanup,
 } from "solid-js"
+import { GenomeIssues, type GenomeIssue } from "./genome-issues"
 import { createStore, produce, unwrap } from "solid-js/store"
 import { ButtonV2 } from "@novaclaw/ui/v2/button-v2"
 import { Dialog, DialogBody, DialogHeader, DialogTitle } from "@novaclaw/ui/v2/dialog-v2"
@@ -143,7 +144,7 @@ export interface EpochPreview {
   readonly byModel?: number
   readonly germline?: number
   readonly sections?: readonly { id: string; title: string; on: boolean; conversations: number; linked: number }[]
-  readonly warnings?: readonly { level: "info" | "weak" | "strong"; text: string }[]
+  readonly warnings?: readonly GenomeIssue[]
   readonly jsonl?: string
   readonly error?: string
 }
@@ -181,11 +182,6 @@ const AUTOSAVE_MS = 1_500
 const SEED_LEAST = -2_147_483_648
 const SEED_MOST = 2_147_483_647
 const SYSTEM_MODES: readonly SystemMode[] = ["shared", "own", "none"]
-const CHECK_TONE: Record<"info" | "weak" | "strong", string> = {
-  info: "genome-editor-hint",
-  weak: "genome-editor-warning",
-  strong: "genome-editor-problem",
-}
 
 const spliceRoleOf = (kind: SectionKind): SpliceRole => (kind === "skill" ? "host" : kind === "other" ? "none" : "guest")
 
@@ -1706,13 +1702,7 @@ export const DialogGenome: Component<{
                                   </span>
                                 )}
                               </For>
-                              <For each={result().warnings ?? []}>
-                                {(warning) => (
-                                  <span data-level={warning.level} class={CHECK_TONE[warning.level]}>
-                                    {warning.text}
-                                  </span>
-                                )}
-                              </For>
+                              <GenomeIssues issues={result().warnings ?? []} slot="genome-epoch-issues" />
                             </Show>
                           </div>
                         )}

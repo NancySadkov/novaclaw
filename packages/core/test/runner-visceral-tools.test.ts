@@ -49,7 +49,7 @@ const working = (visceralTools: boolean, written = "Checking. ~echo `hello there
       yield* db.update(SessionTable).set({ agent: OFFICER }).where(eq(SessionTable.id, HARNESS_SESSION)).run().pipe(Effect.orDie)
       const session = yield* SessionV2.Service
       yield* session.prompt({ sessionID: HARNESS_SESSION, prompt: Prompt.make({ text: "echo hello there" }), resume: false })
-      yield* resumeUntil(visceralTools ? "It said hello." : written.slice(-8))
+      yield* resumeUntil("It said hello.")
       return { harness, context: yield* session.context(HARNESS_SESSION) }
     }),
     `claim — tools as viscerals ${visceralTools}`,
@@ -126,5 +126,6 @@ describe("tools as viscerals through the real runner", () => {
     expect(JSON.stringify(asked.system)).not.toContain("# Tools as viscerals")
     expect(asked.tools.map((tool) => tool.name)).toContain("echo")
     expect(context.some((message) => message.type === "assistant" && message.content.some((part) => part.type === "tool"))).toBe(false)
+    expect(JSON.stringify(context)).toContain("Nothing ran: echo is a tool, not a visceral")
   })
 })

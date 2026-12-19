@@ -18,8 +18,14 @@ export const FORMAT = "novaclaw.genemap/1"
 export const FILE_SUFFIX = ".genemap.json"
 export const ADAPTER_FILE = "genemap.json"
 
+export interface Place {
+  readonly gene: string
+  readonly conversation: number
+}
+
 export interface Origin {
   readonly genes: readonly string[]
+  readonly at: readonly Place[]
   readonly noThink?: true
 }
 

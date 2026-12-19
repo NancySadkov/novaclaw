@@ -1,6 +1,7 @@
 import { createEffect, createMemo, createSignal, onCleanup, onMount, Show } from "solid-js"
 import { NativeTranscript } from "@novaclaw/session-ui/v2/native-transcript"
 import type { ReasoningFoldMode } from "@novaclaw/session-ui/v2/reasoning-fold"
+import { indexOf as statsIndexOf, type ItemStat, type StatsIndex } from "@novaclaw/session-ui/v2/item-stats"
 import { useExpertise } from "@/context/expertise"
 import { useServerSync } from "@/context/server-sync"
 import { useServer, type ServerConnection } from "@/context/server"
@@ -31,6 +32,12 @@ import { Emotion } from "@novaclaw/core/emotion"
 import { useNovaGarbStatus } from "@/utils/novagarb-status"
 
 const AFFECT_FACE_MS = 5_000
+
+type StatsWanted = {
+  readonly http: ServerConnection.HttpBase
+  readonly sessionID: string
+  readonly settled: string
+}
 
 type AffectWanted = {
   readonly http: ServerConnection.HttpBase
@@ -178,6 +185,23 @@ export function NativeTimeline(props: {
     (wanted) => emotionFace(wanted.http, wanted.agentID, wanted.emotion),
   )
   const reconciling = () => serverSync().nativeMessages.reconciling(props.sessionID)
+  const measuresItems = () => officer()?.config?.["perplexity"] === true || officer()?.config?.["geneStatistics"] === true
+  const settledSteps = createMemo(() => {
+    const completed = stored().filter((message) => message.type === "assistant" && message.time.completed).length
+    return `${completed}:${serverSync().session.data.session_working(props.sessionID) ? "working" : "idle"}`
+  })
+  const [itemStats] = createSettledResource<StatsIndex | undefined, StatsWanted>(
+    () => {
+      const connection = server.current
+      if (!measuresItems() || !connection?.http) return undefined
+      return { http: connection.http, sessionID: props.sessionID, settled: settledSteps() }
+    },
+    (wanted, info) =>
+      instanceFetch<{ readonly items?: readonly ItemStat[] }>(wanted.http, {
+        route: `api/session/${encodeURIComponent(wanted.sessionID)}/item-statistics`,
+        timeoutMs: 15_000,
+      }).then((answer) => (answer?.items === undefined ? info.value : statsIndexOf(answer.items))),
+  )
 
   const novaGarb = useNovaGarbStatus()
   const voiceName = () => {
@@ -542,6 +566,7 @@ export function NativeTimeline(props: {
           <NativeTranscript
             messages={messages()}
             foldStateKey={props.sessionID}
+            itemStats={measuresItems() ? itemStats() : undefined}
             directory={props.directory}
             liveGeneratedTokens={serverSync().session.data.session_live(props.sessionID)?.approxTokens}
             maxToolTimeoutMs={props.maxToolTimeoutMs}

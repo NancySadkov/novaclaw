@@ -130,6 +130,18 @@ export const since = (db: Db, sessionID: string, after: number): Effect.Effect<r
       Effect.orDie,
     )
 
+export const written = (db: Db, sessionID: string): Effect.Effect<readonly Entry[]> =>
+  db
+    .select()
+    .from(SessionTokenTraceTable)
+    .where(and(eq(SessionTokenTraceTable.session_id, sessionID), inArray(SessionTokenTraceTable.channel, [...WRITTEN])))
+    .orderBy(asc(SessionTokenTraceTable.id))
+    .all()
+    .pipe(
+      Effect.map((rows) => rows.map(entryOf)),
+      Effect.orDie,
+    )
+
 const MESSAGE_BATCH = 400
 
 export const forMessages = (db: Db, messageIDs: readonly string[]): Effect.Effect<readonly Entry[]> =>

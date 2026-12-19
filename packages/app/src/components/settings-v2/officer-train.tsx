@@ -1,4 +1,4 @@
-import { type Component, Index, Show, createEffect, createMemo, createSignal, onCleanup, onMount } from "solid-js"
+import { type Component, Show, createEffect, createMemo, createSignal, onCleanup, onMount } from "solid-js"
 import { ButtonV2 } from "@novaclaw/ui/v2/button-v2"
 import { SelectV2 } from "@novaclaw/ui/v2/select-v2"
 import { TextInputV2 } from "@novaclaw/ui/v2/text-input-v2"
@@ -16,6 +16,7 @@ import { createSettledResource } from "@/utils/settled-resource"
 import { JSON_FILE, PLAIN_TEXT, saveFile } from "@/utils/save-file"
 import { showToast } from "@/utils/toast"
 import { DialogGenome, type GenomeClient, type GenomeDocument } from "./dialog-genome"
+import { GenomeIssues, ISSUE_TONE } from "./genome-issues"
 import { LoraLevers } from "./dialog-lora"
 import { RunsOnRow } from "./runs-on"
 import { Switch } from "@novaclaw/ui/v2/switch-v2"
@@ -902,12 +903,6 @@ export const OfficerTrain: Component<{
   )
 }
 
-const CHECK_TONE: Record<"info" | "weak" | "strong", string> = {
-  info: "text-v2-text-text-muted",
-  weak: "text-v2-state-fg-warning",
-  strong: "text-v2-state-fg-danger",
-}
-
 type GenomeCheck = NonNullable<V2TrainGetResponse["plans"][number]["genomeCheck"]>
 
 const GenomeCheckView: Component<{ readonly check: GenomeCheck }> = (props) => {
@@ -916,7 +911,7 @@ const GenomeCheckView: Component<{ readonly check: GenomeCheck }> = (props) => {
     <span data-slot="officer-train-genome-check" class="flex flex-col gap-0.5">
       <Show
         when={"conversations" in props.check ? props.check : undefined}
-        fallback={<span class={CHECK_TONE.strong}>{"error" in props.check ? props.check.error : ""}</span>}
+        fallback={<span class={ISSUE_TONE.strong}>{"error" in props.check ? props.check.error : ""}</span>}
       >
         {(check) => (
           <>
@@ -931,13 +926,7 @@ const GenomeCheckView: Component<{ readonly check: GenomeCheck }> = (props) => {
                 passes: check().passes,
               })}
             </span>
-            <Index each={check().warnings}>
-              {(warning) => (
-                <span data-level={warning().level} class={CHECK_TONE[warning().level]}>
-                  {warning().text}
-                </span>
-              )}
-            </Index>
+            <GenomeIssues issues={check().warnings} slot="officer-train-genome-issues" />
           </>
         )}
       </Show>

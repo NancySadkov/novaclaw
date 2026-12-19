@@ -80,7 +80,9 @@ const answer = (host: Visceral.Host, written: string) => {
 
 describe("the diary viscerals are written like any other", () => {
   test("remember is retired: written or called as a tool, it is not a visceral", () => {
-    expect(VisceralScan.calls("Noted. ~remember Sam is allergic to penicillin~ Then", ARITY)).toEqual([])
+    expect(VisceralScan.calls("Noted. ~remember Sam is allergic to penicillin~ Then", ARITY, { strangers: true })).toMatchObject([
+      { name: "remember", problem: "Nothing ran: there is no ~~remember~~" },
+    ])
     expect(Visceral.asToolCall(DIARY, "remember", { text: "gate code 4417" }, "Nancy")).toBeUndefined()
     expect(DIARY.map((definition) => definition.name)).not.toContain("remember")
   })

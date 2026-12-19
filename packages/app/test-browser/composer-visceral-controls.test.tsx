@@ -239,11 +239,30 @@ describe("the touch bubble above the composer", () => {
     }
   }
 
+  const touched = (id: string, manner: string) => {
+    const kind = Touch.named(id)
+    return kind === undefined ? { touch: id, manner } : { touch: id, emoji: kind.emoji, label: kind.label, given: kind.given, manner }
+  }
+
+  test("a custom touch the agent gives pops up with its own emoji and words, and a picture when it has one", () => {
+    createRoot((release) => {
+      const time = clock()
+      const bubbles = createTouchBubbles(time.schedule)
+      bubbles.show({ touch: "nuzzle_neck", emoji: "🫦", label: "Nuzzle neck", given: "nuzzles your neck", manner: "sensually" })
+      expect(bubbles.bubbles().map((bubble) => [bubble.touch.id, bubble.touch.emoji, Touch.givenAs(bubble.touch, bubble.manner)])).toEqual([
+        ["nuzzle_neck", "🫦", "nuzzles your neck sensually"],
+      ])
+      bubbles.show({ touch: "pictured", emoji: "", image: "data:image/png;base64,AA==", label: "Pictured", given: "shows you", manner: "gently" })
+      expect(bubbles.bubbles().at(-1)?.touch.image).toBe("data:image/png;base64,AA==")
+      release()
+    })
+  })
+
   test("a touch pops up, holds longer the stronger it is, fades slowly and leaves", () => {
     createRoot((release) => {
       const time = clock()
       const bubbles = createTouchBubbles(time.schedule)
-      bubbles.show("hug", "sensually")
+      bubbles.show(touched("hug", "sensually"))
       expect(bubbles.bubbles().map((bubble) => [bubble.touch.id, bubble.manner, bubble.fading])).toEqual([["hug", "sensually", "no"]])
       time.advance(bubbleHoldMs(MANNER_STRENGTH.sensually) - 1)
       expect(bubbles.bubbles()[0]?.fading).toBe("no")
@@ -252,7 +271,7 @@ describe("the touch bubble above the composer", () => {
       time.advance(BUBBLE_SLOW_FADE_MS)
       expect(bubbles.bubbles()).toEqual([])
       expect(bubbleHoldMs(MANNER_STRENGTH.roughly)).toBeGreaterThan(bubbleHoldMs(MANNER_STRENGTH.gently))
-      bubbles.show("wave", "0.7")
+      bubbles.show(touched("wave", "0.7"))
       expect(bubbles.bubbles().at(-1)?.manner, "a touch without a known manner shows in its usual one").toBe("casually")
       release()
     })
@@ -262,17 +281,17 @@ describe("the touch bubble above the composer", () => {
     createRoot((release) => {
       const time = clock()
       const bubbles = createTouchBubbles(time.schedule)
-      bubbles.show("hold_hand", "gently")
-      bubbles.show("kiss_cheek", "intensely")
+      bubbles.show(touched("hold_hand", "gently"))
+      bubbles.show(touched("kiss_cheek", "intensely"))
       expect(bubbles.bubbles().map((bubble) => [bubble.touch.id, bubble.fading])).toEqual([
         ["hold_hand", "fast"],
         ["kiss_cheek", "no"],
       ])
       time.advance(BUBBLE_FAST_FADE_MS)
       expect(bubbles.bubbles().map((bubble) => bubble.touch.id)).toEqual(["kiss_cheek"])
-      bubbles.show("slap", "roughly")
+      bubbles.show(touched("slap", "roughly"))
       expect(bubbles.bubbles().map((bubble) => bubble.touch.id)).toEqual(["kiss_cheek"])
-      for (let index = 0; index < MAX_BUBBLES + 3; index++) bubbles.show("poke", "casually")
+      for (let index = 0; index < MAX_BUBBLES + 3; index++) bubbles.show(touched("poke", "casually"))
       expect(bubbles.bubbles().length).toBeLessThanOrEqual(MAX_BUBBLES)
       release()
     })

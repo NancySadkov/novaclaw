@@ -1165,6 +1165,10 @@ export type GlobalEvent = {
         properties: {
           sessionID: string
           touch: string
+          emoji: string
+          image?: string
+          label: string
+          given: string
           manner: string
           at: number
         }
@@ -7247,6 +7251,10 @@ export type SessionVisceralTouched = {
   data: {
     sessionID: string
     touch: string
+    emoji: string
+    image?: string
+    label: string
+    given: string
     manner: string
     at: number
   }
@@ -8456,6 +8464,10 @@ export type EventSessionVisceralTouched = {
   properties: {
     sessionID: string
     touch: string
+    emoji: string
+    image?: string
+    label: string
+    given: string
     manner: string
     at: number
   }
@@ -13531,6 +13543,7 @@ export type V2TrainGetResponses = {
             warnings: Array<{
               level: "info" | "weak" | "strong"
               text: string
+              places?: Array<string>
             }>
           }
         | {
@@ -15018,6 +15031,7 @@ export type V2TrainGenomeEpochResponses = {
     warnings?: Array<{
       level: "info" | "weak" | "strong"
       text: string
+      places?: Array<string>
     }>
     jsonl?: string
     error?: string
@@ -17809,6 +17823,51 @@ export type V2SessionTrainingConversationResponses = {
 
 export type V2SessionTrainingConversationResponse =
   V2SessionTrainingConversationResponses[keyof V2SessionTrainingConversationResponses]
+
+export type V2SessionItemStatisticsData = {
+  body?: never
+  path: {
+    sessionID: string
+  }
+  query?: never
+  url: "/api/session/{sessionID}/item-statistics"
+}
+
+export type V2SessionItemStatisticsErrors = {
+  /**
+   * InvalidRequestError
+   */
+  400: InvalidRequestError
+  /**
+   * UnauthorizedError
+   */
+  401: UnauthorizedError
+  /**
+   * SessionNotFoundError
+   */
+  404: SessionNotFoundError
+}
+
+export type V2SessionItemStatisticsError = V2SessionItemStatisticsErrors[keyof V2SessionItemStatisticsErrors]
+
+export type V2SessionItemStatisticsResponses = {
+  /**
+   * Success
+   */
+  200: {
+    on: boolean
+    items: Array<{
+      messageID: string
+      channel: "reason" | "you" | "other"
+      tokens: number
+      surprisal: number
+      perplexity: number
+      genes?: Array<Array<unknown>>
+    }>
+  }
+}
+
+export type V2SessionItemStatisticsResponse = V2SessionItemStatisticsResponses[keyof V2SessionItemStatisticsResponses]
 
 export type V2SessionExecutionRetryData = {
   body?: never

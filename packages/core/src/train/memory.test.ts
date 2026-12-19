@@ -40,6 +40,26 @@ describe("training memory is measured per box, and an epoch that does not fit sa
     expect(check.warnings[0]?.level).toBe("strong")
     expect(check.warnings[0]?.text).toContain("2 conversations are longer than about 4583 tokens")
     expect(check.warnings[0]?.text).toContain("Raise GPU_GB")
+    expect(check.memory?.limit).toBe("GPU_GB")
+  })
+
+  test("🔴 an epoch cut by MAX_TOKENS on a box with room to spare blames MAX_TOKENS, never the GPU", () => {
+    const budget = TrainMemory.budgetOf({ GPU_GB: "56", MAX_TOKENS: "8192" })!
+    const check = GenomeCheck.checked([conversation(100), conversation(40_000)], 2, budget)
+    expect(check.memory?.limit).toBe("MAX_TOKENS")
+    const text = check.warnings[0]?.text ?? ""
+    expect(text).toContain("MAX_TOKENS (8192)")
+    expect(text).toContain("which fits in the 56 GB")
+    expect(text).toContain("raising MAX_TOKENS keeps them whole")
+    expect(text).not.toContain("more than the 56 GB")
+    expect(text).not.toContain("Raise GPU_GB")
+    expect(check.warnings[0]?.level).toBe("weak")
+  })
+
+  test("an epoch cut by MAX_TOKENS that would not fit the box whole either names both", () => {
+    const budget = TrainMemory.budgetOf({ GPU_GB: "28", MAX_TOKENS: "4096" })!
+    const text = GenomeCheck.checked([conversation(100_000)], 2, budget).warnings[0]?.text ?? ""
+    expect(text).toContain("raising both MAX_TOKENS and GPU_GB")
   })
 
   test("NEGATIVE CONTROL: an epoch that fits carries the numbers but no memory warning", () => {

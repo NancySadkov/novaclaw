@@ -26,6 +26,7 @@ import {
 import { SessionSchema } from "./schema"
 import { SessionConfigColumns } from "./config-columns"
 import { SessionLocationRecovery } from "./location-recovery"
+import { SessionOwnedRows } from "./owned-rows"
 
 type DatabaseService = Database.Interface["db"]
 
@@ -461,7 +462,9 @@ export const layer = Layer.effectDiscard(
       }),
     )
     yield* events.project(SessionRecordEvent.Deleted, (event) =>
-      db.delete(SessionTable).where(eq(SessionTable.id, event.data.sessionID)).run().pipe(Effect.orDie),
+      SessionOwnedRows.forget(db, event.data.sessionID).pipe(
+        Effect.andThen(db.delete(SessionTable).where(eq(SessionTable.id, event.data.sessionID)).run().pipe(Effect.orDie)),
+      ),
     )
     yield* events.project(SessionEvent.AgentSwitched, (event) =>
       db

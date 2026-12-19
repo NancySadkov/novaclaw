@@ -7,6 +7,7 @@ import { Genome, GenomeCheck, GenomeLink, GenomeRecombine } from "@novaclaw/core
 import { VisceralScan } from "../src/visceral/scan"
 import { VisceralTools } from "../src/visceral/tools"
 import { complete, completeSection } from "./genome-fixture"
+import { TrainMemory } from "../src/train/memory"
 
 const exchange = (question: string, answer: string, by?: "model"): string[] => [
   ...(by === undefined ? [] : [`by:${by}`]),
@@ -335,6 +336,24 @@ describe("the gene map: which genes each line of the epoch was linked from", () 
     for (const [index, origin] of result.origins.entries())
       if (origin.noThink === true)
         expect(result.examples[index]!.messages.every((message) => message.role !== "assistant" || message.reasoning_content === undefined)).toBe(true)
+  })
+
+  test("a warning names the gene file and conversation it found, so the user can go fix that one", async () => {
+    const document = genomeOf()
+    const skills = document.sections.find((section) => section.id === "skills")!
+    const long = exchange("Tell the whole saga", "Once ".repeat(20_000))
+    const withLong = {
+      ...document,
+      sections: document.sections.map((section) => (section.id === "skills" ? { ...section, segments: [...section.segments, long] } : section)),
+    }
+    const result = await linked(withLong)
+    expect(result.origins.every((origin) => origin.at.length > 0)).toBe(true)
+    const check = GenomeCheck.checked(result.examples, 2, TrainMemory.budgetOf({ GPU_GB: "24", MAX_TOKENS: "8192" }), result.origins)
+    const memory = check.warnings.find((warning) => warning.text.includes("longer than about"))!
+    expect(memory.places).toHaveLength(1)
+    expect(memory.places![0]).toStartWith(`skills.json conversation ${skills.segments.length + 1}: "Tell the whole saga" (about `)
+    const fits = GenomeCheck.checked(result.examples, 2, TrainMemory.budgetOf({ GPU_GB: "56", MAX_TOKENS: "200000" }), result.origins)
+    expect(fits.warnings.some((warning) => warning.text.includes("longer than about"))).toBe(false)
   })
 
   test("the map lists only the genes that are switched on, whatever set that is", async () => {

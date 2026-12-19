@@ -10,6 +10,10 @@ const Touched = define({
   schema: {
     sessionID: SessionID,
     touch: Schema.String,
+    emoji: Schema.String,
+    image: Schema.optional(Schema.String),
+    label: Schema.String,
+    given: Schema.String,
     manner: Schema.String,
     at: NonNegativeInt,
   },

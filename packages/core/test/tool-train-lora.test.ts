@@ -133,3 +133,39 @@ describe("the train tool saves and loads LoRAs of other colleagues, never the ca
     ).pipe(Effect.ensuring(Effect.sync(() => rmSync(folder, { recursive: true, force: true }))))
   })
 })
+
+describe("the train tool tells a colleague whether a genome it edited still links", () => {
+  it.live("counts a sound genome per gene and names the first mistake of a broken one", () => {
+    const folder = mkdtempSync(path.join(os.tmpdir(), "train-genome-check-"))
+    const gene = (segments: unknown) =>
+      JSON.stringify({ format: "novaclaw.gene/2", title: "Research", kind: "skill", on: true, weight: 1, germline: false, splice: "host", segments })
+    writeFileSync(
+      path.join(folder, "_genome.json"),
+      JSON.stringify({
+        format: "novaclaw.genome/2",
+        name: "Probe",
+        lineage: { generation: 0, parents: [] },
+        link: { seed: 1, splice: 0 },
+        train: { epochs: 2, no_think: 0, erase_identity: false, test_after: false, unlearn: [] },
+        variables: [
+          { name: "YOU", value: "Probe" },
+          { name: "MATE", value: "Mate" },
+        ],
+      }),
+    )
+    writeFileSync(path.join(folder, "research.json"), gene([["mate:what is two plus two", "reason:Small sum.", "you:Four."]]))
+    return withTool(path.join(folder, "unused.zip"), (registry) =>
+      Effect.gen(function* () {
+        const sound = yield* call(registry, { op: "genome_check", folder })
+        expect(sound.text).toContain("links: 1 conversations.")
+        expect(sound.text).toContain("- research: 1 written, 1 train")
+        writeFileSync(path.join(folder, "research.json"), gene([["mate:what is two plus two", "reason:Small sum."]]))
+        const broken = yield* call(registry, { op: "genome_check", folder })
+        expect(broken.text).toContain("This genome does not link")
+        expect(broken.text).toContain("research")
+        const relative = yield* call(registry, { op: "genome_check", folder: "genome" })
+        expect(relative.text).toContain("absolute path")
+      }),
+    ).pipe(Effect.ensuring(Effect.sync(() => rmSync(folder, { recursive: true, force: true }))))
+  })
+})

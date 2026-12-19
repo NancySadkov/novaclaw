@@ -25,8 +25,11 @@ const reply = (id: string, text: string): LLMEvent[] => [
   LLMEvent.finish({ reason: "stop" }),
 ]
 
-const playing = (settings: { readonly visceralSound?: boolean }, written: string, marker: string) => {
-  const harness = makeRunnerHarness({ utilityTurns: [reply("probe", "nce is Paris.")] as never, turns: [reply("t1", written)] as never })
+const playing = (settings: { readonly visceralSound?: boolean }, written: string, marker: string, later: readonly string[] = []) => {
+  const harness = makeRunnerHarness({
+    utilityTurns: [reply("probe", "nce is Paris.")] as never,
+    turns: [reply("t1", written), ...later.map((text, index) => reply(`t${index + 2}`, text))] as never,
+  })
   return drive(
     harness,
     Effect.gen(function* () {
@@ -66,8 +69,9 @@ describe("~sound~ through the real runner", () => {
     expect(JSON.stringify(harness.requests.at(-1)!.system)).toContain("~sound <file>~")
   })
 
-  test("switched off, ~sound~ is not offered and nothing is kept", async () => {
-    const { harness, context } = await playing({ visceralSound: false }, "~sound alarm~ Up.", "Up.")
+  test("switched off, ~sound~ is not offered, nothing is kept, and a written one is told it does not exist", async () => {
+    const { harness, context } = await playing({ visceralSound: false }, "~sound alarm~ Up.", "Awake.", ["Awake."])
+    expect(JSON.stringify(context)).toContain("there is no ~~sound~~")
     expect(context.some((message) => message.type === "assistant" && (message.sounds?.length ?? 0) > 0)).toBe(false)
     expect(JSON.stringify(harness.requests.at(-1)!.system)).not.toContain("~sound <file>~")
   })

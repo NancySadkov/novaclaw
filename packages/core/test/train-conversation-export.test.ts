@@ -34,7 +34,7 @@ const replied = (id: string, model: typeof ELARA) =>
           content: [{ type: "text", text: "1\n" }],
           structured: {},
         }),
-        time: { created, completed: created },
+        time: { created, ran: created, completed: created },
       }),
     ],
     time: { created, completed: created },

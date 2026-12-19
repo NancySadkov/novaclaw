@@ -8,6 +8,7 @@ import { ToolFailure } from "@novaclaw/llm"
 import { Effect, Layer, Schema } from "effect"
 import { AgentV2 } from "../agent"
 import { makeLocationNode } from "../effect/app-node"
+import * as GenomeLink from "../genome/link"
 import { RUN_VALUES, STEPS, STEP_ABOUT, mark } from "../train/pipeline"
 import { Service as Train, node as TrainNode } from "../train/service"
 import * as TrainStore from "../train/store"
@@ -21,6 +22,7 @@ const Agent = Schema.String.pipe(Schema.optional)
 
 export const Input = Schema.Union([
   Schema.Struct({ op: Schema.Literals(["status", "guide"]) }),
+  Schema.Struct({ op: Schema.Literal("genome_check"), folder: Schema.String }),
   Schema.Struct({ op: Schema.Literal("pipeline_get"), model: Schema.String }),
   Schema.Struct({ op: Schema.Literal("pipeline_set"), model: Schema.String, definition: Schema.Unknown }),
   Schema.Struct({
@@ -72,7 +74,8 @@ export const description =
   "LoRA sleep training of your own model from your genome: sections of conversations (identity, skills, opinions, memories) linked into an epoch. " +
   "Trainable model: model with pipeline (GPU box shell steps: install, check, stop, serve, prepare, sleep, train, wake, verify, rollback, bake). " +
   "Plan: trainable model plus nightly sleep time; run: one training. " +
-  "Ops: status (models, health, plans, runs, templates); guide (pipeline how-to); pipeline_get, pipeline_set, pipeline_from_template, pipeline_remove; " +
+  "Ops: status (models, health, plans, runs, templates); guide (pipeline how-to); " +
+  "genome_check (does genome at absolute folder link: run after every gene edit; names first mistake, or counts conversations per gene); pipeline_get, pipeline_set, pipeline_from_template, pipeline_remove; " +
   "pipeline_check (box ready); pipeline_box (install files on box, stop, serve); pipeline_discover (read box's pipeline by ssh host); " +
   "plan_set (model: trainable model); plan_remove; run (priming first, then nightly); run_get; cancel; " +
   "lora (colleague's live adapter, candidate, fallback, all adapters); lever; " +
@@ -109,6 +112,15 @@ export const GUIDE = [
     "the chat JSONL ({\"messages\":[...]}) the train step reads from " + mark("EPOCH_FILE") + ". Sections that are off are left out.",
 ].join("\n")
 
+export const genomeChecked = (folder: string, linked: GenomeLink.Result): string =>
+  linked.ok
+    ? [
+        `${folder} links: ${linked.examples.length} conversations.`,
+        ...linked.sections.map((section) => `- ${section.id}: ${section.on ? `${section.conversations} written, ${section.linked} train` : "off"}`),
+        ...linked.warnings.map((warning) => `${warning.level}: ${warning.text}`),
+      ].join("\n")
+    : `This genome does not link, so it cannot train. Fix this and check again: ${linked.error}`
+
 const runLine = (run: TrainStore.Run): string =>
   `${run.id} ${run.kind} ${run.state}${run.step ? ` at ${run.step}` : ""}${run.progress === undefined ? "" : ` ${Math.round(run.progress * 100)}%`}` +
   `${run.loss === undefined ? "" : ` loss ${run.loss.toFixed(3)}`}${run.adapter ? ` adapter ${run.adapter}` : ""}${run.message ? ` - ${run.message}` : ""}`
@@ -127,6 +139,11 @@ export const layer = Layer.effectDiscard(
             execute: (input, context) =>
               Effect.gen(function* () {
                 if (input.op === "guide") return GUIDE
+                if (input.op === "genome_check") {
+                  if (!path.isAbsolute(input.folder)) return yield* failure(`Give folder as an absolute path: ${input.folder}`)
+                  const linked = yield* Effect.promise(() => GenomeLink.linkFile(hostPath(input.folder), { now: Date.now() }))
+                  return linked.ok ? genomeChecked(input.folder, linked) : yield* failure(genomeChecked(input.folder, linked))
+                }
                 const status = yield* train.status()
                 if (input.op === "status") {
                   return [

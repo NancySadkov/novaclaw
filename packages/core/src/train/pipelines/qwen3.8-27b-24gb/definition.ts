@@ -12,7 +12,7 @@ export const definition = {
     "RANK": "16",
     "IDENTITY_STRENGTH": "1",
     "EAGER": "1",
-    "MAX_TOKENS": "8192",
+    "MAX_TOKENS": "16384",
     "WEIGHTS_GB": "21.5",
     "KV_BYTES_PER_TOKEN": "56500",
     "GRAPH_GB": "8",

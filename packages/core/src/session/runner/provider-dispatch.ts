@@ -164,8 +164,9 @@ const generated = (input: StreamInput): Stream.Stream<import("@novaclaw/llm").LL
     const sent =
       input.firstResponseMs === undefined ? request : LLM.updateRequest(request, { firstResponseMs: input.firstResponseMs })
     const transcribe = input.viscera?.transcribe
-    const raw = transcribe === undefined ? input.llm.stream(sent) : LeakedMarkup.scrub(input.llm.stream(sent), transcribe)
-    const stream = input.onProgress === undefined ? raw : raw.pipe(Stream.tap((event) => input.onProgress!(event)))
+    const provided = input.llm.stream(sent)
+    const observed = input.onProgress === undefined ? provided : provided.pipe(Stream.tap((event) => input.onProgress!(event)))
+    const stream = transcribe === undefined ? observed : LeakedMarkup.scrub(observed, transcribe)
     if (input.onProviderStep === undefined) return stream
     return stream.pipe(
       Stream.tap((event) =>

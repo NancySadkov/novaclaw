@@ -1187,6 +1187,34 @@ export const makeSessionGroups = <
           ),
       )
       .add(
+        HttpApiEndpoint.get("session.itemStatistics", "/api/session/:sessionID/item-statistics", {
+          params: { sessionID: Session.ID },
+          success: Schema.Struct({
+            on: Schema.Boolean,
+            items: Schema.Array(
+              Schema.Struct({
+                messageID: Schema.String,
+                channel: Schema.Literals(["reason", "you", "other"]),
+                tokens: Schema.Finite,
+                surprisal: Schema.Finite,
+                perplexity: Schema.Finite,
+                genes: Schema.Array(Schema.Tuple([Schema.String, Schema.Finite])).pipe(Schema.optional),
+              }),
+            ),
+          }),
+          error: SessionNotFoundError,
+        })
+          .middleware(sessionLocationMiddleware)
+          .annotateMerge(
+            OpenApi.annotations({
+              identifier: "v2.session.itemStatistics",
+              summary: "How each step of this chat was written",
+              description:
+                "For every step the colleague wrote, one entry per channel (reason: its thinking, you: its words, other: its tool calls): how many tokens, their total surprisal in nats, the perplexity (1 means certain of every token) and, when Genome statistics is on and the model server reports it, which genes shaped those tokens with their weights in whole tokens. on is whether the colleague has Perplexity or Genome statistics switched on. These are the same numbers Export for training writes.",
+            }),
+          ),
+      )
+      .add(
         HttpApiEndpoint.post("session.execution.retry", "/api/session/:sessionID/execution/retry", {
           params: { sessionID: Session.ID },
           success: HttpApiSchema.NoContent,

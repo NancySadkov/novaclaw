@@ -124,6 +124,15 @@ const QUOTE_UNCLOSED = "a quote in it was never closed; close every quote before
 const NEVER_CLOSED = "the call was never closed; end it with ~"
 const LINE_BROKEN = "the call ran onto a new line before its closing ~; keep a call on one line, and put text that spans lines in a fenced block"
 const BRACKET_UNCLOSED = "a bracket in it was never closed"
+const STRANGER_NAME = /^[a-z][a-z0-9_]*$/
+const STRANGER_NAME_CHAR = /[a-z0-9_]/
+const STRANGER_MAX_CHARS = 300
+
+const OUTCOME = "result"
+
+export const NO_SUCH_CALL = "Nothing ran: there is no "
+
+export const noSuchCall = (name: string): string => `${NO_SUCH_CALL}${ESCAPE}${name}${ESCAPE}`
 const DAY_SHAPE = "write the day as YYYY-MM-DD"
 
 const counted = (count: number): string => (count === 1 ? "an argument" : `${count} arguments`)
@@ -164,7 +173,11 @@ const unwrapped = (arg: string): string => {
   return arg.slice(1, -1).trim()
 }
 
-export const scanner = (arity: Arity): Scanner => {
+export interface Options {
+  readonly strangers?: boolean
+}
+
+export const scanner = (arity: Arity, options: Options = {}): Scanner => {
   type Mode = "plain" | "escaped" | "held"
   let mode: Mode = "plain"
   let previous = ""
@@ -187,6 +200,10 @@ export const scanner = (arity: Arity): Scanner => {
   let proseFence = ""
   let proseTicks = 0
   let tickRun = 0
+  let stranger = false
+  let strangerArgs = false
+  let strangerClosed = false
+  let strangerTick = false
 
   const settledTicks = (): number => {
     if (tickRun === 0) return proseTicks
@@ -227,6 +244,16 @@ export const scanner = (arity: Arity): Scanner => {
     mended = ""
     parenCall = false
     valueDepth = 0
+    stranger = false
+    strangerArgs = false
+    strangerClosed = false
+    strangerTick = false
+  }
+
+  const strangerCall = (): Call => {
+    const written = held.slice(MARK.length, held.length - MARK.length)
+    const name = /^[a-z][a-z0-9_]*/.exec(written)?.[0] ?? written
+    return { name, args: [], source: held, quoted: [], problem: noSuchCall(name) }
   }
 
   const parse = (): Call | Refused | undefined => {
@@ -322,6 +349,11 @@ export const scanner = (arity: Arity): Scanner => {
   const parsed = (): Call | undefined => {
     const found = parse()
     return found === undefined || "refused" in found ? undefined : found
+  }
+
+  const unknownName = (): boolean => {
+    const name = held.slice(MARK.length)
+    return options.strangers === true && STRANGER_NAME.test(name) && name !== OUTCOME && !arity.has(name)
   }
 
   const named = (): boolean => /^[A-Za-z_]/.test(held.slice(MARK.length))
@@ -454,6 +486,50 @@ export const scanner = (arity: Arity): Scanner => {
         if (call !== undefined) break
         release()
       }
+      if (mode === "held" && stranger && strangerClosed) {
+        strangerClosed = false
+        if (WORD_CHAR.test(char) || char === MARK) {
+          const opener = held.slice(0, -MARK.length)
+          const before = opener.at(-1) ?? " "
+          held = opener
+          release()
+          previous = before
+          plain(MARK)
+        } else {
+          call = strangerCall()
+          break
+        }
+      } else if (mode === "held" && stranger) {
+        if (!strangerArgs && STRANGER_NAME_CHAR.test(char)) {
+          held += char
+          accepted += char
+          previous = char
+          continue
+        }
+        if (!strangerArgs && (char === " " || char === "(")) {
+          strangerArgs = true
+          held += char
+          accepted += char
+          previous = char
+          continue
+        }
+        const closes = char === MARK && !strangerTick && !/\s$/.test(held)
+        if (closes) {
+          held += char
+          strangerClosed = true
+          accepted += char
+          previous = char
+          continue
+        }
+        if (strangerArgs && char !== "\n" && char !== MARK && held.length < STRANGER_MAX_CHARS) {
+          if (char === QUOTE) strangerTick = !strangerTick
+          held += char
+          accepted += char
+          previous = char
+          continue
+        }
+        release()
+      }
       switch (mode) {
         case "plain":
           plain(char)
@@ -504,6 +580,10 @@ export const scanner = (arity: Arity): Scanner => {
             accepted += char
             previous = " "
             continue
+          } else if (char === MARK && !nameDone && unknownName()) {
+            held += char
+            stranger = true
+            strangerClosed = true
           } else if (char === MARK) {
             held += char
             call = parsed() ?? refused()
@@ -551,7 +631,10 @@ export const scanner = (arity: Arity): Scanner => {
             } else if (NAME_CHAR.test(char)) {
               held += char
               const begun = held.slice(MARK.length)
-              if (![...arity.keys()].some((known) => known.startsWith(begun))) release()
+              if (![...arity.keys()].some((known) => known.startsWith(begun))) {
+                if (options.strangers === true && STRANGER_NAME.test(begun) && !OUTCOME.startsWith(begun)) stranger = true
+                else release()
+              }
             } else if (char === " " && arity.has(held.slice(MARK.length))) {
               held += char
               nameDone = true
@@ -560,6 +643,10 @@ export const scanner = (arity: Arity): Scanner => {
               nameDone = true
               depth = 1
               parenCall = true
+            } else if ((char === " " || char === "(") && unknownName()) {
+              held += char
+              stranger = true
+              strangerArgs = true
             } else {
               release()
               plain(char)
@@ -594,6 +681,18 @@ export const scanner = (arity: Arity): Scanner => {
   }
 
   const end = (): Ended => {
+    if (mode === "held" && stranger) {
+      const call = strangerClosed ? strangerCall() : undefined
+      const visible = call === undefined ? held : ""
+      held = ""
+      forgetBlocks()
+      inQuote = ""
+      nameDone = false
+      closedMaybe = false
+      depth = 0
+      mode = "plain"
+      return { visible, call }
+    }
     const leftOpen = mode === "held" && mended === "" && !closedMaybe && inQuote !== "" && nameDone && depth === 0 && held.length > quoteAt + 1
     const quotedBody = held.endsWith(MARK) ? held.slice(quoteAt + 1, -MARK.length) : held.slice(quoteAt + 1)
     if (leftOpen && !quotedBody.includes(MARK) && !quotedBody.includes("\n"))
@@ -633,9 +732,9 @@ export const scanner = (arity: Arity): Scanner => {
   }
 }
 
-export const calls = (text: string, arity: Arity): readonly Call[] => {
+export const calls = (text: string, arity: Arity, options: Options = {}): readonly Call[] => {
   const found: Call[] = []
-  const scan = scanner(arity)
+  const scan = scanner(arity, options)
   let rest = text
   while (rest.length > 0) {
     const fed = scan.feed(rest)
@@ -648,8 +747,8 @@ export const calls = (text: string, arity: Arity): readonly Call[] => {
   return found
 }
 
-export const visibleText = (text: string, arity: Arity): string => {
-  const scan = scanner(arity)
+export const visibleText = (text: string, arity: Arity, options: Options = {}): string => {
+  const scan = scanner(arity, options)
   let shown = ""
   let rest = text
   while (rest.length > 0) {

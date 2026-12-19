@@ -529,7 +529,7 @@ export const genomeCheckOf = async (plan: TrainStore.Plan, pipeline: Pipeline | 
   const linked = await GenomeLink.linkFile(file)
   const check: PlanGenome = linked.ok
     ? (() => {
-        const checked = GenomeCheck.checked(linked.examples, TrainRun.epochsOf(linked.train), budget)
+        const checked = GenomeCheck.checked(linked.examples, TrainRun.epochsOf(linked.train), budget, linked.origins)
         const unpassed = pipeline === undefined ? undefined : TrainRun.optedRefusal(pipeline, linked.train)
         const untested =
           linked.train.test_after && pipeline !== undefined && pipeline.steps.test === undefined

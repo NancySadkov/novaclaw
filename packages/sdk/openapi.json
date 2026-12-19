@@ -11257,6 +11257,12 @@
                                         },
                                         "text": {
                                           "type": "string"
+                                        },
+                                        "places": {
+                                          "type": "array",
+                                          "items": {
+                                            "type": "string"
+                                          }
                                         }
                                       },
                                       "required": ["level", "text"],
@@ -14884,6 +14890,12 @@
                           },
                           "text": {
                             "type": "string"
+                          },
+                          "places": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
                           }
                         },
                         "required": ["level", "text"],
@@ -21273,6 +21285,123 @@
           {
             "lang": "js",
             "source": "import { createNovaclawClient } from \"@novaclaw/sdk\n\nconst client = createNovaclawClient()\nawait client.v2.session.trainingConversation({\n  ...\n})"
+          }
+        ]
+      }
+    },
+    "/api/session/{sessionID}/item-statistics": {
+      "get": {
+        "tags": ["session observation"],
+        "operationId": "v2.session.itemStatistics",
+        "parameters": [
+          {
+            "name": "sessionID",
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "pattern": "^ses"
+            },
+            "required": true
+          }
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "on": {
+                      "type": "boolean"
+                    },
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "messageID": {
+                            "type": "string"
+                          },
+                          "channel": {
+                            "type": "string",
+                            "enum": ["reason", "you", "other"]
+                          },
+                          "tokens": {
+                            "type": "number"
+                          },
+                          "surprisal": {
+                            "type": "number"
+                          },
+                          "perplexity": {
+                            "type": "number"
+                          },
+                          "genes": {
+                            "type": "array",
+                            "items": {
+                              "type": "array",
+                              "prefixItems": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "number"
+                                }
+                              ],
+                              "maxItems": 2,
+                              "minItems": 2
+                            }
+                          }
+                        },
+                        "required": ["messageID", "channel", "tokens", "surprisal", "perplexity"],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": ["on", "items"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "InvalidRequestError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "SessionNotFoundError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionNotFoundError"
+                }
+              }
+            }
+          }
+        },
+        "description": "For every step the colleague wrote, one entry per channel (reason: its thinking, you: its words, other: its tool calls): how many tokens, their total surprisal in nats, the perplexity (1 means certain of every token) and, when Genome statistics is on and the model server reports it, which genes shaped those tokens with their weights in whole tokens. on is whether the colleague has Perplexity or Genome statistics switched on. These are the same numbers Export for training writes.",
+        "summary": "How each step of this chat was written",
+        "x-codeSamples": [
+          {
+            "lang": "js",
+            "source": "import { createNovaclawClient } from \"@novaclaw/sdk\n\nconst client = createNovaclawClient()\nawait client.v2.session.itemStatistics({\n  ...\n})"
           }
         ]
       }
@@ -34289,6 +34418,18 @@
                       "touch": {
                         "type": "string"
                       },
+                      "emoji": {
+                        "type": "string"
+                      },
+                      "image": {
+                        "type": "string"
+                      },
+                      "label": {
+                        "type": "string"
+                      },
+                      "given": {
+                        "type": "string"
+                      },
                       "manner": {
                         "type": "string"
                       },
@@ -34297,7 +34438,7 @@
                         "minimum": 0
                       }
                     },
-                    "required": ["sessionID", "touch", "manner", "at"],
+                    "required": ["sessionID", "touch", "emoji", "label", "given", "manner", "at"],
                     "additionalProperties": false
                   }
                 },
@@ -53492,6 +53633,18 @@
               "touch": {
                 "type": "string"
               },
+              "emoji": {
+                "type": "string"
+              },
+              "image": {
+                "type": "string"
+              },
+              "label": {
+                "type": "string"
+              },
+              "given": {
+                "type": "string"
+              },
               "manner": {
                 "type": "string"
               },
@@ -53500,7 +53653,7 @@
                 "minimum": 0
               }
             },
-            "required": ["sessionID", "touch", "manner", "at"],
+            "required": ["sessionID", "touch", "emoji", "label", "given", "manner", "at"],
             "additionalProperties": false
           }
         },
@@ -57348,6 +57501,18 @@
               "touch": {
                 "type": "string"
               },
+              "emoji": {
+                "type": "string"
+              },
+              "image": {
+                "type": "string"
+              },
+              "label": {
+                "type": "string"
+              },
+              "given": {
+                "type": "string"
+              },
               "manner": {
                 "type": "string"
               },
@@ -57356,7 +57521,7 @@
                 "minimum": 0
               }
             },
-            "required": ["sessionID", "touch", "manner", "at"],
+            "required": ["sessionID", "touch", "emoji", "label", "given", "manner", "at"],
             "additionalProperties": false
           }
         },

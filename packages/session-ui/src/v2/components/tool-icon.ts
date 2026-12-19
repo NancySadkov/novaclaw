@@ -15,6 +15,7 @@ const ICONS: Readonly<Record<string, IconName>> = {
   edit: "edit",
   exit: "circle-check",
   feel: "hand",
+  touch: "hand",
   glob: "magnifying-glass",
   grep: "magnifying-glass",
   hex: "code-lines",

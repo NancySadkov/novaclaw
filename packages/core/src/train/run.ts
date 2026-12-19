@@ -596,7 +596,7 @@ export const perform = (host: Host, runID: string): Effect.Effect<TrainStore.Run
     if (budget !== undefined) {
       const fit = TrainMemory.fitOf(read.examples, budget)
       values["MAX_TOKENS"] = String(fit.fitTokens)
-      if (fit.over > 0) log(`${fit.over} conversations over about ${fit.fitTokens} tokens will be shortened from the end to fit ${budget.gpuGb} GB\n`)
+      if (fit.over > 0) log(`${fit.over} conversations over about ${fit.fitTokens} tokens will be shortened from the end ${TrainMemory.shortenedBecause(fit)}\n`)
     }
     const context = { operatorName: who.operatorName, agentName: who.name, now: host.now() }
     const servedModelRendered = yield* Effect.promise(() => Template.render(servedModelOf(pipeline), { context, values, refuseUnknownNames: true }))

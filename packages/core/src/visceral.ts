@@ -773,7 +773,7 @@ export const asToolCall = (
     const written = input !== null && typeof input === "object" ? (input as Record<string, unknown>)["written"] : undefined
     const found =
       typeof written === "string"
-        ? VisceralScan.calls(written, arityOf(definitions)).filter((call) => call.name !== RESULT)
+        ? VisceralScan.calls(written, arityOf(definitions), { strangers: true }).filter((call) => call.name !== RESULT)
         : []
     const [first, ...rest] = found
     return first === undefined
@@ -890,6 +890,11 @@ export const echoOf = (written: string, words: Words = DEFAULT_WORDS): Echo => {
   return selfWritten.some((candidate) => candidate.startsWith(head)) ? { kind: "open" } : { kind: "none" }
 }
 
+export const failedOutcome = (outcome: string, words: Words = DEFAULT_WORDS): boolean => {
+  const head = outcome.trimStart()
+  return words.failed.some((lead) => head.startsWith(lead))
+}
+
 export const failedText = (reason: string, pick: Pick = randomPick, words: Words = DEFAULT_WORDS): string =>
   `${wordOf(words.failed, pick)} ${sentence(reason)}`
 
@@ -912,7 +917,7 @@ export const defers = (definitions: readonly Definition[], call: Call): boolean 
   definitions.find((candidate) => candidate.name === call.name)?.defers === true
 
 export const confirms = (definitions: readonly Definition[], call: Call): boolean =>
-  definitions.find((candidate) => candidate.name === call.name)?.confirms === true
+  call.problem === undefined && definitions.find((candidate) => candidate.name === call.name)?.confirms === true
 
 export const run = (
   definitions: readonly Definition[],
@@ -920,8 +925,8 @@ export const run = (
   host: Host,
 ): Effect.Effect<string> => {
   const definition = definitions.find((candidate) => candidate.name === call.name)
+  if (definition === undefined) return Effect.succeed(render(failed(noSuchCall(definitions, call.name)), randomPick, host.words))
   if (call.problem !== undefined) return Effect.succeed(render(failed(withUsage(call.problem, definition)), randomPick, host.words))
-  if (definition === undefined) return Effect.succeed(render(failed("no such visceral"), randomPick, host.words))
   return definition.run(call.args, host, call).pipe(
     Effect.catchCause(() => Effect.succeed(failed("it broke inside NovaClaw"))),
     Effect.map((result) => render(result, randomPick, host.words)),
@@ -973,7 +978,7 @@ export const answerFolded = (
   })
 
 export const acknowledges = (definitions: readonly Definition[], call: Call): boolean =>
-  definitions.find((candidate) => candidate.name === call.name)?.answers !== "value"
+  call.problem === undefined && definitions.find((candidate) => candidate.name === call.name)?.answers !== "value"
 
 export interface Sensed {
   readonly source: string
@@ -1005,6 +1010,21 @@ export const PROMPT_TITLE = "# Viscerals"
 
 export const usageOf = (definition: Definition): string =>
   VisceralScan.write(definition.name, definition.params, true)
+
+export const noSuchCall = (definitions: readonly Definition[], name: string): string => {
+  const callable = definitions
+    .filter((definition) => !("command" in definition) && /^[a-z]/.test(definition.name) && definition.name !== RESULT)
+    .map((definition) => `${VisceralScan.ESCAPE}${definition.name}${VisceralScan.ESCAPE}`)
+  const commands = definitions.some((definition) => "command" in definition)
+  const offered =
+    callable.length === 0
+      ? "there is nothing to call here"
+      : `you can call ${callable.join(", ")}${commands ? ", or a command on your PATH" : ""}`
+  return `${VisceralScan.noSuchCall(name)}; ${offered}; to mention a name without calling it, double its marks`
+}
+
+export const toolNotVisceral = (name: string): string =>
+  `Nothing ran: ${name} is a tool, not a visceral; call it as a tool, the way your tools are called`
 
 export const withUsage = (problem: string, definition: Definition | undefined): string =>
   definition === undefined || definition.params.length === 0

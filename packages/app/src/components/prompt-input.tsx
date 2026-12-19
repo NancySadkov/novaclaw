@@ -63,7 +63,13 @@ import { ComposerVoiceInput } from "./composer/voice-input"
 import { useServer } from "@/context/server"
 import { useGlobal } from "@/context/global"
 import type { Touch } from "@novaclaw/core/visceral/touch"
-import { ComposerEmojiPicker, ComposerTouchPalette, TouchBubbles, createTouchBubbles } from "./composer/visceral-controls"
+import {
+  ComposerEmojiPicker,
+  ComposerTouchPalette,
+  TouchBubbles,
+  createTouchBubbles,
+  type Touched,
+} from "./composer/visceral-controls"
 import { useServerSync } from "@/context/server-sync"
 import { TouchEditor, type TouchDraft, type TouchKind } from "./composer/touch-editor"
 import { InstanceFetchError } from "@/utils/instance-fetch"
@@ -711,9 +717,9 @@ export const PromptInput: Component<PromptInputProps> = (props) => {
         return
       }
       if (type !== "session.visceral.touched") return
-      const touched = event.details.properties as { sessionID?: string; touch?: string; manner?: string }
+      const touched = event.details.properties as Touched & { sessionID?: string }
       if (touched.sessionID !== props.controls.session.id || touchOfficer() === undefined) return
-      touchBubbles.show(String(touched.touch ?? ""), touched.manner)
+      touchBubbles.show(touched)
       loadRestraint()
     })
     onCleanup(unsubscribe)

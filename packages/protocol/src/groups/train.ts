@@ -2,6 +2,12 @@ import { Schema } from "effect"
 import { HttpApiEndpoint, HttpApiGroup, HttpApiSchema, OpenApi } from "effect/unstable/httpapi"
 import { InvalidRequestError } from "../errors"
 
+const GenomeWarning = Schema.Struct({
+  level: Schema.Literals(["info", "weak", "strong"]),
+  text: Schema.String,
+  places: Schema.optional(Schema.Array(Schema.String)),
+})
+
 export const TrainKind = Schema.Literals(["priming", "nightly", "continue", "restore", "bake", "test", "import"])
 export const TrainState = Schema.Literals(["queued", "running", "succeeded", "failed", "cancelled"])
 
@@ -106,7 +112,7 @@ export const TrainGenomeCheck = Schema.Union([
         over: Schema.Finite,
       }),
     ),
-    warnings: Schema.Array(Schema.Struct({ level: Schema.Literals(["info", "weak", "strong"]), text: Schema.String })),
+    warnings: Schema.Array(GenomeWarning),
   }),
   Schema.Struct({ error: Schema.String }),
 ])
@@ -781,7 +787,7 @@ export const TrainGroup = HttpApiGroup.make("server.train")
             }),
           ),
         ),
-        warnings: Schema.optional(Schema.Array(Schema.Struct({ level: Schema.Literals(["info", "weak", "strong"]), text: Schema.String }))),
+        warnings: Schema.optional(Schema.Array(GenomeWarning)),
         jsonl: Schema.optional(Schema.String),
         error: Schema.optional(Schema.String),
       }),

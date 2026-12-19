@@ -99,6 +99,42 @@ describe("ProviderDispatch", () => {
     expect(Array.from(output).filter(LLMEvent.is.reasoningDelta).map((event) => event.text)).toEqual(["weigh it"])
   })
 
+  test("what the provider measured reaches the progress hook before any rewriting of the reply", async () => {
+    const model = Model.make({ id: "officer", provider: "fake", route: OpenAIChat.route })
+    const measured = { openai: { tokenScores: { token: ["Done"], logprob: [-0.5] } } }
+    const llm = {
+      stream: () =>
+        Stream.fromIterable([
+          LLMEvent.textDelta({ id: "t", text: "Done", providerMetadata: measured }),
+          LLMEvent.stepFinish({ index: 0, reason: "stop" }),
+        ]),
+    } as never
+    const seen: unknown[] = []
+    const output = await Effect.runPromise(
+      ProviderDispatch.streamForTest({
+        llm,
+        request: LLM.request({ model, messages: [Message.user("solve")] }),
+        enabled: false,
+        budget: 0,
+        viscera: {
+          arity: new Map(),
+          run: () => Effect.succeed(""),
+          sensed: () => false,
+          feel: Effect.succeed([]),
+          continues: false,
+          acknowledged: () => false,
+          transcribe: () => undefined,
+        } as never,
+        onProgress: (event) =>
+          Effect.sync(() => {
+            if (LLMEvent.is.textDelta(event)) seen.push(event.providerMetadata)
+          }),
+      }).pipe(Stream.runCollect, Effect.timeout(2_000)),
+    )
+    expect(Array.from(output).filter(LLMEvent.is.textDelta).map((event) => event.text).join("")).toBe("Done")
+    expect(seen).toEqual([measured])
+  })
+
   test("🔴 a zero-budget officer on a model server sends no thinking switch at all", async () => {
     const model = Model.make({ id: "flint", provider: "spark", route: OpenAIChat.route })
     const asked = LLM.request({

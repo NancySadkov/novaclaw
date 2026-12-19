@@ -28,6 +28,7 @@ export interface SectionCount {
 export interface Warning {
   readonly level: "info" | "weak" | "strong"
   readonly text: string
+  readonly places?: readonly string[]
 }
 
 export interface Linked {
@@ -142,13 +143,19 @@ export const link = async (document: Genome.Document, options: Options = {}): Pr
   const seen = new Set<string>()
   let duplicates = 0
   const counts: SectionCount[] = []
-  const linked: { readonly example: Conversation.Example; readonly by: Genome.Provenance; readonly section: Genome.Section }[] = []
+  const linked: {
+    readonly example: Conversation.Example
+    readonly by: Genome.Provenance
+    readonly place: GeneMap.Place
+    readonly section: Genome.Section
+  }[] = []
   for (const { section, examples } of read.value.sections) {
     if (!section.on) {
       counts.push({ id: section.id, title: section.title, kind: section.kind, on: false, conversations: examples.length, linked: 0 })
       continue
     }
-    const unique = examples.filter(({ example }) => {
+    const placed = examples.map((item, position) => ({ ...item, place: { gene: section.id, conversation: position + 1 } }))
+    const unique = placed.filter(({ example }) => {
       const key = keyOf(example)
       if (seen.has(key)) {
         duplicates += 1
@@ -162,25 +169,27 @@ export const link = async (document: Genome.Document, options: Options = {}): Pr
     for (const item of chosen) linked.push({ ...item, section })
   }
   const origins = new Map<Conversation.Example, GeneMap.Origin>()
-  for (const { example, section } of linked) origins.set(example, { genes: [section.id] })
+  for (const { example, section, place } of linked) origins.set(example, { genes: [section.id], at: [place] })
   const guestGenes: string[] = []
+  const guestPlaces: GeneMap.Place[] = []
   const guests = linked
     .filter(({ section }) => section.splice === "guest")
-    .flatMap(({ example, section }) => {
+    .flatMap(({ example, section, place }) => {
       const exchange = exchangeOf(example)
       if (exchange === undefined) return []
       guestGenes.push(section.id)
+      guestPlaces.push(place)
       return [...exchange]
     })
   const pairs: (readonly Conversation.Message[])[] = []
   for (let index = 0; index + 1 < guests.length; index += 2) pairs.push([guests[index]!, guests[index + 1]!])
   const hosts = linked.filter(({ section, example }) => section.splice === "host" && breaksIn(example).length > 0)
   const spliceCount = pairs.length === 0 ? 0 : Math.round(spliceShare * hosts.length)
-  const splicedExamples = GenomeRandom.sample(hosts, spliceCount, random).flatMap(({ example, section }) => {
+  const splicedExamples = GenomeRandom.sample(hosts, spliceCount, random).flatMap(({ example, section, place }) => {
     const picked = Math.floor(random() * pairs.length)
     const made = spliced(example, pairs[picked]!, random)
     if (made === undefined) return []
-    origins.set(made, { genes: [...new Set([section.id, guestGenes[picked]!])] })
+    origins.set(made, { genes: [...new Set([section.id, guestGenes[picked]!])], at: [place, guestPlaces[picked]!] })
     return [made]
   })
   const plain = [...linked.map(({ example }) => example), ...splicedExamples]
@@ -189,7 +198,8 @@ export const link = async (document: Genome.Document, options: Options = {}): Pr
   const thinking = plain.filter(Conversation.thinks)
   for (let copy = 0; copy < mixed.added; copy++) {
     const source = thinking[Math.floor((copy * thinking.length) / mixed.added)]!
-    origins.set(mixed.examples[plain.length + copy]!, { genes: origins.get(source)!.genes, noThink: true })
+    const from = origins.get(source)!
+    origins.set(mixed.examples[plain.length + copy]!, { genes: from.genes, at: from.at, noThink: true })
   }
   const examples = GenomeRandom.shuffled(mixed.examples, random)
   const byModel = linked.filter(({ by }) => by === "model").length

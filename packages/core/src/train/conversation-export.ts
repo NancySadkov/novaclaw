@@ -7,8 +7,7 @@ import { Visceral } from "../visceral"
 import * as Genome from "../genome/genome"
 import * as Segment from "../genome/segment"
 import type { Json, Message as Turn } from "../genome/conversation"
-import { Perplexity } from "../perplexity/perplexity"
-import { GeneStatistics } from "../gene-statistics/gene-statistics"
+import { ItemStatistics } from "../item-statistics/item-statistics"
 import { TokenTrace } from "../token-trace/token-trace"
 
 type Part = { readonly type: string; readonly text?: string; readonly name?: string; readonly input?: unknown; readonly result?: unknown }
@@ -62,31 +61,17 @@ const turnsOf = (message: Message): readonly Turn[] => {
 const modelOf = (message: SessionMessage.Message) =>
   (message.type === "assistant" ? { id: String(message.model.id), provider: String(message.model.providerID) } : { id: "", provider: "" }) as never
 
-export interface ItemStatistics {
-  readonly tokens: number
-  readonly surprisal: number
-  readonly perplexity: number
-  readonly genes?: GeneStatistics.Totals
-}
-
-export const itemStatistics = (scores: TokenTrace.Scores | undefined): ItemStatistics | undefined => {
-  const score = Perplexity.itemScore(scores)
-  if (scores === undefined || score === undefined) return undefined
-  const genes = GeneStatistics.totalsOf([scores])
-  return { ...score, ...(genes === undefined ? {} : { genes }) }
-}
-
 interface Sourced {
   readonly turn: Turn
-  readonly reason?: ItemStatistics | undefined
-  readonly you?: ItemStatistics | undefined
+  readonly reason?: ItemStatistics.Measured | undefined
+  readonly you?: ItemStatistics.Measured | undefined
 }
 
 const sourcedOf = (message: SessionMessage.Message, words: Visceral.Words, trace: readonly TokenTrace.Entry[]): readonly Sourced[] => {
   const turns = toLLMMessages([message], modelOf(message), undefined, undefined, "agent", undefined, words).flatMap(turnsOf)
   if (message.type !== "assistant" || trace.length === 0) return turns.map((turn) => ({ turn }))
-  let reason = itemStatistics(TokenTrace.byChannel(trace, message.id, "reason"))
-  let you = itemStatistics(TokenTrace.byChannel(trace, message.id, "you"))
+  let reason = ItemStatistics.of(TokenTrace.byChannel(trace, message.id, "reason"))
+  let you = ItemStatistics.of(TokenTrace.byChannel(trace, message.id, "you"))
   return turns.map((turn) => {
     if (turn.role !== "assistant") return { turn }
     const ownReason = turn.reasoning_content === undefined ? undefined : reason
@@ -98,7 +83,7 @@ const sourcedOf = (message: SessionMessage.Message, words: Visceral.Words, trace
 }
 
 const withStatistics = (segment: Segment.Segment, sourced: readonly Sourced[]): Segment.Segment => {
-  const stats = new Map<string, ItemStatistics[]>()
+  const stats = new Map<string, ItemStatistics.Measured[]>()
   for (const each of sourced) {
     if (each.reason !== undefined && each.turn.role === "assistant" && each.turn.reasoning_content !== undefined) {
       const key = Segment.tagged("reason", each.turn.reasoning_content)

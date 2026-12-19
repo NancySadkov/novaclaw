@@ -17,7 +17,7 @@ const toolViscerals = VisceralTools.definitions([bash], builtIn)
 const commands = VisceralTools.commandDefinitions(["git", "python3", "apt-get", "touch"], [...builtIn, ...toolViscerals])
 const all = [...builtIn, ...toolViscerals, ...commands]
 const arity = Visceral.arityOf(all)
-const callsIn = (written: string) => VisceralScan.calls(written, arity)
+const callsIn = (written: string) => VisceralScan.calls(written, arity, { strangers: true })
 const shellOf = (written: string) => {
   const [found] = callsIn(written)
   return found === undefined ? undefined : VisceralTools.native([...toolViscerals, ...commands], found)
@@ -39,8 +39,8 @@ describe("a command on the PATH is a visceral of its own", () => {
     expect(shellOf("~`touch` notes.txt~")).toMatchObject({ input: { command: "touch notes.txt" }, visceral: "shell" })
   })
 
-  test("words that are not commands, and placeholders, stay prose", () => {
-    expect(callsIn("a ~gitx status~ and ~`touch` <file>~")).toEqual([])
+  test("a word that is not a command is refused by name, and a quoted placeholder stays prose", () => {
+    expect(callsIn("a ~gitx status~ and ~`touch` <file>~")).toMatchObject([{ name: "gitx", problem: "Nothing ran: there is no ~~gitx~~" }])
   })
 
   test("the prompt names the bin folder and lists no command one by one", () => {

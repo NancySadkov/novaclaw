@@ -104,6 +104,8 @@ interface State {
   unreportedOutput: StreamedOutput
   phaseStreamed: StreamedOutput
   stop: boolean
+  failedResume: boolean
+  failedShown: Set<string>
   answerText: string
   paceCut: boolean
   paceMark: Record<Channel, number>
@@ -246,6 +248,8 @@ export const stream = <E, R>(input: Input<E, R>): Stream.Stream<LLMEvent, E, R> 
     unreportedOutput: { reasoningChars: 0, textChars: 0 },
     phaseStreamed: { reasoningChars: 0, textChars: 0 },
     stop: false,
+    failedResume: false,
+    failedShown: new Set(),
     answerText: "",
     paceCut: false,
     paceMark: { thinking: 0, speaking: 0 },
@@ -301,8 +305,8 @@ export const stream = <E, R>(input: Input<E, R>): Stream.Stream<LLMEvent, E, R> 
     scannedNames === undefined
       ? undefined
       : {
-          thinking: VisceralScan.scanner(scannedNames),
-          speaking: VisceralScan.scanner(scannedNames),
+          thinking: VisceralScan.scanner(scannedNames, { strangers: true }),
+          speaking: VisceralScan.scanner(scannedNames, { strangers: true }),
         }
 
   const answeredJust: Record<Channel, boolean> = { thinking: false, speaking: false }
@@ -397,6 +401,7 @@ export const stream = <E, R>(input: Input<E, R>): Stream.Stream<LLMEvent, E, R> 
     else state.visceralCall = { call, channel }
   }
   const cut = () =>
+    state.failedResume ||
     state.paceCut ||
     state.visceralCall !== undefined ||
     state.senseCut ||
@@ -820,6 +825,14 @@ export const stream = <E, R>(input: Input<E, R>): Stream.Stream<LLMEvent, E, R> 
     return out
   }
 
+  const resumesAfter = (call: VisceralScan.Call, result: string): boolean => {
+    if (viscera === undefined || !Visceral.failedOutcome(result, viscera.words) || state.stop) return false
+    if (state.cuts >= (viscera.continues ? MAX_VISCERAL_CUTS : MAX_VISCERAL_RESTARTS)) return false
+    if (state.failedShown.has(call.source)) return false
+    state.failedShown.add(call.source)
+    return true
+  }
+
   const runLate = (): Effect.Effect<LLMEvent[]> =>
     Effect.gen(function* () {
       const out: LLMEvent[] = []
@@ -827,7 +840,10 @@ export const stream = <E, R>(input: Input<E, R>): Stream.Stream<LLMEvent, E, R> 
       while (state.lateCalls.length > 0) {
         const late = state.lateCalls.shift()!
         const result = yield* once(late.call, late.channel)
-        out.push(...aside(late.call.source + result))
+        if (!state.failedResume && resumesAfter(late.call, result)) {
+          out.push(...inject(`${result} `, late.call.source + result))
+          state.failedResume = true
+        } else out.push(...aside(late.call.source + result))
       }
       return out
     })
@@ -848,6 +864,12 @@ export const stream = <E, R>(input: Input<E, R>): Stream.Stream<LLMEvent, E, R> 
           continue
         }
         const result = yield* once(call, channel)
+        if (resumesAfter(call, result)) {
+          out.push(...inject(`${result} `, call.source + result))
+          answeredJust[channel] = true
+          state.failedResume = true
+          continue
+        }
         const echo = Visceral.echoOf(rest, viscera?.words)
         const holding = stillHeld(echo, rest)
         if (holding !== undefined) {
@@ -1047,6 +1069,8 @@ export const stream = <E, R>(input: Input<E, R>): Stream.Stream<LLMEvent, E, R> 
         const out: LLMEvent[] = []
         const pending = state.visceralCall
         state.visceralCall = undefined
+        if (state.failedResume) state.cuts++
+        state.failedResume = false
         closeAside(out)
         if (pending !== undefined && viscera !== undefined) {
           state.cuts++
@@ -1099,10 +1123,16 @@ export const stream = <E, R>(input: Input<E, R>): Stream.Stream<LLMEvent, E, R> 
 
   const decide = (phase: Phase): Stream.Stream<LLMEvent, E, R> => {
     if (state.handed !== undefined) return handOff()
-    if (state.visceralCall !== undefined || state.senseCut) return react(phase)
+    if (state.visceralCall !== undefined || state.senseCut || state.failedResume) return react(phase)
     if (state.paceCut && !state.stop && !state.done && !state.checkpointHit) return repace(phase)
     const closing = closingCall()
-    if (closing !== undefined) return prepend(closing, state.visceralCall !== undefined ? react(phase) : settle(phase))
+    if (closing !== undefined && state.visceralCall !== undefined) return prepend(closing, react(phase))
+    if (state.lateCalls.length > 0 && !state.stop && !state.done && !state.checkpointHit)
+      return prepend(
+        closing ?? [],
+        Stream.unwrap(runLate().pipe(Effect.map((late) => prepend(late, state.failedResume ? react(phase) : settle(phase))))),
+      )
+    if (closing !== undefined) return prepend(closing, settle(phase))
     return settle(phase)
   }
 

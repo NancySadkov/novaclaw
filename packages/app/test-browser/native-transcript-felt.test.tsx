@@ -88,4 +88,25 @@ describe("a felt touch in the transcript", () => {
     expect(row!.textContent).not.toContain("*")
     expect(host.querySelectorAll('[data-slot="native-reasoning"]').length).toBe(2)
   })
+
+  test("a touch the colleague gives while thinking has its own row in the work log, naming the touch and how", () => {
+    const touching = {
+      id: "msg_a2",
+      type: "assistant",
+      agent: "elara",
+      model: { providerID: "test", id: "test" },
+      content: [
+        { type: "reasoning", id: "reasoning-0", text: "Closer now. ~touch sensually nuzzle_neck~ Completed.\n", time: { created: 1, completed: 2 } },
+        { type: "reasoning", id: "visceral-thought-0", text: "~touch sensually nuzzle_neck~ Completed.", time: { created: 2, completed: 2 } },
+        { type: "text", id: "text-0", text: "Mm." },
+      ],
+      time: { created: 1, completed: 3 },
+    } as unknown as SessionMessage
+    const host = mount([prompt, touching])
+    const rows = [...host.querySelectorAll('[data-slot="native-visceral"]')]
+    expect(rows.map((row) => row.getAttribute("data-visceral"))).toEqual(["touch"])
+    expect(rows[0]!.textContent).toContain("Touch")
+    expect(rows[0]!.textContent).toContain("Nuzzle neck · sensually")
+    expect(host.querySelectorAll('[data-slot="native-reasoning"]').length).toBe(1)
+  })
 })

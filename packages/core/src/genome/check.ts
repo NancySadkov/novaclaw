@@ -1,6 +1,8 @@
 import { Visceral } from "../visceral"
 import { callsTool, type Example, type Message } from "./conversation"
 import { TrainMemory } from "../train/memory"
+import type { GeneMap } from "./gene-map"
+import * as GenomeFiles from "./files"
 
 export const FEW = 50
 export const USUAL_LOW = 300
@@ -28,7 +30,42 @@ export type Level = "info" | "weak" | "strong"
 export interface Warning {
   readonly level: Level
   readonly text: string
+  readonly places?: readonly string[]
 }
+
+export const OPENER_CHARS = 70
+
+const openerOf = (example: Example): string => {
+  const first = example.messages.find((message) => message.role === "user")?.content.replace(/\s+/g, " ").trim() ?? ""
+  return first.length > OPENER_CHARS ? `${first.slice(0, OPENER_CHARS - 1)}…` : first
+}
+
+export const placeOf = (example: Example, index: number, origin: GeneMap.Origin | undefined): string => {
+  const where =
+    origin === undefined || origin.at.length === 0
+      ? `epoch line ${index + 1}`
+      : origin.at.map((place) => `${GenomeFiles.geneFileOf(place.gene)} conversation ${place.conversation}`).join(" spliced with ")
+  const opener = openerOf(example)
+  return opener === "" ? where : `${where}: "${opener}"`
+}
+
+export const placesOf = (
+  examples: readonly Example[],
+  origins: readonly GeneMap.Origin[] | undefined,
+  indices: readonly number[],
+  detail?: (example: Example) => string,
+): readonly string[] => {
+  const counted = new Map<string, number>()
+  for (const index of indices) {
+    const example = examples[index]!
+    const place = placeOf(example, index, origins?.[index]) + (detail === undefined ? "" : ` (${detail(example)})`)
+    counted.set(place, (counted.get(place) ?? 0) + 1)
+  }
+  return [...counted].map(([place, count]) => (count === 1 ? place : `${place}, linked ${count} times`))
+}
+
+const indicesWhere = (examples: readonly Example[], test: (example: Example) => boolean): number[] =>
+  examples.flatMap((example, index) => (test(example) ? [index] : []))
 
 export interface Check {
   readonly conversations: number
@@ -49,16 +86,24 @@ const texts = (message: Message): string => [message.content, message.reasoning_
 
 const percent = (part: number, whole: number): number => (whole === 0 ? 0 : Math.round((part * 100) / whole))
 
-export const memoryWarning = (fit: TrainMemory.Fit): Warning | undefined =>
-  fit.over === 0
-    ? undefined
-    : {
-        level: "strong",
-        text:
-          `The longest conversation is about ${fit.longest} tokens and needs about ${fit.needGb} GB to train, more than the ${fit.gpuGb} GB the GPU box gives training (GPU_GB). ` +
-          `${fit.over} ${fit.over === 1 ? "conversation is" : "conversations are"} longer than about ${fit.fitTokens} tokens: Train shortens each from the end to fit, ` +
-          "and leaves one out only when even its first answer does not fit. Raise GPU_GB to keep them whole.",
-      }
+export const memoryWarning = (fit: TrainMemory.Fit): Warning | undefined => {
+  if (fit.over === 0) return undefined
+  const shortened =
+    `${fit.over} ${fit.over === 1 ? "conversation is" : "conversations are"} longer than about ${fit.fitTokens} tokens: Train shortens each from the end ` +
+    `${TrainMemory.shortenedBecause(fit)}, and leaves one out only when even its first answer does not fit.`
+  if (fit.limit === "GPU_GB")
+    return {
+      level: "strong",
+      text:
+        `The longest conversation is about ${fit.longest} tokens and needs about ${fit.needGb} GB to train, more than the ${fit.gpuGb} GB the GPU box gives training (GPU_GB). ` +
+        `${shortened} Raise GPU_GB to keep them whole.`,
+    }
+  const memory =
+    fit.needGb <= fit.gpuGb
+      ? `Whole, it would need about ${fit.needGb} GB, which fits in the ${fit.gpuGb} GB the GPU box gives training (GPU_GB), so raising MAX_TOKENS keeps them whole.`
+      : `Whole, it would need about ${fit.needGb} GB, more than the ${fit.gpuGb} GB the GPU box gives training (GPU_GB), so keeping them whole takes raising both MAX_TOKENS and GPU_GB.`
+  return { level: "weak", text: `The longest conversation is about ${fit.longest} tokens. ${shortened} ${memory}` }
+}
 
 export const endingOf = (content: string): string | undefined => {
   const written = content.replace(HARNESS_WRITTEN, "").trim()
@@ -116,7 +161,14 @@ export const shellWrappedViscerals = (examples: readonly Example[]): readonly st
 
 const quoted = (call: string): string => `"${call.length > QUOTED_CHARS ? `${call.slice(0, QUOTED_CHARS - 1)}…` : call}"`
 
-export const checked = (examples: readonly Example[], epochs: number, budget?: TrainMemory.Budget): Check => {
+export const checked = (
+  examples: readonly Example[],
+  epochs: number,
+  budget?: TrainMemory.Budget,
+  origins?: readonly GeneMap.Origin[],
+): Check => {
+  const at = (indices: readonly number[], detail?: (example: Example) => string): { readonly places?: readonly string[] } =>
+    indices.length === 0 ? {} : { places: placesOf(examples, origins, indices, detail) }
   const conversations = examples.length
   const thinking = examples.filter((example) => example.messages.some((message) => message.reasoning_content !== undefined)).length
   const toolCalls = examples.filter(callsTool).length
@@ -162,6 +214,11 @@ export const checked = (examples: readonly Example[], epochs: number, budget?: T
       text:
         `"${repeated.ending}" ends ${repeated.count} of ${repeated.of} replies: the colleague learns to end most replies with it, and may repeat it everywhere. ` +
         "Vary the endings, or add it under Unlearn phrases.",
+      ...at(
+        indicesWhere(examples, (example) =>
+          example.messages.some((message) => message.role === "assistant" && message.learn !== false && endingOf(message.content) === repeated.ending),
+        ),
+      ),
     })
   const wrapped = shellWrappedViscerals(examples)
   if (wrapped.length > 0)
@@ -171,6 +228,7 @@ export const checked = (examples: readonly Example[], epochs: number, budget?: T
         `${wrapped.length} different shell ${wrapped.length === 1 ? "call hands" : "calls hand"} a visceral to bash, such as ${wrapped.slice(0, QUOTED_CALLS).map(quoted).join(", ")}. ` +
         'Bash answers "command not found", so a tool reply showing the visceral\'s result teaches an answer the shell never gives. ' +
         "Write the visceral bare, in the thinking, with its outcome right after it.",
+      ...at(indicesWhere(examples, (example) => shellWrappedViscerals([example]).length > 0)),
     })
   const spoken = systemSpokenMessages(examples)
   if (spoken.length > 0)
@@ -180,9 +238,17 @@ export const checked = (examples: readonly Example[], epochs: number, budget?: T
         `${spoken.length} different system ${spoken.length === 1 ? "note announces" : "notes announce"} a message from someone, such as ${spoken.slice(0, QUOTED_CALLS).map(quoted).join(", ")}. ` +
         "NovaClaw never sends that: a message arrives as ~messenger <platform> <sender> `text`~, ending in first_contact when nothing ever passed between you, " +
         "and the colleague learns to imagine messages it never saw. Write the message itself as ~messenger~.",
+      ...at(indicesWhere(examples, (example) => systemSpokenMessages([example]).length > 0)),
     })
   const memory = budget === undefined ? undefined : TrainMemory.fitOf(examples, budget)
   const tooLong = memory === undefined ? undefined : memoryWarning(memory)
-  if (tooLong !== undefined) warnings.unshift(tooLong)
+  if (tooLong !== undefined && memory !== undefined)
+    warnings.unshift({
+      ...tooLong,
+      ...at(
+        indicesWhere(examples, (example) => TrainMemory.tokensOf(example) > memory.fitTokens),
+        (example) => `about ${TrainMemory.tokensOf(example)} tokens`,
+      ),
+    })
   return { conversations, thinking, toolCalls, code, math, epochs, passes, ...(memory === undefined ? {} : { memory }), warnings }
 }

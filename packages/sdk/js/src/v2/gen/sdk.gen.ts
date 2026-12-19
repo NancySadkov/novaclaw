@@ -3335,6 +3335,29 @@ class ApiV2Session extends NovaClawApiClient {
   }
 
   /**
+   * How each step of this chat was written
+   *
+   * For every step the colleague wrote, one entry per channel (reason: its thinking, you: its words, other: its tool calls): how many tokens, their total surprisal in nats, the perplexity (1 means certain of every token) and, when Genome statistics is on and the model server reports it, which genes shaped those tokens with their weights in whole tokens. on is whether the colleague has Perplexity or Genome statistics switched on. These are the same numbers Export for training writes.
+   */
+  public itemStatistics<ThrowOnError extends boolean = false>(
+    parameters: {
+      sessionID: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const path = { sessionID: parameters?.["sessionID"] }
+    return (options?.client ?? this.client).get<
+      T.V2SessionItemStatisticsResponses,
+      T.V2SessionItemStatisticsErrors,
+      ThrowOnError
+    >({
+      url: "/api/session/{sessionID}/item-statistics",
+      ...options,
+      path,
+    })
+  }
+
+  /**
    * Get session message
    *
    * Retrieve one projected message owned by the Session.

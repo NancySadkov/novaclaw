@@ -4,6 +4,7 @@ import { LLM, LLMEvent, Message, Model, type LLMRequest } from "@novaclaw/llm"
 import * as OpenAIChat from "@novaclaw/llm/protocols/openai-compatible-chat"
 import { Emotion } from "@novaclaw/core/emotion"
 import { ReasoningBudget } from "@novaclaw/core/session/runner/reasoning-budget"
+import { VisceralStream } from "@novaclaw/core/session/runner/visceral-stream"
 import { Visceral } from "@novaclaw/core/visceral"
 import { SessionNotice } from "@novaclaw/core/session/notice"
 import { PromptManager } from "@novaclaw/core/session/runner/prompt-manager"
@@ -19,6 +20,8 @@ import { canonical } from "./lib/outcome"
 
 const it = testEffect(Database.layerFromPath(":memory:"))
 
+const LIVE = { strangers: true }
+
 const ARITY: VisceralScan.Arity = new Map([
   ["calc", 1],
   ["emotion", 1],
@@ -27,7 +30,7 @@ const ARITY: VisceralScan.Arity = new Map([
   ["time", 0],
 ])
 
-const one = (text: string) => VisceralScan.calls(text, ARITY)
+const one = (text: string) => VisceralScan.calls(text, ARITY, LIVE)
 const unreadable = (found: VisceralScan.Call) => [found.name, found.problem !== undefined]
 const TICK = "`"
 
@@ -69,8 +72,26 @@ describe("VisceralScan", () => {
   })
 
   test("ordinary tildes are not calls", () => {
-    expect(one("about ~5 minutes, in ~/src, a~calc 1~ and ~unknown 1~ ")).toEqual([])
-    expect(one("~~calc 1~~ ")).toEqual([])
+    expect(one("about ~5 minutes, in ~/src, a~calc 1~, ~Unknown 1~, ~half an hour \n, maybe ~ten or ~ 12, ~ten~ish ")).toEqual([])
+    expect(one("~~calc 1~~ and ~~dice 1d20~~ ")).toEqual([])
+    expect(one("`~dice 1d20~` and\n```\n~dice 1d20~\n```\n")).toEqual([])
+  })
+
+  test("a name that does not exist, written as a call, is refused by name and never shown as text", () => {
+    const missing = (name: string) => ({ name, args: [], problem: `Nothing ran: there is no ~~${name}~~` })
+    expect(one("~dice 1d20~")).toMatchObject([{ ...missing("dice"), source: "~dice 1d20~" }])
+    expect(one("roll ~dice 1d20~, then ~roll_dice~ and ~smiles~ ~cal 5~ ~unknown(1)~ x")).toMatchObject(
+      ["dice", "roll_dice", "smiles", "cal", "unknown"].map(missing),
+    )
+    expect(one("~calc 1~ and ~dice 2~").map(unreadable)).toEqual([["calc", false], ["dice", true]])
+    expect(one("costs ~ten dollars, or ~twelve~ ok").map((found) => found.source)).toEqual(["~twelve~"])
+    expect(VisceralScan.visibleText("I roll ~dice 1d20~ for you", ARITY, LIVE)).toBe("I roll  for you")
+    expect(VisceralScan.calls("I roll ~dice 1d20~ for you", ARITY)).toEqual([])
+    expect(VisceralScan.calls("~emotion happy~ ~calc 1~", new Map([["emotion", 1]])).map((found) => found.name)).toEqual(["emotion"])
+    const scan = VisceralScan.scanner(ARITY, LIVE)
+    let found = 0
+    for (const char of "ok ~dice 1d20~") if (scan.feed(char).call !== undefined) found++
+    expect(found + (scan.end().call === undefined ? 0 : 1)).toBe(1)
   })
 
   test("a known name left open is refused as never closed, never run and never shown", () => {
@@ -124,10 +145,10 @@ describe("VisceralScan", () => {
   })
 
   test("held text that turns out not to be a call is released whole", () => {
-    const scan = VisceralScan.scanner(ARITY)
+    const scan = VisceralScan.scanner(ARITY, LIVE)
     expect(scan.feed("wait ~cal").visible).toBe("wait ")
-    expect(scan.feed("m down").visible).toBe("~calm down")
-    expect(scan.feed(" ~emo").visible).toBe(" ")
+    expect(scan.feed("m down").visible).toBe("")
+    expect(scan.feed("\n ~emo").visible).toBe("~calm down\n ")
     expect(scan.end()).toEqual({ visible: "~emo", call: undefined })
   })
 
@@ -157,10 +178,8 @@ describe("VisceralScan", () => {
     expect(one("~emotion happy~ ~result whatever~ x").map((found) => found.source)).toEqual(["~emotion happy~"])
   })
 
-  test("stage directions, unknown names and mentions are left alone; a known call broken over a line is refused", () => {
+  test("mentions are left alone; a known call broken over a line is refused", () => {
     for (const text of [
-      "~hugs you tightly~ and ~smiles~",
-      "~invalid_visceral~ and ~invalid_visceral arg~",
       "~~emotion happy~~ is doubled",
       "~ emotion happy\n~ touch gently hug\n",
       "quoted ~~emotion happy~~ only",
@@ -168,7 +187,7 @@ describe("VisceralScan", () => {
     ])
       expect(one(text)).toEqual([])
     expect(one("~emotion happy\nbroken~").map(unreadable)).toEqual([["emotion", true]])
-    expect(VisceralScan.visibleText("~waves~ hi ~emotion happy~ there", ARITY)).toBe("~waves~ hi  there")
+    expect(VisceralScan.visibleText("~~waves~~ hi ~emotion happy~ there", ARITY)).toBe("~~waves~~ hi  there")
   })
 
   test("a visceral and its result are written in the one form", () => {
@@ -317,7 +336,9 @@ describe("Visceral", () => {
     expect(canonical(result("touch", "gently", "hold_hand"))).toBe(" Success.")
     expect(canonical(result("touch", "0.7", "hug"))).toBe(" Failed: manner is gently, casually, sensually, intensely or roughly.")
     expect(canonical(result("touch", "roughly", "slap"))).toBe(" Failed: no such touch.")
-    expect(canonical(result("fly"))).toBe(" Failed: no such visceral.")
+    expect(canonical(result("fly"))).toBe(
+      ` Failed: Nothing ran: there is no ~~fly~~; you can call ${ALL.map((definition) => `~~${definition.name}~~`).join(", ")}; to mention a name without calling it, double its marks.`,
+    )
     expect(done).toEqual([
       "js:new Date().getFullYear()",
       "js:boom()",
@@ -717,6 +738,87 @@ describe("viscerals in the generation stream", () => {
     }
   })
 
+  test("a call to a name that does not exist is answered with what exists, and the model goes on to recover", () => {
+    for (const continues of [true, false]) {
+      const result = drive(
+        [[thought("the dice tool returns it straight"), spoken("\n\n~dice 1d20~"), stop], [spoken("~calc 17~"), stop], [spoken("You rolled 17."), stop]],
+        { continues },
+      )
+      expect(result.ran).toEqual(["speaking:~dice 1d20~", "speaking:~calc 17~"])
+      expect(canonical(result.aside(0))).toStartWith("~dice 1d20~ Failed: Nothing ran: there is no ~~dice~~; you can call ")
+      expect(result.aside(0)).toContain("~~calc~~")
+      expect(result.answer).not.toContain("~dice")
+      expect(result.answer).toEndWith("You rolled 17.")
+      expect(result.requests).toHaveLength(3)
+    }
+  })
+
+  test("a call that runs and fails is answered, and the model goes on to recover, wherever it was written", () => {
+    for (const continues of [true, false]) {
+      const ending = drive([[spoken("Good night ~emotion glowing~"), stop], [spoken("~emotion lovestruck~"), stop]], { continues })
+      expect(ending.ran).toEqual(["speaking:~emotion glowing~", "speaking:~emotion lovestruck~"])
+      expect(canonical(ending.aside(0))).toBe("~emotion glowing~ Failed: no such emotion.")
+      expect(ending.requests).toHaveLength(2)
+      const midway = drive([[spoken("So glad ~emotion glowing~ and"), spoken(" welcome."), stop], [spoken("~emotion happy~ Welcome."), stop]], {
+        continues,
+      })
+      expect(midway.ran).toEqual(["speaking:~emotion glowing~", "speaking:~emotion happy~"])
+      expect(midway.answer).not.toContain(" and welcome.")
+      expect(midway.answer).toEndWith("Welcome.")
+      expect(midway.requests).toHaveLength(2)
+      const thinking = drive([[thought("warm ~emotion glowing~ yes"), stop], [thought("fine"), spoken("Hi."), stop]], { continues })
+      expect(thinking.requests).toHaveLength(2)
+      expect(thinking.answer).toBe("Hi.")
+    }
+  })
+
+  test("on a server whose thinking cannot be resumed, a failed call hands the step over so the model reads it and goes on", () => {
+    const { host } = recordingHost()
+    const oneWay = (events: LLMEvent[]) => {
+      const out: LLMEvent[] = []
+      Effect.runSync(
+        Stream.runForEach(
+          VisceralStream.oneWay(Stream.fromIterable(events), {
+            arity: Visceral.arityOf(ALL),
+            run: (found) => Visceral.run(ALL, found, host),
+          }),
+          (event) => Effect.sync(() => void out.push(event)),
+        ),
+      )
+      return out
+    }
+    const failing = oneWay([spoken("\n\n~dice 1d20~"), stop])
+    const handed = failing.find(LLMEvent.is.toolCall)
+    expect(handed).toMatchObject({ name: Visceral.TOOL, input: { written: "~dice 1d20~" } })
+    expect(failing.filter(LLMEvent.is.stepFinish).map((event) => event.reason)).toEqual(["tool-calls"])
+    const answer = Visceral.asToolCall(ALL, Visceral.TOOL, { written: "~dice 1d20~" }, "Nancy")
+    expect(answer).toMatchObject({ run: { name: "dice", problem: "Nothing ran: there is no ~~dice~~" } })
+    const fine = oneWay([spoken("Night ~emotion lovestruck~"), stop])
+    expect(fine.some(LLMEvent.is.toolCall)).toBe(false)
+    expect(fine.filter(LLMEvent.is.stepFinish).map((event) => event.reason)).toEqual(["stop"])
+  })
+
+  test("a call that succeeds never asks the model to go on, and the same failure is shown once, not again and again", () => {
+    expect(drive([[spoken("Good night ~emotion lovestruck~"), stop]]).requests).toHaveLength(1)
+    for (const continues of [true, false]) {
+      const repeating = drive(Array.from({ length: 12 }, () => [thought("She loves me. ~emotion glowing~"), stop]), { continues })
+      expect(repeating.requests).toHaveLength(2)
+      const varied = drive(
+        Array.from({ length: 12 }, (_, index) => [spoken(`~emotion glowing${index}~`), stop]),
+        { continues },
+      )
+      expect(varied.requests.length).toBeLessThanOrEqual(continues ? 7 : 4)
+    }
+  })
+
+  test("a refused call is answered and awaited even for a visceral that only acknowledges", () => {
+    for (const continues of [true, false]) {
+      const result = drive([[spoken("Good night ~emotion <state>~"), stop], [spoken("~emotion lovestruck~"), stop]], { continues })
+      expect(result.aside(0)).toContain("is a placeholder")
+      expect(result.requests).toHaveLength(2)
+    }
+  })
+
   test("a value visceral the thinking ends on, with no reply yet, is answered and the turn goes on", () => {
     const result = drive([[thought("hmm ~calc 6*7~"), stop], [thought("so 42."), spoken("42"), stop]])
     expect(result.thinking).toBe("hmm ~calc 6*7~ Calculated 42. so 42.")
@@ -920,10 +1022,14 @@ describe("viscerals in the generation stream", () => {
   })
 
   test("a success the model wrote before the outcome arrived gives way to the failure that really happened, however the stream is split", () => {
-    const failing = drive([[thought("calm ~emotion glowing~"), thought(" Suc"), thought("cess. still on. "), stop]], { continues: false })
-    expect(canonical(failing.thinking)).toBe("calm ~emotion glowing~ Failed: no such emotion. still on. ")
+    const failing = drive([[thought("calm ~emotion glowing~"), thought(" Suc"), thought("cess. still on. "), stop], [thought("then happy. "), stop]], {
+      continues: false,
+    })
+    expect(canonical(failing.thinking)).toBe("calm ~emotion glowing~ Failed: no such emotion. then happy. ")
+    expect(failing.requests).toHaveLength(2)
     const nothing = drive([[thought("calm ~emotion glowing~ Found nothing. on. "), stop]], { continues: false })
-    expect(canonical(nothing.thinking)).toBe("calm ~emotion glowing~ Failed: no such emotion. on. ")
+    expect(canonical(nothing.thinking)).toBe("calm ~emotion glowing~ Failed: no such emotion. ")
+    expect(nothing.requests).toHaveLength(2)
     const succeeding = drive([[thought("calm ~emotion happy~"), thought(" Success."), thought(" still on. "), stop]], { continues: false })
     expect(canonical(succeeding.thinking)).toBe("calm ~emotion happy~ Success. still on. ")
   })
@@ -945,8 +1051,13 @@ describe("viscerals in the generation stream", () => {
   })
 
   test("in a reply too, the model's own success after a failing visceral is dropped", () => {
-    const result = drive([[thought("ok. "), spoken("Sure ~emotion glowing~"), spoken(" Done."), spoken(" Here it is."), stop]], { continues: false })
-    expect(result.answer).toBe("Sure Here it is.")
+    const result = drive(
+      [[thought("ok. "), spoken("Sure ~emotion glowing~"), spoken(" Done."), spoken(" Here it is."), stop], [spoken("Here it is."), stop]],
+      { continues: false },
+    )
+    expect(result.answer).not.toContain("Done.")
+    expect(result.answer).toEndWith("Here it is.")
+    expect(result.requests).toHaveLength(2)
     expect(canonical(result.aside(0))).toBe("~emotion glowing~ Failed: no such emotion.")
   })
 
